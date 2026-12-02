@@ -595,6 +595,58 @@ static bool AiConstruction_DropShapeClear(ModelDefinition *definition,Q12 worldX
   return true;
 }
 
+/* v18o tropfenform_ausfahren: the drop shape of a standing factory, from its middle and its door (the same pentagon
+   as AiConstruction_DropShapeClear); true when the point lies in it */
+static bool AiConstruction_InDropShape(int64_t halfWidth,Q12 worldX,Q12 worldY,Q12 doorX,Q12 doorY,Q12 pointX,
+                                       Q12 pointY)
+{
+  const int64_t outX = (int64_t)doorX - worldX;
+  const int64_t outY = (int64_t)doorY - worldY;
+  const int64_t outLength = (int64_t)FixedMath_Length2((int32_t)outX,(int32_t)outY);
+  if (outLength <= 0) {
+    return false;
+  }
+  const int64_t dx = (int64_t)pointX - doorX;
+  const int64_t dy = (int64_t)pointY - doorY;
+  const int64_t ahead = (dx * outX + dy * outY) / outLength;
+  const int64_t side = (dy * outX - dx * outY) / outLength;
+  if (ahead < 0 || ahead > AI_CONSTRUCTION_DROP_TIP_Q12) {
+    return false;
+  }
+  const int64_t reach = ahead <= AI_CONSTRUCTION_DROP_STRAIGHT_Q12 ? halfWidth :
+                        halfWidth * (AI_CONSTRUCTION_DROP_TIP_Q12 - ahead) /
+                        (AI_CONSTRUCTION_DROP_TIP_Q12 - AI_CONSTRUCTION_DROP_STRAIGHT_Q12);
+  return side <= reach && -side <= reach;
+}
+
+bool AiConstruction_PointInDropShape(Q12 worldX,Q12 worldY,Q12 *outExitX,Q12 *outExitY)
+{
+  for (uint32_t i = 0; i < g_AiWorkspace00Count; i++) {
+    ModelRuntimeSlot *structure = g_AiWorkspace00Structures[i].runtimeSlotAddressOrZero;
+    if (structure == nullptr || Any(structure->classState.stateFlags & ARMY_RUNTIME_FLAG_DESTROYED)) continue;
+    ModelDefinition *definition = structure->definitionOrSavedId.runtimeDefinition;
+    /* the factories only (class 13), as the drop shape of the placement */
+    if (definition == nullptr || definition->runtimeClassId != MODEL_RUNTIME_CLASS_13) continue;
+    ModelRuntimeNode *node = structure->rootModelNodeOrSavedOffset.modelNode;
+    if (node == nullptr) continue;
+    Q12 doorX;
+    Q12 doorY;
+    if (!AiConstruction_StructureDoor(structure,&doorX,&doorY)) continue;
+    const Q12 middleX = (node->worldTransform).translation.x;
+    const Q12 middleY = (node->worldTransform).translation.y;
+    const int64_t halfWidth = (int64_t)definition->footprintRadius + AI_CONSTRUCTION_DROP_SIDE_Q12;
+    if (!AiConstruction_InDropShape(halfWidth,middleX,middleY,doorX,doorY,worldX,worldY)) continue;
+    const int64_t outX = (int64_t)doorX - middleX;
+    const int64_t outY = (int64_t)doorY - middleY;
+    const int64_t outLength = (int64_t)FixedMath_Length2((int32_t)outX,(int32_t)outY);
+    const int64_t beyond = AI_CONSTRUCTION_DROP_TIP_Q12 + 2 * (int64_t)Q12_ONE;
+    *outExitX = (Q12)(doorX + outX * beyond / outLength);
+    *outExitY = (Q12)(doorY + outY * beyond / outLength);
+    return true;
+  }
+  return false;
+}
+
 static bool AiConstruction_KeepsWayOut(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,
                                        Q12 worldX,Q12 worldY,bool wideDoor,uint32_t *outDoorMask,
                                        bool countSize = true)
@@ -2081,13 +2133,20 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
         !AiMapSites_BuildingAllowed(armyAssetId,candidateCell->worldX,candidateCell->worldY,2)) {
       continue;
     }
+    /* v18o zweite_basis: a headquarters wanted for the second base goes there and nowhere else; there the land
+       rules of the main base do not apply */
+    const int secondBaseCell = armyAssetId == ARM_0300_BUILDING_MDL0301 ?
+        AiImproved_SecondBaseHeadquartersCell(factionIndex,candidateCell->worldX,candidateCell->worldY) : 0;
+    if (secondBaseCell == 2) {
+      continue;
+    }
     /* v17p: a second headquarters not into the land of a pioneer base (ki.ini "huegelketten") */
-    if (armyAssetId == ARM_0300_BUILDING_MDL0301 &&
+    if (armyAssetId == ARM_0300_BUILDING_MDL0301 && secondBaseCell == 0 &&
         !AiImproved_InOwnHeadquartersLand(factionIndex,candidateCell->worldX,candidateCell->worldY)) {
       continue;
     }
     /* v17q: factories, laboratories, airport and headquarters keep to the core land; the gathering place stays free */
-    if ((AiImproved_NeedsCoreLand(armyAssetId) &&
+    if ((AiImproved_NeedsCoreLand(armyAssetId) && secondBaseCell == 0 &&
          !AiImproved_InCoreLand(factionIndex,candidateCell->worldX,candidateCell->worldY)) ||
         AiImproved_InGatheringPlace(factionIndex,candidateCell->worldX,candidateCell->worldY,0)) {
       continue;
@@ -2111,7 +2170,8 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
     /* Improved AI: the second headquarters goes far from the first and from the enemy */
     int reserveScore;
     if ((armyAssetId == ARM_0300_BUILDING_MDL0301) &&
-        AiImproved_ReserveHeadquartersCellScore(candidateCell->worldX,candidateCell->worldY,randomBits,&reserveScore)) {
+        AiImproved_ReserveHeadquartersCellScore(factionIndex,candidateCell->worldX,candidateCell->worldY,randomBits,
+                                                &reserveScore)) {
       candidateScore = reserveScore;
     }
     if (buildDuringAlarm && AiImproved_AlarmKeepsCellFree(factionIndex,candidateCell->worldX,candidateCell->worldY)) {
@@ -2205,6 +2265,8 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
     if (AiImproved_NearestOwnStructureManhattanQ12(wideCell->worldX,wideCell->worldY) > 6 * (int64_t)Q12_ONE) continue;
     /* v17p: not in a neighbour's land (ki.ini "huegelketten") */
     if (!AiImproved_InOwnLand(factionIndex,wideCell->worldX,wideCell->worldY)) continue;
+    if (armyAssetId == ARM_0300_BUILDING_MDL0301 &&
+        AiImproved_SecondBaseHeadquartersCell(factionIndex,wideCell->worldX,wideCell->worldY) != 0) continue;
     if (armyAssetId == ARM_0300_BUILDING_MDL0301 &&
         !AiImproved_InOwnHeadquartersLand(factionIndex,wideCell->worldX,wideCell->worldY)) continue;
     if (AiImproved_NeedsCoreLand(armyAssetId) &&

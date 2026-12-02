@@ -89,6 +89,10 @@ void AiUnitBehavior_UpdateOwnUnits(FactionRuntimeIndex factionIndex,WorldRuntime
         if (AiImproved_HandleRallyUnit(factionIndex,unitArmyRuntime)) {
           continue;
         }
+        /* v18o: a parked unit leaves the drop shape in front of a factory door */
+        if (AiImproved_HandleDropShapeUnit(factionIndex,unitArmyRuntime)) {
+          continue;
+        }
       }
     }
     if ((slotEntityRuntime->common.commandFlags &
@@ -909,7 +913,10 @@ static void AiUnitBehavior_UpdatePioneerVehicleRepaired
           (int64_t)abs(baseX - siteCell->worldX) + (int64_t)abs(baseY - siteCell->worldY) <=
               (int64_t)AI_IMPROVED_PIONEER_FAR_SITE_Q12 &&
           AiConstructionPlanner_ExtractorGroundNear(siteEntry->armyAssetId,siteCell->worldX,siteCell->worldY,worldRuntime);
-      if (!farSecond) AI_PIONEER_SKIP("ausserhalb der Reichweite der Basis")
+      /* v18o zweite_basis: a deposit in the land of the second base is the pioneer's however far it is */
+      const bool secondBase = AiImproved_SecondBaseDeposit(factionIndex,siteCell->worldX,siteCell->worldY) &&
+          AiConstructionPlanner_ExtractorGroundNear(siteEntry->armyAssetId,siteCell->worldX,siteCell->worldY,worldRuntime);
+      if (!farSecond && !secondBase) AI_PIONEER_SKIP("ausserhalb der Reichweite der Basis")
       bucketCount = 5;
     }
     int deltaX = unitX - siteCell->worldX;
@@ -932,7 +939,8 @@ static void AiUnitBehavior_UpdatePioneerVehicleRepaired
         siteEntry->armyAssetId == ARM_0330_BUILDING_MDL0303 ? ARM_0332_BUILDING_MDL0302 : ARM_0330_BUILDING_MDL0303);
     /* v17g: two of a kind are enough for the pioneer (a third extractor only where the base reaches it), and a
        deposit two pioneers were sent to in vain waits */
-    if (AiImproved_IsActive() && standingKind >= 2) AI_PIONEER_SKIP("zwei dieser Art stehen")
+    const bool secondBaseSite = AiImproved_SecondBaseDeposit(factionIndex,siteCell->worldX,siteCell->worldY);
+    if (AiImproved_IsActive() && standingKind >= 2 && !secondBaseSite) AI_PIONEER_SKIP("zwei dieser Art stehen")
     if (AiImproved_PioneerSiteBlocked(factionIndex,siteCell->worldX,siteCell->worldY)) AI_PIONEER_SKIP("zwei Pioniere dort verloren")
     const bool secondDeposit = AiImproved_IsActive() && standingKind == 1;
     if ((bucketCount < 5) && hasXeniteMine && !secondDeposit &&
@@ -960,6 +968,8 @@ static void AiUnitBehavior_UpdatePioneerVehicleRepaired
        (AiImproved_BoostPioneerForFarDeposit) bought one for it (Massiver Angriff: P3's Xenite at 15/-18, P2's Tritium
        at 71/-18) */
     if (secondDeposit && weightedScore == 0) weightedScore = 1;
+    /* v18o zweite_basis: the deposit of the second base before every other */
+    if (secondBaseSite) weightedScore = weightedScore < UINT32_MAX / 8 ? (weightedScore + 1) * 8 : UINT32_MAX - 1;
     if (traceNow) AiImproved_Log("Partei %d: Pionier-Pruefung %s bei %d/%d: moeglich, Wert %u",factionIndex,
                                  siteEntry->armyAssetId == ARM_0330_BUILDING_MDL0303 ? "Xenit" : "Tritium",
                                  siteCell->worldX / Q12_ONE,siteCell->worldY / Q12_ONE,weightedScore);

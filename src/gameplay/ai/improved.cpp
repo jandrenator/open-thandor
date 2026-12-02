@@ -231,6 +231,7 @@ struct AiImprovedSettings {
   bool moduleRallyUnits;    /* sammelpunkt_einheiten */
   bool moduleBombard;       /* beschuss */
   bool moduleLossCounter;   /* konter_verluste */
+  bool moduleDropShapeExit; /* tropfenform_ausfahren (v18o) */
 };
 
 /* The defaults of every setting in one place: AiImproved_LoadSettings starts from these, so a key that ki.ini
@@ -310,6 +311,7 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     true,                       /* moduleRallyUnits */
     true,                       /* moduleBombard */
     true,                       /* moduleLossCounter */
+    true,                       /* moduleDropShapeExit */
 };
 
 static AiImprovedSettings g_AiImprovedSettings = AI_IMPROVED_DEFAULT_SETTINGS;
@@ -520,6 +522,9 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"zweite_basis")) {
     if (AiImproved_ParseBool(value,&flag)) settings->moduleSecondBase = flag;
+  }
+  else if (!strcmp(key,"tropfenform_ausfahren")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->moduleDropShapeExit = flag;
   }
   else if (!strcmp(key,"sammelpunkt_einheiten")) {
     if (AiImproved_ParseBool(value,&flag)) settings->moduleRallyUnits = flag;
@@ -1673,6 +1678,7 @@ bool AiImproved_Module(AiImprovedModule module)
   case AI_MODULE_RALLY_UNITS: return settings.moduleRallyUnits;
   case AI_MODULE_BOMBARD: return settings.moduleBombard;
   case AI_MODULE_LOSS_COUNTER: return settings.moduleLossCounter;
+  case AI_MODULE_DROP_SHAPE_EXIT: return settings.moduleDropShapeExit;
   }
   return true;
 }
@@ -1909,6 +1915,7 @@ struct AiImprovedUnitMemory {
   uint32_t rallyDue;   /* v18n sammelpunkt_einheiten: a new unit, not yet sent to the gathering place */
   uint32_t lastShooterClassPlusOne; /* v18n konter_verluste: the target class (pressure channel) of its last shooter */
   uint32_t escortOrderTick;         /* v18n geleitschutz: its last drive order as escort */
+  uint32_t dropShapeTick;           /* v18o tropfenform_ausfahren: when it was last sent out of a drop shape */
   uint32_t lastMovedTick;
   Q12 lastX;
   Q12 lastY;
@@ -2149,6 +2156,16 @@ struct AiImprovedFactionMemory {
   uint32_t escortSeenTick[AI_IMPROVED_ESCORT_MAX];
   uint32_t escortGuardUntilTick;
   uint32_t escortLogged;
+  /* v18o zweite_basis: 0 nothing to do, 1 the pioneer is wanted there, 2 the headquarters, 3 it stands; the place
+     (where the defeated faction's main headquarters stood), whose it was, the state last logged and when */
+  uint32_t secondBaseState;
+  Q12 secondBaseX;
+  Q12 secondBaseY;
+  int32_t secondBaseFaction;
+  uint32_t secondBaseLoggedState;
+  uint32_t secondBaseLogTick;
+  uint32_t secondBaseSiteKnown; /* a large base site of that land was on the list in the last planning pass */
+  uint32_t dropExitLogTick;  /* v18o tropfenform_ausfahren: last logged */
 };
 
 static AiImprovedFactionMemory g_AiImprovedFactionMemory[8];
@@ -4883,6 +4900,11 @@ static bool AiImproved_BaseSiteInsideBaseFor(Q12 worldX,Q12 worldY,bool large)
     return true;
   }
   if (AiImproved_InOwnLand(g_AiImprovedPlanningFaction,worldX,worldY)) {
+    g_AiImprovedRidgeSitesTaken++;
+    return true;
+  }
+  /* v18o zweite_basis: the land of the second base is the faction's, unless another faction claims it */
+  if (large && AiImproved_SecondBaseLargeSite(worldX,worldY) == 1) {
     g_AiImprovedRidgeSitesTaken++;
     return true;
   }
@@ -9078,10 +9100,20 @@ void AiImproved_AddReserveBaseCandidates(FactionRuntimeIndex factionIndex)
   }
 }
 
-bool AiImproved_ReserveHeadquartersCellScore(Q12 cellWorldX,Q12 cellWorldY,uint32_t randomBits,int *outScore)
+bool AiImproved_ReserveHeadquartersCellScore(FactionRuntimeIndex factionIndex,Q12 cellWorldX,Q12 cellWorldY,
+                                             uint32_t randomBits,int *outScore)
 {
   if (!AiImproved_IsActive() || g_AiWorkspaceOwnedAsset300Runtime == nullptr) {
     return false;
+  }
+  /* v18o zweite_basis: the headquarters of the second base as near to the old headquarters' place as it fits */
+  if (AiImproved_SecondBaseHeadquartersCell(factionIndex,cellWorldX,cellWorldY) == 1) {
+    const AiImprovedFactionMemory *memory = &g_AiImprovedFactionMemory[factionIndex & 7];
+    int64_t score = (int64_t)(randomBits & 0x3fff) +
+                    4 * AiImproved_ManhattanQ12(cellWorldX,cellWorldY,memory->secondBaseX,memory->secondBaseY);
+    if (score > INT32_MAX - 1) score = INT32_MAX - 1;
+    *outScore = (int)score;
+    return true;
   }
   ModelRuntimeNode *node = g_AiWorkspaceOwnedAsset300Runtime->rootModelNodeOrSavedOffset.modelNode;
   const Q12 headquartersX = (node->worldTransform).translation.x;
@@ -9097,6 +9129,256 @@ bool AiImproved_ReserveHeadquartersCellScore(Q12 cellWorldX,Q12 cellWorldY,uint3
   if (score > INT32_MAX - 1) score = INT32_MAX - 1;
   *outScore = (int)score;
   return true;
+}
+
+/* ---- v18o: a second base after a victory (ki.ini "zweite_basis", in 18n "noch nicht drin") ----
+   Once a faction is out of the game (its lifecycle state is no longer active), the land around its main headquarters
+   is free. An AI faction from level 2 with a running economy then founds a second base there:
+   1. the pioneer drives to a free deposit within AI_IMPROVED_SECOND_BASE_RADIUS_Q12 of the old headquarters' place
+      (AiImproved_SecondBaseDeposit opens it to the pioneer even far beyond the reach of the base), and its mine or
+      pump goes next to it as with every far deposit;
+   2. as soon as a building of the faction stands there, a headquarters is proposed (when the storage holds its price
+      and a large base site in that land is on the list); the construction planner puts it only there, as near to
+      the old place as it fits (AiImproved_SecondBaseHeadquartersCell, AiImproved_ReserveHeadquartersCellScore);
+   3. once an own headquarters stands there, the second base is done (logged). One second base per faction at a time;
+      the nearest free place to the own base is taken. A place another faction has built a headquarters or pioneer
+      base near, or that lies in another faction's land, is left alone. */
+static constexpr int AI_IMPROVED_SECOND_BASE_LEVEL = 2;
+static constexpr int64_t AI_IMPROVED_SECOND_BASE_RADIUS_Q12 = 14 * (int64_t)Q12_ONE;
+static constexpr uint32_t AI_IMPROVED_SECOND_BASE_LOG_TICKS = 5 * 60 * AI_IMPROVED_TICKS_PER_SECOND;
+
+static bool AiImproved_SecondBaseModuleActive(int factionIndex)
+{
+  return AiImproved_IsActive() && AiImproved_Module(AI_MODULE_SECOND_BASE) &&
+         AiImproved_Level() >= AI_IMPROVED_SECOND_BASE_LEVEL && factionIndex >= 1 && factionIndex <= 7 &&
+         AiImproved_IsAiFaction(factionIndex);
+}
+
+static bool AiImproved_InSecondBaseLand(const AiImprovedFactionMemory *memory,Q12 worldX,Q12 worldY)
+{
+  return AiImproved_DistanceSquared(worldX,worldY,memory->secondBaseX,memory->secondBaseY) <=
+         AI_IMPROVED_SECOND_BASE_RADIUS_Q12 * AI_IMPROVED_SECOND_BASE_RADIUS_Q12;
+}
+
+/* the point lies in the land of a third faction (not the own, not the defeated one's, not nobody's) */
+static bool AiImproved_SecondBaseForeignLand(int factionIndex,int defeatedFaction,Q12 worldX,Q12 worldY)
+{
+  const int land = AiImproved_LandValue(factionIndex,worldX,worldY);
+  return land >= 0 && (land & 7) != 0 && (land & 7) != factionIndex && (land & 7) != defeatedFaction;
+}
+
+/* the state of the second base, from the headquarters and buildings of the planning pass (AiImproved_BeginFactionPlanning) */
+static uint32_t AiImproved_UpdateSecondBase(int factionIndex)
+{
+  AiImprovedFactionMemory *memory = &g_AiImprovedFactionMemory[factionIndex];
+  if (!AiImproved_SecondBaseModuleActive(factionIndex) || g_AiImprovedPlanningFaction != factionIndex ||
+      g_AiWorkspaceOwnedAsset300Runtime == nullptr) {
+    memory->secondBaseState = 0;
+    return 0;
+  }
+  Q12 baseX = 0;
+  Q12 baseY = 0;
+  if (!AiImproved_FactionBaseCentre(&baseX,&baseY)) {
+    memory->secondBaseState = 0;
+    return 0;
+  }
+  /* the nearest place of a faction that is out of the game */
+  int bestFaction = 0;
+  int64_t bestDistance = INT64_MAX;
+  for (int f = 1; f <= 7; f++) {
+    if (f == factionIndex || !g_AiImprovedMainSeedKnown[f] ||
+        g_GameFactionRuntimeImage.tail.factionLifecycleStates[f] == FACTION_RUNTIME_LIFECYCLE_ACTIVE) {
+      continue;
+    }
+    const Q12 placeX = g_AiImprovedMainSeedX[f];
+    const Q12 placeY = g_AiImprovedMainSeedY[f];
+    /* not where an active faction has built a headquarters or pioneer base meanwhile */
+    bool taken = false;
+    for (uint32_t i = 0; i < g_AiImprovedHeadquartersCount && !taken; i++) {
+      const int owner = g_AiImprovedHeadquartersFaction[i];
+      if (owner == factionIndex || owner == f || g_AiImprovedHeadquartersSlot[i] == AI_IMPROVED_LOST_HQ_SLOT) continue;
+      taken = AiImproved_DistanceSquared(placeX,placeY,g_AiImprovedHeadquartersX[i],g_AiImprovedHeadquartersY[i]) <=
+              AI_IMPROVED_SECOND_BASE_RADIUS_Q12 * AI_IMPROVED_SECOND_BASE_RADIUS_Q12;
+    }
+    if (taken || AiImproved_SecondBaseForeignLand(factionIndex,f,placeX,placeY)) continue;
+    /* not the own main base (a faction that once shared the place) */
+    if (AiImproved_DistanceSquared(placeX,placeY,baseX,baseY) <=
+        4 * AI_IMPROVED_SECOND_BASE_RADIUS_Q12 * AI_IMPROVED_SECOND_BASE_RADIUS_Q12) continue;
+    const int64_t distance = AiImproved_DistanceSquared(placeX,placeY,baseX,baseY);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestFaction = f;
+    }
+  }
+  if (bestFaction == 0) {
+    memory->secondBaseState = 0;
+    return 0;
+  }
+  if (memory->secondBaseFaction != bestFaction) memory->secondBaseSiteKnown = 0;
+  memory->secondBaseFaction = bestFaction;
+  memory->secondBaseX = g_AiImprovedMainSeedX[bestFaction];
+  memory->secondBaseY = g_AiImprovedMainSeedY[bestFaction];
+  /* 3: an own headquarters stands there (not the main one) */
+  for (uint32_t i = 0; i < g_AiImprovedHeadquartersCount; i++) {
+    if (g_AiImprovedHeadquartersFaction[i] == factionIndex && !g_AiImprovedHeadquartersPioneer[i] &&
+        g_AiImprovedHeadquartersSlot[i] != AI_IMPROVED_LOST_HQ_SLOT &&
+        AiImproved_InSecondBaseLand(memory,g_AiImprovedHeadquartersX[i],g_AiImprovedHeadquartersY[i])) {
+      memory->secondBaseState = 3;
+      return 3;
+    }
+  }
+  /* 2: a building of the faction stands there (the pioneer's mine or pump, a pioneer base) */
+  for (uint32_t i = 0; i < g_AiImprovedOwnStructureCount; i++) {
+    if (AiImproved_InSecondBaseLand(memory,g_AiImprovedOwnStructureX[i],g_AiImprovedOwnStructureY[i])) {
+      memory->secondBaseState = 2;
+      return 2;
+    }
+  }
+  memory->secondBaseState = 1;
+  return 1;
+}
+
+static void AiImproved_LogSecondBase(int factionIndex,const char *text)
+{
+  AiImprovedFactionMemory *memory = &g_AiImprovedFactionMemory[factionIndex];
+  const uint32_t now = AiImproved_GameTicks();
+  if (memory->secondBaseLoggedState == memory->secondBaseState && memory->secondBaseLogTick != 0 &&
+      AiImproved_TicksSince(now,memory->secondBaseLogTick) < (int32_t)AI_IMPROVED_SECOND_BASE_LOG_TICKS) {
+    return;
+  }
+  memory->secondBaseLoggedState = memory->secondBaseState;
+  memory->secondBaseLogTick = now == 0 ? 1 : now;
+  AiImproved_Log("Partei %d: zweite Basis bei %d/%d (wo Partei %d ihr HQ hatte): %s",factionIndex,
+                 memory->secondBaseX / Q12_ONE,memory->secondBaseY / Q12_ONE,(int)memory->secondBaseFaction,text);
+}
+
+void AiImproved_AddSecondBaseCandidates(FactionRuntimeIndex factionIndex)
+{
+  if (factionIndex < 1 || factionIndex > 7) {
+    return;
+  }
+  const uint32_t state = AiImproved_UpdateSecondBase((int)factionIndex);
+  if (state == 0) {
+    return;
+  }
+  if (state == 3) {
+    AiImproved_LogSecondBase((int)factionIndex,"HQ steht");
+    return;
+  }
+  /* only with a running economy and not while the own base is under attack */
+  if (AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0330_BUILDING_MDL0303) == 0 || g_AiKnowledgeData == nullptr ||
+      AiImproved_DefenceMode(factionIndex)) {
+    return;
+  }
+  AiImprovedFactionMemory *memory = &g_AiImprovedFactionMemory[factionIndex];
+  if (state == 1) {
+    /* a free deposit there the pioneer can go to */
+    bool deposit = false;
+    AiTerrainFeatureWorkspaceEntry *siteEntry = g_AiWorkspace08TerrainFeatureSites;
+    for (uint32_t i = 0; i < g_AiWorkspace08Count && !deposit; i++, siteEntry++) {
+      if (siteEntry->cell == nullptr) continue;
+      deposit = AiImproved_InSecondBaseLand(memory,siteEntry->cell->worldX,siteEntry->cell->worldY) &&
+                !AiImproved_PioneerSiteBlocked(factionIndex,siteEntry->cell->worldX,siteEntry->cell->worldY);
+    }
+    if (!deposit) {
+      AiImproved_LogSecondBase((int)factionIndex,"keine freie Quelle dort, wartet");
+      return;
+    }
+    if (AiImproved_PioneerUnderWay()) {
+      AiImproved_LogSecondBase((int)factionIndex,"Pionier ist unterwegs");
+      return;
+    }
+    /* the pioneer at the weight of a second mine, before the army and the research */
+    const uint32_t weight = (g_AiKnowledgeData->parameters).specialSite14aBaseWeight + 1;
+    const bool researched = (g_GameFactionRuntimeImage.records[factionIndex].technologyMasks256Bits[0] & 1u << 11) != 0;
+    bool listed = false;
+    AiCandidateWorkspaceEntry *entry = g_AiWorkspace13Candidates;
+    for (uint32_t i = 0; i < g_AiCandidateWorkspaceEntryCount; i++, entry++) {
+      const uint32_t kind = entry->weightedScoreAndKind & AI_CANDIDATE_KIND_MASK;
+      const uint32_t id = entry->entityIdAndMultiplicity & AI_CANDIDATE_ID_MASK;
+      if ((kind == (uint32_t)AI_CANDIDATE_KIND_TECHNOLOGY) ? (id == TEC_011_PIONEER_VEHICLE) : (id == ARM_0050_UNIT_MDL0103)) {
+        listed = true;
+      }
+    }
+    if (listed) {
+      AiImproved_RaiseCandidateTo(ARM_0050_UNIT_MDL0103,AiImproved_ScoreOfWeight(weight));
+      AiImproved_RaiseTechnologyCandidateTo(TEC_011_PIONEER_VEHICLE,AiImproved_ScoreOfWeight(weight));
+    }
+    else if (researched) {
+      AiCandidateWorkspace_AddOrAccumulateWeightedEntry(ARM_0050_UNIT_MDL0103,weight,0);
+    }
+    else {
+      AiCandidateWorkspace_AddOrAccumulateWeightedEntry(TEC_011_PIONEER_VEHICLE,weight,AI_CANDIDATE_KIND_TECHNOLOGY);
+    }
+    AiImproved_LogSecondBase((int)factionIndex,researched ? "Pionier vorgeschlagen" : "Pionierfahrzeug wird erforscht");
+    return;
+  }
+  /* state 2: the headquarters, once the storage holds its price and a large site in that land is on the list */
+  if (!AiImproved_BuildingEnabled(ARM_0300_BUILDING_MDL0301)) {
+    return;
+  }
+  bool headquartersWaiting = false;
+  if (AiImproved_CountOwnBuildings(ARM_0300_BUILDING_MDL0301,&headquartersWaiting) >= 3 || headquartersWaiting) {
+    return;
+  }
+  bool site = false;
+  for (uint32_t i = 0; i < g_AiWorkspace10Count && !site; i++) {
+    site = AiImproved_InSecondBaseLand(memory,g_AiWorkspace10Cells[i]->worldX,g_AiWorkspace10Cells[i]->worldY);
+  }
+  memory->secondBaseSiteKnown = site ? 1u : 0u;
+  if (!site) {
+    AiImproved_LogSecondBase((int)factionIndex,"Fuss gefasst, noch kein Platz fuer das HQ");
+    return;
+  }
+  const GameFactionRuntimeRecord *record = &g_GameFactionRuntimeImage.records[factionIndex];
+  const uint32_t headquartersCost = AiImproved_BuildingCostQ4(ARM_0300_BUILDING_MDL0301);
+  if (record->xeniteStorageLimitQ4 < headquartersCost || record->xeniteCurrentQ4 < headquartersCost) {
+    AiImproved_LogSecondBase((int)factionIndex,"spart fuer das HQ");
+    return;
+  }
+  AiCandidateWorkspace_AddOrAccumulateWeightedEntry(ARM_0300_BUILDING_MDL0301,
+                                                    (g_AiKnowledgeData->parameters).armyVariantCBaseWeight * 5 / 4,1);
+  AiImproved_LogSecondBase((int)factionIndex,"HQ vorgeschlagen");
+}
+
+bool AiImproved_SecondBaseDeposit(FactionRuntimeIndex factionIndex,Q12 worldX,Q12 worldY)
+{
+  if (factionIndex < 1 || factionIndex > 7 || !AiImproved_SecondBaseModuleActive((int)factionIndex)) {
+    return false;
+  }
+  const AiImprovedFactionMemory *memory = &g_AiImprovedFactionMemory[factionIndex];
+  return memory->secondBaseState == 1 && AiImproved_InSecondBaseLand(memory,worldX,worldY);
+}
+
+int AiImproved_SecondBaseHeadquartersCell(FactionRuntimeIndex factionIndex,Q12 worldX,Q12 worldY)
+{
+  if (factionIndex < 1 || factionIndex > 7 || !AiImproved_SecondBaseModuleActive((int)factionIndex)) {
+    return 0;
+  }
+  const AiImprovedFactionMemory *memory = &g_AiImprovedFactionMemory[factionIndex];
+  /* only while a site there is known: else a headquarters bought for the reserve would wait for ever */
+  if (memory->secondBaseState != 2 || memory->secondBaseSiteKnown == 0) {
+    return 0;
+  }
+  if (!AiImproved_InSecondBaseLand(memory,worldX,worldY) ||
+      AiImproved_SecondBaseForeignLand((int)factionIndex,memory->secondBaseFaction,worldX,worldY)) {
+    return 2;
+  }
+  return 1;
+}
+
+int AiImproved_SecondBaseLargeSite(Q12 worldX,Q12 worldY)
+{
+  const int factionIndex = g_AiImprovedPlanningFaction;
+  if (factionIndex < 1 || factionIndex > 7 || !AiImproved_SecondBaseModuleActive(factionIndex)) {
+    return 0;
+  }
+  const AiImprovedFactionMemory *memory = &g_AiImprovedFactionMemory[factionIndex];
+  if (memory->secondBaseState != 2) {
+    return 0;
+  }
+  return AiImproved_InSecondBaseLand(memory,worldX,worldY) &&
+         !AiImproved_SecondBaseForeignLand(factionIndex,memory->secondBaseFaction,worldX,worldY) ? 1 : 2;
 }
 
 void AiImproved_AddHeavyFactoryCandidate(FactionRuntimeIndex factionIndex,RuntimeToken terrainChoice)
@@ -9904,6 +10186,70 @@ bool AiImproved_HandleRallyUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot
   ArmyRuntime_ResolveCommandTarget(nullptr,armyRuntime);
   armyRuntime->aiUnitState = AI_UNIT_COMMANDED_STATE;
   ArmyRuntime_StartRoutedMoveCommand(spotY,spotX,reinterpret_cast<ArmyMovementRuntime *>(armyRuntime)); /* the army slot as its movement view, as in units.cpp */
+  return true;
+}
+
+/* ---- v18o: parked units leave the drop shape (ki.ini "tropfenform_ausfahren", in 18n "noch nicht drin") ----
+   The drop shape keeps the AI's buildings out of the lane in front of a factory door; its units still stopped in it
+   (a new unit stops just outside the door) and blocked the next ones. A unit of the AI that stands still, belongs to
+   no group and is no special unit drives out of it once it stands in the shape: to its own spot on the gathering
+   place when there is one outside the shape, else 2 fields beyond the shape's tip, straight out of the door. At most
+   once every 20 seconds per unit. */
+static constexpr uint32_t AI_IMPROVED_DROP_EXIT_TICKS = 20 * AI_IMPROVED_TICKS_PER_SECOND;
+
+bool AiImproved_HandleDropShapeUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *armyRuntime)
+{
+  if (!AiImproved_DropShapeActive() || !AiImproved_Module(AI_MODULE_DROP_SHAPE_EXIT) || factionIndex < 1 ||
+      factionIndex > 7 || armyRuntime == nullptr || armyRuntime->modelNodeRuntime == nullptr ||
+      g_AiImprovedPlanningFaction != (int)factionIndex) {
+    return false;
+  }
+  const uint32_t assetId = (uint32_t)armyRuntime->armyAssetId;
+  if (Any(armyRuntime->aiUnitFlags & AI_UNIT_STATE94_GROUP_ASSIGNED) ||
+      Any(armyRuntime->movementStateFlags & ARMY_MOVEMENT_ACTIVE) || assetId >= 300 ||
+      assetId == ARM_0050_UNIT_MDL0103 || AiImproved_IsAircraftAsset(assetId)) {
+    return false;
+  }
+  const int index = AiImproved_SlotIndex(armyRuntime);
+  if (index < 0) {
+    return false;
+  }
+  AiImprovedUnitMemory *unitMemory = &g_AiImprovedUnitMemory[index];
+  const uint32_t now = AiImproved_GameTicks();
+  if (unitMemory->dropShapeTick != 0 &&
+      AiImproved_TicksSince(now,unitMemory->dropShapeTick) < (int32_t)AI_IMPROVED_DROP_EXIT_TICKS) {
+    return false;
+  }
+  const Q12 unitX = (armyRuntime->modelNodeRuntime->worldTransform).translation.x;
+  const Q12 unitY = (armyRuntime->modelNodeRuntime->worldTransform).translation.y;
+  Q12 exitX;
+  Q12 exitY;
+  if (!AiConstruction_PointInDropShape(unitX,unitY,&exitX,&exitY)) {
+    return false;
+  }
+  unitMemory->dropShapeTick = now == 0 ? 1 : now;
+  /* the gathering place, a spot of its own there (as AiImproved_HandleRallyUnit), when that lies outside the shapes */
+  if (AiImproved_GatheringModuleActive() && g_AiImprovedGathering[factionIndex].found) {
+    static const int8_t offsets[8][2] = {{2,0},{-2,0},{0,2},{0,-2},{1,1},{-1,-1},{1,-1},{-1,1}};
+    const Q12 spotX = g_AiImprovedGathering[factionIndex].x + offsets[index & 7][0] * (Q12)Q12_ONE;
+    const Q12 spotY = g_AiImprovedGathering[factionIndex].y + offsets[index & 7][1] * (Q12)Q12_ONE;
+    Q12 ignoredX;
+    Q12 ignoredY;
+    if (!AiConstruction_PointInDropShape(spotX,spotY,&ignoredX,&ignoredY)) {
+      exitX = spotX;
+      exitY = spotY;
+    }
+  }
+  AiImprovedFactionMemory *factionMemory = &g_AiImprovedFactionMemory[factionIndex];
+  if (factionMemory->dropExitLogTick == 0 ||
+      AiImproved_TicksSince(now,factionMemory->dropExitLogTick) >= (int32_t)(60 * AI_IMPROVED_TICKS_PER_SECOND)) {
+    factionMemory->dropExitLogTick = now == 0 ? 1 : now;
+    AiImproved_Log("Partei %d: Einheit %d stand vor dem Fabriktor bei %d/%d, faehrt nach %d/%d",factionIndex,index,
+                   unitX / Q12_ONE,unitY / Q12_ONE,exitX / Q12_ONE,exitY / Q12_ONE);
+  }
+  ArmyRuntime_ResolveCommandTarget(nullptr,armyRuntime);
+  armyRuntime->aiUnitState = AI_UNIT_COMMANDED_STATE;
+  ArmyRuntime_StartRoutedMoveCommand(exitY,exitX,reinterpret_cast<ArmyMovementRuntime *>(armyRuntime)); /* the army slot as its movement view, as in units.cpp */
   return true;
 }
 

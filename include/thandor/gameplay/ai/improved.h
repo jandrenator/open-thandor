@@ -211,6 +211,8 @@ enum AiImprovedModule {
   AI_MODULE_RALLY_UNITS,   /* sammelpunkt_einheiten: new units drive to the gathering place */
   AI_MODULE_BOMBARD,       /* beschuss: artillery fires on seen towers before the group attacks */
   AI_MODULE_LOSS_COUNTER,  /* konter_verluste: the counter purchase also after losses */
+  /* v18o (the open points of 18n) */
+  AI_MODULE_DROP_SHAPE_EXIT, /* tropfenform_ausfahren: parked units leave the drop shape in front of a factory door */
 };
 bool AiImproved_Module(AiImprovedModule module);
 /* Removes the candidates of switched-off modules from the planning round (before the purchase). */
@@ -597,7 +599,21 @@ void AiImproved_AddReserveBaseCandidates(FactionRuntimeIndex factionIndex);
    distance to the headquarters plus up to 16 world units of chance; this one subtracts twice the distance to the
    standing headquarters and once the distance to the nearest threat the faction has seen. False when the rule does
    not apply (no improved AI, no standing headquarters), and the original score stays. */
-bool AiImproved_ReserveHeadquartersCellScore(Q12 cellWorldX,Q12 cellWorldY,uint32_t randomBits,int *outScore);
+bool AiImproved_ReserveHeadquartersCellScore(FactionRuntimeIndex factionIndex,Q12 cellWorldX,Q12 cellWorldY,
+                                             uint32_t randomBits,int *outScore);
+
+/* v18o zweite_basis (the user's plan, 18n "noch nicht drin"): once a faction is out of the game, an AI faction
+   from level 2 founds a second base where that faction's main headquarters stood - first the pioneer to a deposit
+   there (with its mine or pump), then a headquarters next to it. Proposes the pioneer or the headquarters. */
+void AiImproved_AddSecondBaseCandidates(FactionRuntimeIndex factionIndex);
+/* v18o zweite_basis: the deposit lies in the land of the second base the faction's pioneer is wanted for */
+bool AiImproved_SecondBaseDeposit(FactionRuntimeIndex factionIndex,Q12 worldX,Q12 worldY);
+/* v18o zweite_basis: for a headquarters cell - 0 the usual rules, 1 a cell of the second base (the land rules of
+   the main base do not apply to it), 2 not this cell (the headquarters is wanted for the second base) */
+int AiImproved_SecondBaseHeadquartersCell(FactionRuntimeIndex factionIndex,Q12 worldX,Q12 worldY);
+/* v18o zweite_basis: for a large base site of the planning faction - 0 no second base wanted, 1 in the land of the
+   second base, 2 elsewhere (the list of large sites keeps room for the second base) */
+int AiImproved_SecondBaseLargeSite(Q12 worldX,Q12 worldY);
 
 /* Improved AI from level 5: once Arms Factories is researched, a faction without a heavy factory (tank, walker or
    glider factory, ARM 302..304) proposes the one the terrain suits best among those it may build, at three times
@@ -748,7 +764,7 @@ bool AiImproved_GroundLevelingActive();
    game's version. v18k: the menu says "Open Thandor 1.0.8 + Jdnr 18k", and "+ KI" only while the main mod and ki.ini
    (the computer opponents of this edition) are there (the user's wish of 30.11.2026: a neutral name for players who
    took only the mods). */
-#define AI_IMPROVED_VERSION_STRING "18n"
+#define AI_IMPROVED_VERSION_STRING "18o"
 #define AI_IMPROVED_VERSION_TEXT "Jdnr " AI_IMPROVED_VERSION_STRING
 
 /* v18m: the Jdnr Demo build (CMake THANDOR_JDNR_DEMO, the user's wish of 01.12.2026): one file ki.ini next to the
@@ -867,6 +883,9 @@ ArmyRuntimeSlot *AiImproved_BombardTarget(ArmyRuntimeSlot *armyRuntime);
 bool AiImproved_HandleEscortUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *armyRuntime);
 /* v18n tropfenform: the drop shape in front of factory doors stays free (construction.cpp) */
 bool AiImproved_DropShapeActive();
+/* v18o tropfenform_ausfahren: a parked unit of the AI inside the drop shape of one of its factory doors drives out
+   of it. True when it was sent. */
+bool AiImproved_HandleDropShapeUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *armyRuntime);
 
 /* Improved AI from level 2 (the user's wish of 09.11.2026): remote sources are protected too. The towers of the
    improved AI stand at the edge of the base facing the enemy, so a mine or a pump at the other end of the map was

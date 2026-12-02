@@ -222,6 +222,10 @@ inline const ModSetting s_ki_basisbau[] = {
      "Sammelpunkt mit Einheiten (seit 18n, nur mit sammelplatz = an): jede neue Kampfeinheit der KI faehrt\neinmal auf den Sammelplatz vor dem HQ, jede auf einen eigenen Platz, statt vor dem Fabriktor stehen zu\nbleiben. Danach hat sie ihren normalen Dienst. Ab Stufe 2."},
     {"tropfenform","Tropfenform vor dem Fabriktor",ModKind::Switch,nullptr,"an","aus",
      "Tropfenform (seit 18n): vor dem Tor jeder Fabrik der KI bleibt ein Fuenfeck frei - am Tor so breit wie die\nFabrik und 2 Felder mehr auf jeder Seite, 1 Feld gerade, dann spitz zulaufend bis 8 Felder vor dem Tor.\nDarin kein Gebaeude, kein Wasser, kein Steilhang (mehr als 0,45 Hoehe je Feld), alles befahrbar. Passt\ndas nicht, dreht die KI das Tor oder sucht einen anderen Platz; erst nach 3 Minuten nimmt sie den letzten\nAusweg. Kommt zu \"Tore nicht zum Hang\" dazu. Ab Stufe 2."},
+    {"tropfenform_ausfahren","Einheiten fahren aus der Tropfenform",ModKind::Switch,nullptr,"an","aus",
+     "Aus der Tropfenform fahren (seit 18o, nur mit tropfenform = an): steht eine Einheit der KI still im\nFuenfeck vor einem Fabriktor (nicht in einer Angriffsgruppe, kein Pionier, kein Flugzeug), faehrt sie\nheraus: auf einen eigenen Platz im Sammelplatz, wenn es einen gibt, sonst 2 Felder hinter die Spitze\ndes Fuenfecks. Jede Einheit hoechstens alle 20 Sekunden. Ab Stufe 2."},
+    {"zweite_basis","Zweite Basis nach einem Sieg",ModKind::Switch,nullptr,"an","aus",
+     "Zweite Basis (seit 18o): ist eine Partei aus dem Spiel, gruendet die KI dort, wo deren HQ stand, eine\nzweite Basis: zuerst faehrt der Pionier zu einer freien Quelle im Umkreis von 14 Feldern (mit Mine oder\nPumpe daneben), dann baut sie dort ein HQ, sobald das Lager seinen Preis hat. Nicht, wo eine andere\nPartei schon ein HQ oder eine Pionierbasis hat, und nicht im Land einer anderen Partei. Weitere Gebaeude\nbaut die KI wie bisher bei der Hauptbasis. Ab Stufe 2."},
     {"kaufliste","Kaufliste jedes Mal neu",ModKind::Switch,nullptr,"an","aus",
      "Kaufliste: die KI plant ihre Einkaeufe in jedem Durchgang neu. Im Original behielt sie nach einem\nDurchgang ohne Kauf nur ihre drei obersten Wuensche und sah nichts anderes mehr, bis einer davon gekauft\nwar (eine verlorene Mine, der Pionier, ein Kraftwerk mussten so lange warten). Ab Stufe 1."},
 };
@@ -337,7 +341,7 @@ inline const ModGroup s_jdnr_groups[] = {
 inline const ModGroup s_ki_groups[] = {
     {"angriff","Angriff","Wie die KI angreift und auf dich reagiert.",true,s_ki_angriff,8},
     {"technik","Waffen und Technik","Was die KI baut, erforscht und foerdert.",true,s_ki_technik,8},
-    {"basisbau","Basisbau","Wie die KI ihre Basis baut und schuetzt.",true,s_ki_basisbau,10},
+    {"basisbau","Basisbau","Wie die KI ihre Basis baut und schuetzt.",true,s_ki_basisbau,12},
     {"land","Land und Karte","Wo die KI bauen darf (Kartendatei ki-plaetze und Huegelketten).",true,s_ki_land,3},
 };
 

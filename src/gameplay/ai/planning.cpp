@@ -261,6 +261,8 @@ void AiRuntime_DispatchFactionPlanningPhase(FactionRuntimeIndex factionIndex,InG
               AiImproved_AddReserveMineCandidate(factionIndex);
               /* levels 4 and up: a second headquarters and a second power plant in reserve */
               AiImproved_AddReserveBaseCandidates(factionIndex);
+              /* v18o: a second base where a defeated faction's headquarters stood */
+              AiImproved_AddSecondBaseCandidates(factionIndex);
             }
             AiImproved_AddBridgeCandidate(factionIndex,worldRuntime);
             AiConstructionPlanner_LogDeposits(factionIndex,worldRuntime);

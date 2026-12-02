@@ -606,6 +606,12 @@ void AiBaseSiteWorkspace_AddLargeCellInsideBase(FieldGridCell *currentCell)
   if (AiImproved_InForeignTerritory(currentCell->worldX,currentCell->worldY)) {
     return;
   }
+  /* v18o zweite_basis: the last 32 places of the list are kept for the land of the second base (the scan goes row by
+     row, and a large main base filled the list before it got there) */
+  if (g_AiWorkspace10Count >= AI_WORKSPACE10_CAPACITY - 32 &&
+      AiImproved_SecondBaseLargeSite(currentCell->worldX,currentCell->worldY) == 2) {
+    return;
+  }
   if (g_AiWorkspace10Count < AI_WORKSPACE10_CAPACITY) {
     /* v17p: the hill chain test of ki.ini "huegelketten"; without it the original extent test */
     isOutsideExtents = !AiImproved_LargeBaseSiteInsideBase(currentCell->worldX,currentCell->worldY);

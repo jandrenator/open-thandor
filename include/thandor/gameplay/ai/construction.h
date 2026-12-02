@@ -59,6 +59,9 @@ bool AiConstructionPlanner_BridgeStepPossible(FactionRuntimeIndex factionIndex,W
 /* Repairs: a deposit cell next to one of the faction's standing pioneer vehicles takes this extractor (ARM 330 /
    332) now. The purchase asks, so that the mine is bought for a pioneer whose deposit has no placeable workspace
    site (AiImproved_AddPioneerExtractorCandidate); the placement uses the same search. */
+/* v18o tropfenform_ausfahren: the point lies in the drop shape in front of the door of one of the planning faction's
+   factories (workspace 00); outExit is a point 2 fields beyond the shape's tip, straight out of that door. */
+bool AiConstruction_PointInDropShape(Q12 worldX,Q12 worldY,Q12 *outExitX,Q12 *outExitY);
 bool AiConstructionPlanner_ExtractorFitsNextToPioneer(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,
                                                       WorldRuntimeContext *worldRuntime);
 
