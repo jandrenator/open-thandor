@@ -160,7 +160,7 @@ inline const ModSetting s_jdnr_protokolle[] = {
     {"protokoll","Protokoll der KI schreiben",ModKind::Switch,nullptr,"aus","aus",
      "Protokoll: schreibt die Entscheidungen der KI mit (fuer die Fehlersuche), je Spielstart eine eigene\nDatei im Ordner protokolle neben dem Spiel. Am Anfang steht, welche Mods aktiv sind. an oder aus."},
     {"aufzeichnung","Deine Befehle aufzeichnen",ModKind::Switch,nullptr,"aus","aus",
-     "Aufzeichnung: an = deine eigenen Befehle (Fahren, Angreifen, Bauen, Kaufen, Forschen, Diplomatie)\nkommen in eine eigene Datei im Ordner protokolle (Name des Protokolls mit _spieler), dazu alle\n5 Minuten dein Stand. Nur fuer die Auswertung, das Spiel aendert sich dadurch nicht. an oder aus."},
+     "Aufzeichnung: an = deine eigenen Befehle (Fahren, Angreifen, Bauen, Kaufen, Forschen, Diplomatie)\nkommen in eine eigene Datei im Ordner protokolle (Name des Protokolls mit _spieler), dazu alle\n5 Minuten dein Stand. Seit 18o auch jedes neue Fahrzeug und Gebaeude (\"Neu:\"), jedes verlorene\n(\"Verloren:\", mit der Partei, die es zerstoert hat), was du beim Gegner zerstoerst (\"Zerstoert:\") und alle\n5 Minuten die Bilanz. Nur fuer die Auswertung, das Spiel aendert sich dadurch nicht. an oder aus."},
     {"wege_protokoll","Wege-Protokoll",ModKind::Choice,"aus|blockiert|alle","aus","aus",
      "Wege-Protokoll: schreibt in die Protokolldatei, was die Wegsuche gemacht hat.\n  aus       = nichts (Standard)\n  blockiert = nur was schiefgeht: Ziel nicht erreichbar, Einheit steht 15 Sekunden fest\n  alle      = jeder geplante Weg mit Start, Ziel und Ergebnis (viele Zeilen)"},
 };

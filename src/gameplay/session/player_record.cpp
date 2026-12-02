@@ -11,6 +11,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* Module data. */
 
@@ -18,6 +19,14 @@ static constexpr uint32_t PLAYER_RECORD_TICKS_PER_SECOND = 20;
 static constexpr uint32_t PLAYER_RECORD_STATUS_TICKS = 5 * 60 * PLAYER_RECORD_TICKS_PER_SECOND;
 
 static uint32_t s_PlayerRecordLastStatusTick = 0;
+/* v18o: since when the session runs (armies created in its first two seconds belong to the map or the savegame),
+   the totals of the session, and the armies whose loss was written (a part of a model can be destroyed first) */
+static uint32_t s_PlayerRecordSessionTick = 0;
+static bool s_PlayerRecordSessionKnown = false;
+static uint32_t s_PlayerRecordBuilt[2] = {0,0};     /* [0] vehicles, [1] buildings */
+static uint32_t s_PlayerRecordLost[2] = {0,0};
+static uint32_t s_PlayerRecordDestroyed[2] = {0,0}; /* of other factions, by the player */
+static uint8_t s_PlayerRecordLossWritten[ARMY_RUNTIME_SLOT_COUNT];
 static uint32_t s_PlayerRecordPendingPlacementAsset = 0; /* the building taken for placement, kept by Before */
 #ifdef THANDOR_DEV_TOOLS
 static uint32_t s_PlayerRecordSessionStartTick = 0; /* test aid OPEN_THANDOR_TEST_PLAYER_MOVE */
@@ -339,6 +348,14 @@ void PlayerRecord_AfterLocalCommand(uint32_t code,uint32_t payload1,uint32_t pay
 void PlayerRecord_OnSessionStart(bool loadedFromSave)
 {
   s_PlayerRecordLastStatusTick = PlayerRecord_Ticks();
+  s_PlayerRecordSessionTick = PlayerRecord_Ticks();
+  s_PlayerRecordSessionKnown = true;
+  for (int k = 0; k < 2; k++) {
+    s_PlayerRecordBuilt[k] = 0;
+    s_PlayerRecordLost[k] = 0;
+    s_PlayerRecordDestroyed[k] = 0;
+  }
+  memset(s_PlayerRecordLossWritten,0,sizeof s_PlayerRecordLossWritten);
   s_PlayerRecordPendingPlacementAsset = 0;
 #ifdef THANDOR_DEV_TOOLS
   s_PlayerRecordSessionStartTick = PlayerRecord_Ticks();
@@ -690,4 +707,112 @@ void PlayerRecord_OnSimulationStep()
   PlayerRecord_Line("Stand: %d Einheiten, %d Gebaeude, Xenit %u, Tritium %u, Energie %u/%u",units,buildings,
                     record->xeniteCurrentQ4 / 16,record->tritiumCurrentQ4 / 16,record->suppliedEnergyDemandQ4 / 16,
                     record->energyGenerationCapacityQ4 / 16);
+  PlayerRecord_Line("Bilanz bisher: gebaut %u Fahrzeuge und %u Gebaeude; verloren %u Fahrzeuge und %u Gebaeude; "
+                    "zerstoert beim Gegner %u Fahrzeuge und %u Gebaeude",s_PlayerRecordBuilt[0],s_PlayerRecordBuilt[1],
+                    s_PlayerRecordLost[0],s_PlayerRecordLost[1],s_PlayerRecordDestroyed[0],s_PlayerRecordDestroyed[1]);
+}
+
+/* v18o: the local player's faction, 0 when there is none */
+static int PlayerRecord_Faction()
+{
+  SelectionPlayerRuntimeBlock *block = PlayerRecord_PlayerBlock();
+  if (block == nullptr || block->factionIndex < 1 || block->factionIndex > 7) {
+    return 0;
+  }
+  return (int)block->factionIndex;
+}
+
+/* v18o: "Panther (ARM 81) bei 30/-14", and whether it is a vehicle */
+static bool PlayerRecord_DescribeArmy(ArmyRuntimeSlot *army,char *out,size_t capacity,bool *outVehicle)
+{
+  ModelDefinition *definition = PlayerRecord_ArmyDefinition(army);
+  if (definition == nullptr) {
+    return false;
+  }
+  char name[64];
+  PlayerRecord_ModelName(definition,name,sizeof name);
+  PlayerRecord_FallbackName((uint32_t)army->armyAssetId,name,sizeof name);
+  const Q12 x = (army->modelNodeRuntime->worldTransform).translation.x;
+  const Q12 y = (army->modelNodeRuntime->worldTransform).translation.y;
+  snprintf(out,capacity,"%s (ARM %u) bei %d/%d",name[0] != '\0' ? name : "?",(unsigned)army->armyAssetId,
+           (int)(x / Q12_ONE),(int)(y / Q12_ONE));
+  *outVehicle = definition->accelerationPerTick != 0;
+  return true;
+}
+
+static int PlayerRecord_SlotOf(const ArmyRuntimeSlot *army)
+{
+  if (g_ArmyRuntimeSlots == nullptr || army < g_ArmyRuntimeSlots || army >= g_ArmyRuntimeSlots + ARMY_RUNTIME_SLOT_COUNT) {
+    return -1;
+  }
+  return (int)(army - g_ArmyRuntimeSlots);
+}
+
+void PlayerRecord_OnArmyCreated(ArmyRuntimeSlot *armyRuntime)
+{
+  const int slot = PlayerRecord_SlotOf(armyRuntime);
+  if (slot >= 0) {
+    s_PlayerRecordLossWritten[slot] = 0;
+  }
+  if (!PlayerRecord_Active() || armyRuntime == nullptr || !s_PlayerRecordSessionKnown) {
+    return;
+  }
+  const int faction = PlayerRecord_Faction();
+  if (faction == 0 || (int)armyRuntime->factionIndex != faction) {
+    return;
+  }
+  /* the map's and the savegame's armies come in the session's first two seconds */
+  if (PlayerRecord_Ticks() - s_PlayerRecordSessionTick < 2 * PLAYER_RECORD_TICKS_PER_SECOND) {
+    return;
+  }
+  char text[160];
+  bool vehicle = false;
+  if (!PlayerRecord_DescribeArmy(armyRuntime,text,sizeof text,&vehicle)) {
+    return;
+  }
+  s_PlayerRecordBuilt[vehicle ? 0 : 1]++;
+  PlayerRecord_Line("Neu: %s %s",vehicle ? "Fahrzeug" : "Gebaeude",text);
+}
+
+void PlayerRecord_OnArmyDestroyed(int sourceFactionIndex,ArmyRuntimeSlot *victimArmy)
+{
+  if (!PlayerRecord_Active() || victimArmy == nullptr) {
+    return;
+  }
+  const int faction = PlayerRecord_Faction();
+  if (faction == 0) {
+    return;
+  }
+  const bool lost = (int)victimArmy->factionIndex == faction;
+  const bool destroyed = !lost && sourceFactionIndex == faction && victimArmy->factionIndex != 0;
+  if (!lost && !destroyed) {
+    return;
+  }
+  const int slot = PlayerRecord_SlotOf(victimArmy);
+  if (slot >= 0) {
+    if (s_PlayerRecordLossWritten[slot] != 0) {
+      return; /* written once per army */
+    }
+    s_PlayerRecordLossWritten[slot] = 1;
+  }
+  char text[160];
+  bool vehicle = false;
+  if (!PlayerRecord_DescribeArmy(victimArmy,text,sizeof text,&vehicle)) {
+    return;
+  }
+  if (lost) {
+    s_PlayerRecordLost[vehicle ? 0 : 1]++;
+    if (sourceFactionIndex >= 1 && sourceFactionIndex <= 7 && sourceFactionIndex != faction) {
+      PlayerRecord_Line("Verloren: %s %s, zerstoert von Partei %d",vehicle ? "Fahrzeug" : "Gebaeude",text,
+                        sourceFactionIndex);
+    }
+    else {
+      PlayerRecord_Line("Verloren: %s %s",vehicle ? "Fahrzeug" : "Gebaeude",text);
+    }
+  }
+  else {
+    s_PlayerRecordDestroyed[vehicle ? 0 : 1]++;
+    PlayerRecord_Line("Zerstoert: %s %s von Partei %d",vehicle ? "Fahrzeug" : "Gebaeude",text,
+                      (int)victimArmy->factionIndex);
+  }
 }

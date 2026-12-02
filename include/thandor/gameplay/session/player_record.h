@@ -29,4 +29,11 @@ void PlayerRecord_OnSessionStart(bool loadedFromSave);
 /* Once per simulation step: the stock line every five minutes of game time. */
 void PlayerRecord_OnSimulationStep();
 
+/* v18o (the user's wish of 02.12.2026: "ein Protokoll, was ich baue und verliere an Fahrzeugen und Gebaeuden"):
+   a new army of the player (a vehicle out of the factory, a building set up) and an army of the player destroyed,
+   or one of another faction the player destroyed. The five-minute line gets the totals of the session. */
+struct ArmyRuntimeSlot;
+void PlayerRecord_OnArmyCreated(ArmyRuntimeSlot *armyRuntime);
+void PlayerRecord_OnArmyDestroyed(int sourceFactionIndex,ArmyRuntimeSlot *victimArmy);
+
 #endif /* THANDOR_GAMEPLAY_SESSION_PLAYER_RECORD_H */

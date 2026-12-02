@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/army/damage.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/session/player_record.h>
 #include <thandor/gameplay/ai/improved.h>
 
 /* Runtime update of the resource storage class (g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.runtimeUpdate[15]):
@@ -371,6 +372,11 @@ void GameEntityRuntime_ApplyImpactDamageAndFactionRelationState
           *relationCounter = *relationCounter + 1;
           /* open-thandor v18n (eine_hauptfabrik): the value the AI destroyed */
           AiImproved_OnKill((int)sourceFactionIndex,(targetEntityRuntime->common).ownership.linkedArmyRuntime());
+          /* open-thandor v18o: the player's record, when the whole model is gone (not only a part of it) */
+          if (parentNode == nullptr) {
+            PlayerRecord_OnArmyDestroyed((int)sourceFactionIndex,
+                                         (targetEntityRuntime->common).ownership.linkedArmyRuntime());
+          }
           if (g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.classCommand[victimClassId] ==
               ArmyRuntime_ClassCommandHandlerGroupA) {
             relationCounter = &g_GameFactionRuntimeImage.records[victimFactionIndex].relationCounterD;

@@ -8,6 +8,7 @@
 #include <thandor/gameplay/army/pool.h>
 #include <thandor/thandor.h>
 #include <thandor/gameplay/ai/improved.h>
+#include <thandor/gameplay/session/player_record.h>
 #include <thandor/core/bytes.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/world/pathing/mode.h>
@@ -434,6 +435,8 @@ ArmyRuntimeSlot *ArmyRuntime_CreateInstanceFromAsset
   ArmyRuntime_RebuildDerivedSelectionMetrics(armyRuntime);
   /* open-thandor: the improved AI's unit memory of this slot starts afresh */
   AiImproved_OnArmyCreated(armyRuntime);
+  /* open-thandor v18o: the player's record (gameplay/session/player_record.h) */
+  PlayerRecord_OnArmyCreated(armyRuntime);
   return armyRuntime;
 }
 
