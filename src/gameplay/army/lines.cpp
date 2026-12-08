@@ -501,6 +501,8 @@ struct LineUnit {
   uint32_t reverseUntil = 0;
   uint32_t holdUntil = 0;
   uint32_t lastReverse = 0;
+  uint32_t reverseStart = 0;      /* when the rear-first driving began (any kind) */
+  uint32_t noReverseUntil = 0;    /* after backing up was cut short: forwards only until then */
   /* going back to its place */
   bool returnPending = false;
   Q12 returnX = 0;
@@ -551,7 +553,8 @@ struct LineStats {
   uint32_t selfReverse = 0;
   uint32_t selfReverseHeadOn = 0;
   uint32_t returns = 0;
-  uint32_t staggeredJoins = 0;  /* units that joined their line past the nearest point (Rust, 6.12.2026) */
+  uint32_t staggeredJoins = 0;
+  uint32_t reverseCut = 0;      /* backing up ended after LINES_REVERSE_MAX_TICKS (Rust, 6.12.2026) */  /* units that joined their line past the nearest point (Rust, 6.12.2026) */
 };
 
 LineStats s_stats;
@@ -968,9 +971,10 @@ void Report()
                  s_stats.admitted,
                  s_stats.waits,s_stats.longestWait / 20u,s_stats.waitTimeouts);
   AiImproved_Log("Linien: nicht weggeschoben %u stehende; zurueckgesetzt: %u im Weg (%u rueckwaerts), %u selbst "
-                 "(%u bei Gegenverkehr), %u zurueck auf den Platz; Linienabschnitte %u gerade, %u geplant",
+                 "(%u bei Gegenverkehr, %u nach 2 s beendet), %u zurueck auf den Platz; Linienabschnitte %u gerade, "
+                 "%u geplant",
                  s_stats.pushStanding,s_stats.stepBack,s_stats.stepBackReverse,s_stats.selfReverse,
-                 s_stats.selfReverseHeadOn,s_stats.returns,s_lightLegs,s_plannedLegs);
+                 s_stats.selfReverseHeadOn,s_stats.reverseCut,s_stats.returns,s_lightLegs,s_plannedLegs);
   s_lightLegs = 0;
   s_plannedLegs = 0;
   s_stats = LineStats();
@@ -1216,6 +1220,7 @@ void StartReverse(ArmyRuntimeSlot *army,LineUnit *unit,bool headOn)
     unit->reverseY = ry;
     unit->reverseUntil = s_ticks + 8u * 20u;
     unit->lastReverse = s_ticks;
+    unit->reverseStart = s_ticks;
     unit->blockedSince = s_ticks;
     s_stats.selfReverse++;
     if (headOn) s_stats.selfReverseHeadOn++;
@@ -1245,6 +1250,24 @@ void UpdateReversing()
       if (!active || there || pointGone || (int32_t)(s_ticks - unit->reverseUntil) >= 0) {
         unit->reversing = false;
         if (active) unit->holdUntil = s_ticks + 30u;
+      }
+      else if (s_ticks - unit->reverseStart >= LINES_REVERSE_MAX_TICKS) {
+        /* from Open Thandor Rust (6.12.2026): rear first for 2 s at most (tanks backed up for up to 5.6 s there),
+           then the way goes on forwards - the engine plans anew from here - and no backing up for 2 s */
+        unit->reversing = false;
+        unit->noReverseUntil = s_ticks + LINES_REVERSE_PAUSE_TICKS;
+        if (unit->route && unit->next < unit->pointX.size()) {
+          /* on a line: the leg to its current line point again (a reached route point would skip that point) */
+          StartLeg(movement,unit->pointX[unit->next],unit->pointY[unit->next]);
+        }
+        else {
+          /* the backing-off point replaced the route point: the engine plans anew towards the move target */
+          movement->movementWorldXQ12 = PosX(army);
+          movement->movementWorldYQ12 = PosY(army);
+          movement->movementStateFlags = movement->movementStateFlags | ARMY_MOVEMENT_ROUTE_POINT_REACHED;
+          movement->retryCountdown = 0;
+        }
+        s_stats.reverseCut++;
       }
       continue;
     }
@@ -1291,7 +1314,7 @@ void UpdateReversing()
       }
       continue;
     }
-    if (s_ticks - unit->lastReverse < 8u * 20u) continue;
+    if (s_ticks - unit->lastReverse < 8u * 20u || (int32_t)(s_ticks - unit->noReverseUntil) < 0) continue;
     const uint32_t blockedFor = s_ticks - unit->blockedSince;
     bool headOn = false;
     if (unit->blocker >= 0) {
@@ -1731,8 +1754,10 @@ void Lines_NoteStepMove(ArmyRuntimeSlot *armyRuntime,Q12 worldXQ12,Q12 worldYQ12
   }
   if (dx * dx + dy * dy > 0.04 * Q * Q) {
     const FixedLengthAngle toPoint = FixedMath_Vector2AngleAndLength((int)dy,(int)dx);
-    if (HeadingDifference(FacingOf(armyRuntime),(uint32_t)toPoint.angle & FIXED_ANGLE16_MASK) > DEGREES(100)) {
+    if (HeadingDifference(FacingOf(armyRuntime),(uint32_t)toPoint.angle & FIXED_ANGLE16_MASK) > DEGREES(100) &&
+        (int32_t)(s_ticks - unit->noReverseUntil) >= 0) {
       s_stats.stepBackReverse++;
+      unit->reverseStart = s_ticks;
       unit->reversing = true;
       unit->reverseX = worldXQ12;
       unit->reverseY = worldYQ12;

@@ -65,6 +65,9 @@ inline constexpr uint32_t LINES_MAX_WAIT_TICKS = 12 * 20;
 inline constexpr uint32_t LINES_TURN_TICKS = 3 * 20;
 inline constexpr uint32_t LINES_STUCK_TICKS = 4 * 20;
 inline constexpr int LINES_REVERSE_Q12 = 5 * 0x1000 / 2;
+/* rear first for 2 s at most, then 2 s forwards only (from Open Thandor Rust, 6.12.2026) */
+inline constexpr uint32_t LINES_REVERSE_MAX_TICKS = 2 * 20;
+inline constexpr uint32_t LINES_REVERSE_PAUSE_TICKS = 2 * 20;
 /* kolonne (Lines_SameMarch): goals of one march order lie at most 12 fields apart (as in Open Thandor Rust) */
 inline constexpr int LINES_COLUMN_GOALS_Q12 = 12 * 0x1000;
 /* a unit joins its line LINES_JOIN_AHEAD + (its place in the batch % LINES_JOIN_STAGGER) steps of LINES_JOIN_STEP_Q12
