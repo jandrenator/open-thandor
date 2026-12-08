@@ -49,6 +49,7 @@ inline constexpr uint32_t OWN_DRIVE_TURN_ON_SPOT = 0x10000 * 60 / 360;       /* 
 inline constexpr uint32_t OWN_DRIVE_FULL_SPEED_ERROR = 0x10000 * 45 / 360;   /* 45 degrees, the original's far limit */
 inline constexpr int OWN_DRIVE_CURVE_MIN_SHARE_Q12 = 0x1000 * 6 / 10;        /* 60 % of the speed at 60 degrees */
 inline constexpr uint32_t OWN_DRIVE_WAIT_MOVING_TICKS = 30;                  /* 1.5 s */
+inline constexpr uint32_t OWN_DRIVE_WAIT_COLUMN_TICKS = 60;                  /* 3 s behind the own column (kolonne) */
 inline constexpr uint32_t OWN_DRIVE_WAIT_CROSSING_TICKS = 15;                /* 0.75 s */
 inline constexpr uint32_t OWN_DRIVE_WAIT_STANDING_TICKS = 20;                /* 1 s */
 inline constexpr uint32_t OWN_DRIVE_SIDE_STEP_PAUSE_TICKS = 40;              /* 2 s between two side steps */

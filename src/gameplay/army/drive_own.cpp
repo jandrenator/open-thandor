@@ -43,6 +43,7 @@ struct OwnStats {
   uint32_t waitsStarted = 0;
   uint32_t waitsUsedUp = 0;
   uint32_t sideSteps = 0;
+  uint32_t columnWaits = 0;     /* kolonne: waits behind a vehicle of the same march order */
   uint32_t arrivedOccupied = 0;
   uint32_t arrivedTries = 0;
   uint32_t gliderKept = 0;
@@ -241,10 +242,10 @@ void Report()
     return;
   }
   AiImproved_Log("Fahrt: %u Takte in der Kurve gefahren statt im Stand gedreht; gewartet %u-mal (%u Takte, %u ohne "
-                 "Erfolg neu geplant), %u-mal im Gegenverkehr ausgewichen; angekommen am besetzten Ziel %u, nach "
-                 "Versuchen %u; Gleiter behielten das Tempo %u-mal (%u-mal neu angefahren)",
-                 s_stats.curveTicks,s_stats.waitsStarted,s_stats.holds,s_stats.waitsUsedUp,s_stats.sideSteps,
-                 s_stats.arrivedOccupied,s_stats.arrivedTries,s_stats.gliderKept,s_stats.gliderRestart);
+                 "Erfolg neu geplant, %u-mal hinter der eigenen Kolonne), %u-mal im Gegenverkehr ausgewichen; angekommen "
+                 "am besetzten Ziel %u, nach Versuchen %u; Gleiter behielten das Tempo %u-mal (%u-mal neu angefahren)",
+                 s_stats.curveTicks,s_stats.waitsStarted,s_stats.holds,s_stats.waitsUsedUp,s_stats.columnWaits,
+                 s_stats.sideSteps,s_stats.arrivedOccupied,s_stats.arrivedTries,s_stats.gliderKept,s_stats.gliderRestart);
   s_stats = OwnStats();
 }
 
@@ -344,7 +345,14 @@ bool OwnDrive_HoldForBlocker(ModelRuntimeSlot *modelRuntime,ModelRuntimeSlot *bl
   const bool blockerDrives = Any(blocker->movementStateFlags & ARMY_MOVEMENT_ACTIVE) &&
                              !Any(blocker->movementStateFlags & ARMY_MOVEMENT_LOCKED);
   uint32_t budget = OWN_DRIVE_WAIT_STANDING_TICKS;
-  if (blockerDrives) {
+  if (blockerDrives && Lines_SameMarch(army,blocker)) {
+    /* kolonne (from Open Thandor Rust): a vehicle of the same march order is the own column, never oncoming traffic
+       even when the way points cross - no side step; this one waits longer before it plans round it (on Sumpfland
+       half the army drove round the lake when every wait ended in a detour) */
+    budget = OWN_DRIVE_WAIT_COLUMN_TICKS;
+    s_stats.columnWaits += (s_ticks == unit->blockedSince) ? 1u : 0u;
+  }
+  else if (blockerDrives) {
     const uint32_t apart = HeadingError(TravelHeading(army),TravelHeading(blocker));
     if (apart <= FIXED_ANGLE16_FULL_TURN / 6) {
       /* it drives the same way: it gets out of the way by itself */

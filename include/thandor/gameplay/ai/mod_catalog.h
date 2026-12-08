@@ -253,6 +253,8 @@ inline const ModSetting s_wegfindung_fahren[] = {
      "Gleiter: an = ein Gleiter behaelt an jedem Wegpunkt seine Geschwindigkeit, wenn sich die Richtung wenig\naendert (im Original bremst er an jedem Punkt auf 0). an oder aus."},
     {"warten","Hinter fahrenden Einheiten kurz warten",ModKind::Switch,nullptr,"an","aus",
      "Warten: an = faehrt ein Fahrzeug auf eine eigene oder verbuendete Einheit auf, die gerade faehrt, wartet\nes kurz (hoechstens 1,5 Sekunden), statt sofort einen neuen Weg zu suchen. Im Gegenverkehr weicht eine\nder beiden zur Seite aus, zwischen dir und der KI immer die Einheit der KI. an oder aus."},
+    {"kolonne","Kolonne: eine Gruppe f\xe4""hrt hintereinander",ModKind::Switch,nullptr,"an","aus",
+     "Kolonne (aus Open Thandor Rust): Fahrzeuge, die du mit einem Befehl losschickst (Ziele hoechstens 12\nFelder auseinander, gleiche Richtung), sind eine Kolonne. Sie sind fuereinander nie Gegenverkehr: in\neiner Engstelle wartet keine vor der eigenen Kolonne, der hintere wartet bis zu 3 Sekunden auf den\nvorderen, statt zur Seite auszuweichen, zurueckzusetzen oder gleich einen Umweg zu planen. Gilt auch\nfuer die KI. an oder aus."},
     {"ankommen","Am besetzten Ziel ankommen",ModKind::Switch,nullptr,"an","aus",
      "Ankommen: an = stehen am Ziel schon eigene oder verbuendete Einheiten, gilt eine Einheit dicht davor als\nangekommen, statt immer wieder einen neuen Weg dorthin zu suchen. an oder aus."},
     {"ausweichen_fahrend","Fahrende Einheiten weichen sich aus",ModKind::Switch,nullptr,"an","aus",
@@ -341,7 +343,7 @@ inline const ModGroup s_ki_groups[] = {
 
 inline const ModGroup s_wegfindung_groups[] = {
     {"wegsuche","Wegsuche","Wie der Weg geplant wird.",true,s_wegfindung_wegsuche,4},
-    {"fahren","Fahren","Wie die Fahrzeuge fahren.",true,s_wegfindung_fahren,5},
+    {"fahren","Fahren","Wie die Fahrzeuge fahren.",true,s_wegfindung_fahren,6},
     {"platz","Platz machen","Wer wem Platz macht und wo jede Einheit am Ziel steht.",true,s_wegfindung_platz,7},
     {"versuche","Versuche","Noch nicht fertig, darum ab Werk aus.",false,s_wegfindung_versuche,1},
 };

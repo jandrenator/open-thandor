@@ -65,6 +65,8 @@ inline constexpr uint32_t LINES_MAX_WAIT_TICKS = 12 * 20;
 inline constexpr uint32_t LINES_TURN_TICKS = 3 * 20;
 inline constexpr uint32_t LINES_STUCK_TICKS = 4 * 20;
 inline constexpr int LINES_REVERSE_Q12 = 5 * 0x1000 / 2;
+/* kolonne (Lines_SameMarch): goals of one march order lie at most 12 fields apart (as in Open Thandor Rust) */
+inline constexpr int LINES_COLUMN_GOALS_Q12 = 12 * 0x1000;
 
 /* A new level or a loaded savegame (ArmyEvade_OnSessionStart): forgets everything, the network is read again. */
 void Lines_OnSessionStart();
@@ -87,6 +89,14 @@ bool Lines_ContinueRoute(ArmyMovementRuntime *movementRuntime);
 
 /* The unit drives along a route of the network. */
 bool Lines_HasRoute(const ArmyRuntimeSlot *armyRuntime);
+
+/* Taken over from Open Thandor Rust (ki.ini "kolonne", AiImproved_ColumnActive): both units are own or allied, both
+   have a plain move (not following a target) whose goals - the final target of a trip along the lines, else the move
+   target - lie within LINES_COLUMN_GOALS_Q12 of each other, and both drive the same way to them (the vectors from each
+   unit to its goal point less than 90 degrees apart). Such units are one column: in a narrow section never oncoming
+   traffic for each other, and the one blocked by the other waits (drive_own.cpp) instead of backing off or side-
+   stepping. Always false with the switch off. */
+bool Lines_SameMarch(const ArmyRuntimeSlot *unitArmy,const ArmyRuntimeSlot *otherArmy);
 
 /* drive_ground.cpp: the unit stands this tick (it waits before a narrow section, or pauses after backing off). */
 bool Lines_HoldThisTick(ModelRuntimeSlot *modelRuntime);

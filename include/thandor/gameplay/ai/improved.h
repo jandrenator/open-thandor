@@ -107,6 +107,11 @@ bool AiImproved_LinesActive();
 bool AiImproved_SingleFileActive();
 bool AiImproved_NoPushActive();
 bool AiImproved_ReverseActive();
+/* Taken over from Open Thandor Rust (ki.ini / wegfindung.ini "kolonne", default on): vehicles sent by one march order
+   (goals within 12 fields of each other, driving the same way) are one column: they are never oncoming traffic for
+   each other in a narrow section, the one behind waits instead of side-stepping, and a re-plan does not at once go
+   round a member of the own column (Lines_SameMarch). Single player only, never with "Original Thandor". */
+bool AiImproved_ColumnActive();
 /* v17u: the own core of driving (gameplay/army/drive_own.h), ki.ini "kurven", "warten", "ankommen", "gleiter";
    single player only, never with "Original Thandor", every level */
 bool AiImproved_CurvesActive();

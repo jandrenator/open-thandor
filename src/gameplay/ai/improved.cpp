@@ -176,6 +176,8 @@ struct AiImprovedSettings {
   bool singleFile;          /* hintereinander: in a narrow place one direction at a time, one behind the other */
   bool noPush;              /* nicht_wegschieben: the plans of other units no longer send standing units away */
   bool reverse;             /* zuruecksetzen: a unit in the way backs off, a unit stuck backs off by itself */
+  bool column;              /* kolonne (from Open Thandor Rust, 6.12.2026): vehicles of one march order are one column,
+                               never oncoming traffic for each other (Lines_SameMarch) */
   /* v17u: the own core of driving (gameplay/army/drive_own.h), single player, never with "Original Thandor" */
   bool curves;              /* kurven: drive on while turning, a curve instead of turning on the spot */
   bool waitFor;             /* warten: a moving own or allied unit in the way is waited for, not planned around */
@@ -272,6 +274,7 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     true,                       /* singleFile */
     true,                       /* noPush */
     true,                       /* reverse */
+    true,                       /* column */
     true,                       /* curves */
     true,                       /* waitFor */
     true,                       /* arrive */
@@ -577,6 +580,9 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"zuruecksetzen")) {
     if (AiImproved_ParseBool(value,&flag)) settings->reverse = flag;
+  }
+  else if (!strcmp(key,"kolonne")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->column = flag;
   }
   else if (!strcmp(key,"astar")) {
     if (AiImproved_ParseBool(value,&flag)) settings->aStar = flag;
@@ -1508,6 +1514,7 @@ void AiImproved_LoadSettings()
     settings.singleFile = false;
     settings.noPush = false;
     settings.reverse = false;
+    settings.column = false;
     settings.curves = false;
     settings.aStar = false;
     settings.regions = false;
@@ -1689,6 +1696,12 @@ bool AiImproved_NoPushActive()
 bool AiImproved_ReverseActive()
 {
   return AiImproved_SinglePlayer() && AiImproved_Settings().reverse && !OriginalMode_IsOn();
+}
+
+/* Open Thandor Rust (Jdnr "kolonne", 6.12.2026): one march order drives as a column */
+bool AiImproved_ColumnActive()
+{
+  return AiImproved_SinglePlayer() && AiImproved_Settings().column && !OriginalMode_IsOn();
 }
 
 /* v17u: the own core of driving (gameplay/army/drive_own.h); single player only and never with "Original Thandor" */

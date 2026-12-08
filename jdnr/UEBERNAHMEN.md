@@ -44,6 +44,19 @@ Viele Rust-Commits sind selbst Übernahmen aus 1.0.8 Jdnr. Sie sind hier schon d
 
 Regeln: Ohne Hauptmod Jdnr bleibt alles wie Open Thandor 1.0.8. Jeder Teil ein eigener Commit. Originaldaten werden nie verändert; Zusatzgrafik liegt in einem eigenen Ordner und fehlt sie, gilt die Originalgrafik.
 
+## Stand der Übernahme
+
+Alles hier ist in der Cloud für Windows gebaut, aber **nicht im Spiel getestet** (dafür braucht es die Spieldaten).
+
+| Nr. | Stand | Was in 1.0.8 Jdnr anders ist als in Rust |
+|---|---|---|
+| W1 | gebaut | `Lines_SameMarch` (lines.cpp): Ziel = Endziel der Linienfahrt, sonst Bewegungsziel; Ziele ≤ 12 Felder, gleiche Richtung. Wirkt in Engstellen (`hintereinander`), beim Zurücksetzen und beim Warten (`warten`, drive_own.cpp). Crankerers Wegfindung bleibt unverändert. |
+| W2 | gebaut, vereinfacht | 1.0.8 kennt keine ganze Route zum Vergleichen (der Planer liefert nur den nächsten Wegpunkt). Statt „Umweg höchstens 1,5-mal so lang“ wartet der Hintere 3 s statt 1,5 s auf die eigene Kolonne, bevor er neu plant. |
+
+## 18o
+
+Die Quelle von 18o gibt es nicht mehr; Grundlage ist 18n, alles Neuere kommt aus der Rust-Fassung. Laut Abgleich vom 04.12.2026 kam in 18o nur der Schalter `tropfenform_ausfahren` dazu (neben `tropfenform`); was er genau tut, ist nicht beschrieben. Er fehlt auch in der Rust-Fassung.
+
 ## Reihenfolge
 
 1. W1–W4 (Wegfindung) und B1–B2 (Bedienung)

@@ -1084,6 +1084,8 @@ void UpdateSections()
     int oppositeSlot = -1;
     for (const Occupant &occupant : occupants[(size_t)approach.section]) {
       if (occupant.slot == approach.slot || !SameOrAllied(faction,occupant.faction)) continue;
+      /* kolonne: a vehicle of the same march order is part of the column, never oncoming traffic */
+      if (Lines_SameMarch(army,&g_ArmyRuntimeSlots[occupant.slot])) continue;
       if (occupant.sign != approach.sign) {
         opposite = true;
         oppositeSlot = occupant.slot;
@@ -1308,6 +1310,7 @@ void UpdateReversing()
       if (SameOrAllied((int)army->factionIndex,(int)blocker->factionIndex)) {
         const uint32_t difference = HeadingDifference(FacingOf(army),FacingOf(blocker));
         if (blockerActive && difference < DEGREES(60)) continue;   /* following it: a queue, not a jam */
+        if (blockerActive && Lines_SameMarch(army,blocker)) continue; /* kolonne: the own column, a queue too */
         if (!blockerActive) {
           if (blockedFor < 2u * LINES_STUCK_TICKS) continue;        /* standing: its making way comes first */
         }
@@ -1557,6 +1560,54 @@ bool Lines_HasRoute(const ArmyRuntimeSlot *armyRuntime)
   const int slot = SlotOf(armyRuntime);
   return slot >= 0 && !s_units.empty() && s_units[(size_t)slot].route &&
          s_units[(size_t)slot].model == (armyRuntime->modelRuntimeOrSavedOffset).modelRuntime;
+}
+
+/* The goal of a unit's move: the final target of its trip along the lines, else the target of its move. False when it
+   has no plain move (no move at all, or it follows a target). */
+static bool MarchGoal(const ArmyRuntimeSlot *army,Q12 *outX,Q12 *outY)
+{
+  if (army == nullptr || army->modelNodeRuntime == nullptr || !Any(army->movementStateFlags & ARMY_MOVEMENT_ACTIVE) ||
+      Any(army->movementStateFlags & (ARMY_MOVEMENT_LOCKED | ARMY_MOVEMENT_TARGET_FOLLOWING))) {
+    return false;
+  }
+  if (Lines_HasRoute(army)) {
+    const LineUnit &unit = s_units[(size_t)SlotOf(army)];
+    *outX = unit.finalX;
+    *outY = unit.finalY;
+    return true;
+  }
+  const ArmyMovementRuntime *movement = reinterpret_cast<const ArmyMovementRuntime *>(army);
+  *outX = movement->movementTargetWorldXQ12;
+  *outY = movement->movementTargetWorldYQ12;
+  return true;
+}
+
+bool Lines_SameMarch(const ArmyRuntimeSlot *unitArmy,const ArmyRuntimeSlot *otherArmy)
+{
+  if (!AiImproved_ColumnActive() || unitArmy == nullptr || otherArmy == nullptr || unitArmy == otherArmy ||
+      !SameOrAllied((int)unitArmy->factionIndex,(int)otherArmy->factionIndex)) {
+    return false;
+  }
+  Q12 ax;
+  Q12 ay;
+  Q12 bx;
+  Q12 by;
+  if (!MarchGoal(unitArmy,&ax,&ay) || !MarchGoal(otherArmy,&bx,&by)) {
+    return false;
+  }
+  /* one group order: goals close together (a formation spreads them over a few fields) */
+  const int64_t apartX = (int64_t)ax - bx;
+  const int64_t apartY = (int64_t)ay - by;
+  const int64_t near = (int64_t)LINES_COLUMN_GOALS_Q12;
+  if (apartX * apartX + apartY * apartY > near * near) {
+    return false;
+  }
+  /* and both drive the same way to them */
+  const int64_t oursX = (int64_t)ax - PosX(unitArmy);
+  const int64_t oursY = (int64_t)ay - PosY(unitArmy);
+  const int64_t theirsX = (int64_t)bx - PosX(otherArmy);
+  const int64_t theirsY = (int64_t)by - PosY(otherArmy);
+  return oursX * theirsX + oursY * theirsY > 0;
 }
 
 bool Lines_HoldThisTick(ModelRuntimeSlot *modelRuntime)
