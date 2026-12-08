@@ -53,6 +53,11 @@ extern uint16_t g_EmptyFrontendPlayerNameUtf16[1];
 extern uint32_t g_InGameReadyStateToggleFlags;
 
 extern uint16_t *g_InGameFactionStatusTextScratchUtf16;
+/* Jdnr "punkte_fenster" (AiImproved_ScoreWindowActive, from Open Thandor Rust): the widest line of the faction status
+   text in logical pixels and a copy of the text with every colour black (the outline), both from the last
+   InGameHud_UpdateStatusCountersAndSessionPrompts; the copy is empty while the switch is off. */
+extern int32_t g_InGameFactionStatusWidestLine;
+uint16_t *InGameHud_FactionStatusOutlineText();
 
 extern uint16_t g_FrontendCurrentFactionPrimaryResourceTextUtf16[16]; /* decimal xenite amount, bound to a template text control */
 

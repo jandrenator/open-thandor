@@ -6,6 +6,8 @@
  */
 
 #include <thandor/ui/ingame/hud.h>
+#include <thandor/platform/bootstrap/runtime.h>
+#include <algorithm>
 #include <thandor/gameplay/sandbox/sandbox.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
@@ -16,6 +18,115 @@
 /* Module data. */
 
 THANDOR_ALIGN(4) uint16_t *g_InGameFactionStatusTextScratchUtf16 = nullptr;
+int32_t g_InGameFactionStatusWidestLine = 0;
+
+namespace {
+
+/* Jdnr "punkte_fenster": the status text with every colour black, drawn around the text as its outline. */
+constexpr size_t FACTION_STATUS_OUTLINE_UNITS = INGAME_FACTION_STATUS_TEXT_BYTES / 2;
+uint16_t s_FactionStatusOutlineText[FACTION_STATUS_OUTLINE_UNITS] = {};
+
+/* The ARGB value of a literal colour record (command unit and eight digits; see RICHTEXT_OP_LITERAL_COLOR). */
+uint32_t ScoreWindow_ReadColor(const uint16_t *record)
+{
+  return ((uint32_t)(record[1] & 0xf) << 4 | (record[2] & 0xf)) | ((uint32_t)(record[3] & 0xf) << 4 | (record[4] & 0xf)) << 8 |
+         ((uint32_t)(record[5] & 0xf) << 4 | (record[6] & 0xf)) << 16 | ((uint32_t)(record[7] & 0xf) << 4 | (record[8] & 0xf)) << 24;
+}
+
+void ScoreWindow_WriteColor(uint16_t *record,uint32_t argb)
+{
+  for (int byteIndex = 0; byteIndex < 4; byteIndex++) {
+    record[1 + byteIndex * 2] = (uint16_t)(argb >> (byteIndex * 8 + 4) & 0xf);
+    record[2 + byteIndex * 2] = (uint16_t)(argb >> (byteIndex * 8) & 0xf);
+  }
+}
+
+/* Units of the record that starts with this code unit (a glyph is one). */
+size_t ScoreWindow_RecordUnits(uint16_t unit)
+{
+  if ((unit & RICHTEXT_COMMAND_FLAG) == 0) {
+    return 1;
+  }
+  switch (unit & RICHTEXT_OPCODE_MASK) {
+  case RICHTEXT_OP_LITERAL_COLOR:
+    return RICHTEXT_RECORD_UNITS_LITERAL_COLOR;
+  case RICHTEXT_OP_INLINE_VALUE_0:
+  case RICHTEXT_OP_INLINE_VALUE_1:
+  case RICHTEXT_OP_INLINE_VALUE_2:
+    return RICHTEXT_RECORD_UNITS_INLINE_VALUE;
+  case RICHTEXT_OP_CALL_NESTED:
+  case RICHTEXT_OP_JUMP_NESTED:
+    return RICHTEXT_RECORD_UNITS_NESTED;
+  case RICHTEXT_OP_INLINE_IMAGE:
+    return RICHTEXT_RECORD_UNITS_INLINE_IMAGE;
+  default:
+    return 1;
+  }
+}
+
+/* Lightens every literal colour of one copied line towards white (35 %, as in Open Thandor Rust), so that the dark
+   faction colours stay readable on the dark window. */
+void ScoreWindow_LightenLine(uint16_t *line,const uint16_t *end)
+{
+  while (line < end && *line != 0) {
+    const size_t units = ScoreWindow_RecordUnits(*line);
+    if (line + units > end) {
+      return;
+    }
+    if ((*line & RICHTEXT_COMMAND_FLAG) != 0 && (*line & RICHTEXT_OPCODE_MASK) == RICHTEXT_OP_LITERAL_COLOR) {
+      const uint32_t argb = ScoreWindow_ReadColor(line);
+      uint32_t lifted = argb & 0xff000000u;
+      for (int shift = 0; shift < 24; shift += 8) {
+        const uint32_t channel = argb >> shift & 0xffu;
+        lifted |= (channel + (255u - channel) * 35u / 100u) << shift;
+      }
+      ScoreWindow_WriteColor(line,lifted);
+    }
+    line += units;
+  }
+}
+
+/* The outline copy: the text with a black literal colour in front and every colour command made black (a palette
+   colour becomes a literal black record). Nested streams are copied as they are. */
+void ScoreWindow_BuildOutline(const uint16_t *text)
+{
+  uint16_t *out = s_FactionStatusOutlineText;
+  uint16_t *const last = s_FactionStatusOutlineText + FACTION_STATUS_OUTLINE_UNITS - 1;
+  auto black = [&](uint32_t alpha) {
+    if (out + RICHTEXT_RECORD_UNITS_LITERAL_COLOR > last) return false;
+    out[0] = (uint16_t)(RICHTEXT_COMMAND_FLAG | RICHTEXT_OP_LITERAL_COLOR);
+    ScoreWindow_WriteColor(out,alpha);
+    out += RICHTEXT_RECORD_UNITS_LITERAL_COLOR;
+    return true;
+  };
+  black(0xff000000u);
+  while (text != nullptr && *text != 0) {
+    const uint16_t unit = *text;
+    const size_t units = ScoreWindow_RecordUnits(unit);
+    const bool command = (unit & RICHTEXT_COMMAND_FLAG) != 0;
+    const int opcode = unit & RICHTEXT_OPCODE_MASK;
+    if (command && opcode == RICHTEXT_OP_LITERAL_COLOR) {
+      if (!black(ScoreWindow_ReadColor(text) & 0xff000000u)) break;
+    }
+    else if (command && opcode <= RICHTEXT_OP_COLOR_PALETTE_3) {
+      if (!black(0xff000000u)) break;
+    }
+    else {
+      if (out + units > last) break;
+      for (size_t i = 0; i < units; i++) out[i] = text[i];
+      out += units;
+    }
+    text += units;
+  }
+  *out = 0;
+}
+
+} // namespace
+
+uint16_t *InGameHud_FactionStatusOutlineText()
+{
+  return s_FactionStatusOutlineText;
+}
 
 static uint16_t g_InGameHudNumberTextUtf16[16] = {};
 
@@ -434,6 +545,8 @@ void InGameHud_UpdateStatusCountersAndSessionPrompts()
   /* faction 0 is skipped */
   factionRecord = &g_GameFactionRuntimeImage.records[1];
   destination = g_InGameFactionStatusTextScratchUtf16;
+  const bool scoreWindow = AiImproved_ScoreWindowActive();
+  int32_t widestLine = 0;
   for (factionIndex = 1; factionIndex <= 7; factionIndex++, factionRecord++) {
     if ((g_GameFactionRuntimeImage.tail.factionLifecycleStates[factionIndex] != 0) &&
        (g_GameFactionRuntimeImage.tail.factionLifecycleStates[factionIndex] <
@@ -461,10 +574,33 @@ void InGameHud_UpdateStatusCountersAndSessionPrompts()
       RichTextCommandStream_PatchPayloadBySelector(1,rosterText,statusTemplate);
       RichTextCommandStream_PatchPayloadBySelector(2,g_InGameHudNumberTextUtf16,statusTemplate);
       if (RichTextCommandStream_CopyExpanded(1024,destination,statusTemplate,&copiedByteCount)) {
-        destination = reinterpret_cast<uint16_t *>(reinterpret_cast<uint8_t *>(destination) + copiedByteCount);
+        uint16_t *lineEnd = reinterpret_cast<uint16_t *>(reinterpret_cast<uint8_t *>(destination) + copiedByteCount);
+        if (scoreWindow) {
+          /* Jdnr "punkte_fenster": lighter colours */
+          ScoreWindow_LightenLine(destination,lineEnd);
+        }
+        destination = lineEnd;
       }
     }
   }
+  if (scoreWindow) {
+    /* the widest line for the window: every stretch up to a line break, measured on its own */
+    *destination = 0;
+    uint16_t *line = g_InGameFactionStatusTextScratchUtf16;
+    while (line < destination && *line != 0) {
+      widestLine = std::max<int32_t>(widestLine,(int32_t)RichTextCommandStream_MeasureLine(g_UiTextStyleNormal,line).widthPixels);
+      while (line < destination && *line != 0 &&
+             !((*line & RICHTEXT_COMMAND_FLAG) != 0 && (*line & RICHTEXT_OPCODE_MASK) == RICHTEXT_OP_LINE_BREAK)) {
+        line += ScoreWindow_RecordUnits(*line);
+      }
+      if (line < destination && *line != 0) line++; /* behind the line break */
+    }
+    ScoreWindow_BuildOutline(g_InGameFactionStatusTextScratchUtf16);
+  }
+  else {
+    s_FactionStatusOutlineText[0] = 0;
+  }
+  g_InGameFactionStatusWidestLine = widestLine;
 }
 
 /* Network games only: resizes the in-game player status box to one text line per player and formats each

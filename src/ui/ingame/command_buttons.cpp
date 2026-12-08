@@ -6,6 +6,8 @@
  */
 
 #include <thandor/ui/ingame/command_buttons.h>
+#include <thandor/ui/ingame/objective_overlay.h>
+#include <thandor/ui/ingame/hud.h>
 #include <thandor/thandor.h>
 #include <thandor/core/bytes.h>
 
@@ -147,6 +149,12 @@ void UiCommandVisibilityWrappedText_DrawWhenAllowed
       (((UiNode_As<UiWrappedTextControl>(control))->labelFlags & UI_WORLD_TEXT_PAUSED_ONLY) == 0 ||
        Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_PAUSED)) &&
       !Any(control->nodeFlags & UI_NODE_SUPPRESSED)) {
+    /* Jdnr "punkte_fenster": the faction status block is drawn by the objective overlay in its own window */
+    if ((UiNode_As<UiWrappedTextControl>(control))->text == g_InGameFactionStatusTextScratchUtf16 &&
+        ObjectiveOverlay_DrawsScoreWindow()) {
+      UiContainer_DrawIntersectingChildren(clipBottom,clipRight,clipTop,clipLeft,control);
+      return;
+    }
     UiWrappedTextControl_DrawClipped(clipBottom,clipRight,clipTop,clipLeft,UiNode_As<UiWrappedTextControl>(control));
   }
 }

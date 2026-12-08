@@ -41,6 +41,8 @@
 #include <cstring>
 #include <thandor/thandor.h>
 #include <thandor/core/settings/original_mode.h>
+#include <thandor/gameplay/ai/improved.h>
+#include <thandor/ui/ingame/hud.h>
 #include <thandor/gameplay/session/enemy_side.h>
 #include <thandor/gameplay/session/mission_objective.h>
 #include <thandor/platform/bootstrap/image.h>
@@ -282,6 +284,37 @@ bool Overlay_StatusBlockRect(InGameUiImage *image, UiPixelRect *rect)
     return true;
 }
 
+/* Jdnr "punkte_fenster" (AiImproved_ScoreWindowActive, from Open Thandor Rust): the faction status block in a small
+   window like the objective box - background and frame around the widest line, the text inside, moved by the
+   frame and padding (the original draw of the block is left out, UiCommandVisibilityWrappedText_DrawWhenAllowed). */
+constexpr int32_t SCORE_PADDING_X = 6;
+constexpr int32_t SCORE_PADDING_Y = 4;
+
+bool ScoreWindow_On()
+{
+    return AiImproved_ScoreWindowActive() && Overlay_Image() != nullptr && g_InGameFactionStatusWidestLine > 0;
+}
+
+/* The window and the top left corner of its text, while the block is drawn and the switch is on. */
+bool ScoreWindow_Box(InGameUiImage *image, UiPixelRect *box, int32_t *textLeft, int32_t *textTop)
+{
+    UiPixelRect text{};
+    if (!ScoreWindow_On() || !Overlay_StatusBlockRect(image, &text)) {
+        return false;
+    }
+    GraphicsTextureLogicalSize corner = g_GraphicsTextureSourceGetLogicalSize(OVERLAY_FRAME, g_UiWindowTextureSource);
+    int32_t frameX = static_cast<int32_t>(corner.logicalWidthPixels);
+    int32_t frameY = static_cast<int32_t>(corner.logicalHeightPixels);
+    int32_t width = std::min(g_InGameFactionStatusWidestLine, std::max<int32_t>(1, text.right - text.left));
+    box->left = text.left;
+    box->top = text.top;
+    box->right = text.left + width + 2 * (SCORE_PADDING_X + frameX);
+    box->bottom = text.bottom + 2 * (SCORE_PADDING_Y + frameY);
+    *textLeft = text.left + frameX + SCORE_PADDING_X;
+    *textTop = text.top + frameY + SCORE_PADDING_Y;
+    return true;
+}
+
 /* A single-line world view text (pause line, game speed line, Ctrl+I info line) while it is drawn: the pixels its
    line takes, aligned horizontally as UiSingleLineTextControl_DrawClipped aligns it, over the node's height. */
 bool Overlay_WorldLineRect(UiSingleLineTextControl *line, UiPixelRect *rect)
@@ -328,7 +361,9 @@ int32_t Overlay_TopLeftFreeTop(InGameUiImage *image, const UiNodeBase &area, int
         below(UiPixelRect{messages.left, messages.top, messages.right, messages.bottom});
     }
     UiPixelRect rect{};
-    if (Overlay_StatusBlockRect(image, &rect)) {
+    int32_t scoreTextLeft = 0;
+    int32_t scoreTextTop = 0;
+    if (ScoreWindow_Box(image, &rect, &scoreTextLeft, &scoreTextTop) || Overlay_StatusBlockRect(image, &rect)) {
         below(rect);
     }
     if (Overlay_WorldLineRect(UiNode_As<UiSingleLineTextControl>(&image->worldViewStatusTextA), &rect)) {
@@ -403,6 +438,47 @@ UiPixelRect Overlay_Intersect(UiPixelRect a, UiPixelRect b)
 {
     return UiPixelRect{std::max(a.left, b.left), std::max(a.top, b.top), std::min(a.right, b.right),
                        std::min(a.bottom, b.bottom)};
+}
+
+/* Draws the score window (ScoreWindow_Box): background, frame, the outline (the black copy one logical pixel to each
+   side) and the lightened text, in the status block's font and wrap width. */
+void ScoreWindow_Draw(const UiPixelRect &clipRect)
+{
+    InGameUiImage *image = Overlay_Image();
+    UiPixelRect box{};
+    int32_t textLeft = 0;
+    int32_t textTop = 0;
+    if (image == nullptr || !ScoreWindow_Box(image, &box, &textLeft, &textTop)) {
+        return;
+    }
+    UiPixelRect clip = Overlay_Intersect(clipRect, box);
+    if (clip.left >= clip.right || clip.top >= clip.bottom || g_GraphicsFramebufferBeginAccess()) {
+        return;
+    }
+    UiWrappedTextControl *status = UiNode_As<UiWrappedTextControl>(&image->worldViewWrappedStatusText);
+    uint32_t style = g_UiTextStyleNormal;
+    if ((status->labelFlags & UI_LABEL_OWN_STYLE_FONT) != 0) {
+        style &= ~UI_TEXT_STYLE_FONT_BYTE;
+    }
+    if ((status->labelFlags & UI_LABEL_OWN_STYLE_PALETTE) != 0) {
+        style &= ~UI_TEXT_STYLE_PALETTE_BYTE;
+    }
+    style = (style | status->styleOverride) & (UI_TEXT_STYLE_FONT_BYTE | UI_TEXT_STYLE_PALETTE_BYTE);
+    int32_t wrapWidth = std::max<int32_t>(1, box.right - textLeft);
+    g_GraphicsFramebufferFillRectArgb(clip.bottom, clip.right, clip.top, clip.left, box.bottom - 1, box.right - 1,
+                                      box.top + 1, box.left + 1, OVERLAY_BACKGROUND_ARGB, g_FramebufferAccess);
+    UiFramedFrame_Draw(box, OVERLAY_FRAME, clip);
+    uint16_t *outline = InGameHud_FactionStatusOutlineText();
+    if (outline != nullptr && outline[0] != 0) {
+        constexpr std::array<std::array<int32_t, 2>, 4> OFFSETS = {{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
+        for (const auto &offset : OFFSETS) {
+            RichTextCommandStream_DrawWrappedBlock(clip.bottom, clip.right, clip.top, clip.left, style, outline, wrapWidth,
+                                                   textTop + offset[1], textLeft + offset[0]);
+        }
+    }
+    RichTextCommandStream_DrawWrappedBlock(clip.bottom, clip.right, clip.top, clip.left, style,
+                                           g_InGameFactionStatusTextScratchUtf16, wrapWidth, textTop, textLeft);
+    g_GraphicsFramebufferEndAccess();
 }
 
 /* The notice's opacity now (0..255; 0 once it is over). */
@@ -513,6 +589,7 @@ void InGameObjectiveOverlay_DrawClipped(UiPixelCoordinate clipBottom, UiPixelCoo
 {
     (void)node;
     Notice_Draw(UiPixelRect{clipLeft, clipTop, clipRight, clipBottom});
+    ScoreWindow_Draw(UiPixelRect{clipLeft, clipTop, clipRight, clipBottom});
     UiPixelRect box{};
     const OverlayLayout *layout = nullptr;
     if (!Overlay_Box(&box, &layout)) {
@@ -787,4 +864,13 @@ void ObjectiveOverlay_ShowNotice(TextResourceId textId)
     s_Notice.textId = textId;
     s_Notice.shownAt = std::chrono::steady_clock::now();
     Overlay_Invalidate();
+}
+
+bool ObjectiveOverlay_DrawsScoreWindow()
+{
+    InGameUiImage *image = Overlay_Image();
+    UiPixelRect box{};
+    int32_t textLeft = 0;
+    int32_t textTop = 0;
+    return image != nullptr && ScoreWindow_Box(image, &box, &textLeft, &textTop);
 }

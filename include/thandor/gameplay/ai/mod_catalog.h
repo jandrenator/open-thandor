@@ -324,6 +324,8 @@ inline const ModSetting s_spielhilfen_anzeigen[] = {
      "Zielplatz (seit 18c): an = schickst du Einheiten irgendwohin, steht die Zielmarkierung am Platz, wo jede\nEinheit am Ende ankommen soll, nicht am Wegpunkt, den die Wegfindung gerade ansteuert (der wandert auf\nlangen Wegen Stueck fuer Stueck mit). Jede Einheit einer Gruppe bekommt ihren eigenen Platz am Ziel,\nauch wenn \"aufstellung\" aus ist. Nur im Einzelspiel. an oder aus."},
     {"friedensvertrag","Friedensvertrag im Diplomatie-Men\xfc""",ModKind::Switch,nullptr,"an","aus",
      "Friedensvertrag (seit 18d): an = im Diplomatie-Menue steht bei jeder Partei, deren Schonfrist noch\nlaeuft, ein graues Zeichen (zwei Dreiecke Spitze an Spitze) und daneben die Restzeit. Rechtsklick darauf beendet\nden Vertrag: die Schonfrist dieser einen Partei ist vorbei, die anderen behalten ihre. Linksklick\naendert die Beziehung wie bisher. Nur im Einzelspiel. an oder aus."},
+    {"punkte_fenster","Punkte in einem kleinen Fenster",ModKind::Switch,nullptr,"an","aus",
+     "Punkte-Fenster (aus Open Thandor Rust): an = die Punkte der Parteien (Taste O) stehen in einem kleinen\nFenster wie das Ziel, die Farben heller und die Schrift mit dunkler Kontur, damit auch dunkle Farben\n(Blau, Schwarz) gut lesbar sind. Waechst mit der Oberflaeche. aus = wie im Original."},
     {"golrathen","Golrathen w\xe4hlbar",ModKind::Switch,nullptr,"an","aus",
      "Golrathen: an = die achte Partei laesst sich auf der Parteienseite immer auswaehlen. Im Original muss\nman dafuer jedes Mal Strg+F1 druecken. Nur im Einzelspiel. an oder aus."},
 };
@@ -365,7 +367,7 @@ inline const ModGroup s_gefecht_groups[] = {
 
 inline const ModGroup s_spielhilfen_groups[] = {
     {"bauen","Bauen und F\xf6""rdern","Bauhilfen fuer deine Gebaeude und mehr Foerderung deiner Minen und Pumpen.",true,s_spielhilfen_bauen,5},
-    {"anzeigen","Anzeigen und Bedienung","Zusaetzliche Anzeigen und Bedienhilfen; die Spielregeln aendern sie nicht.",true,s_spielhilfen_anzeigen,4},
+    {"anzeigen","Anzeigen und Bedienung","Zusaetzliche Anzeigen und Bedienhilfen; die Spielregeln aendern sie nicht.",true,s_spielhilfen_anzeigen,5},
     {"gegenseite","Gegenseite","Kampagne als Gegner von Ares spielen (ab Werk aus).",false,s_spielhilfen_gegenseite,1},
 };
 

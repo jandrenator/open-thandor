@@ -536,6 +536,11 @@ Datei mods\spielhilfen.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       den Vertrag: die Schonfrist dieser einen Partei ist vorbei, die anderen behalten ihre. Linksklick
       aendert die Beziehung wie bisher. Nur im Einzelspiel. an oder aus.
 
+    Punkte in einem kleinen Fenster   [punkte_fenster, ab Werk an]
+      Punkte-Fenster (aus Open Thandor Rust): an = die Punkte der Parteien (Taste O) stehen in einem kleinen
+      Fenster wie das Ziel, die Farben heller und die Schrift mit dunkler Kontur, damit auch dunkle Farben
+      (Blau, Schwarz) gut lesbar sind. Waechst mit der Oberflaeche. aus = wie im Original.
+
     Golrathen waehlbar   [golrathen, ab Werk an]
       Golrathen: an = die achte Partei laesst sich auf der Parteienseite immer auswaehlen. Im Original muss
       man dafuer jedes Mal Strg+F1 druecken. Nur im Einzelspiel. an oder aus.

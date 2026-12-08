@@ -97,7 +97,7 @@ int main()
   Expect("6 Eintraege: jdnr, ki, wegfindung, gefecht, spielhilfen, sandkasten",
          MOD_COUNT == 6 && ModById("jdnr") == MOD_JDNR && ModById("ki") == MOD_KI && ModById("wegfindung") == 2 &&
          ModById("gefecht") == 3 && ModById("spielhilfen") == 4 && ModById("sandkasten") == MOD_SANDKASTEN);
-  Expect("75 Einzelschalter in 19 Gruppen (18n: +11, 18o: +2, Jdnr: kolonne, buendnis_halten)",settingTotal == 75 && groupTotal == 19);
+  Expect("76 Einzelschalter in 19 Gruppen (18n: +11, 18o: +2, Jdnr: kolonne, buendnis_halten, punkte_fenster)",settingTotal == 76 && groupTotal == 19);
   Expect("Sandkasten ab Werk aus",!MODS[MOD_SANDKASTEN].defaultActive && MODS[MOD_SANDKASTEN].hasSwitch);
   Expect("nur ki.ini liegt nicht im Ordner mods",MODS[MOD_KI].file != nullptr && !MODS[MOD_KI].hasSwitch &&
          MODS[MOD_JDNR].file == nullptr);

@@ -76,6 +76,10 @@ void ObjectiveOverlay_AttachToRoot(InGameRuntimeRoot *root);
    (InGameRuntime_ShutdownAndReleaseResources) and clears the lines. Does nothing when it is not linked to root. */
 void ObjectiveOverlay_DetachFromRoot(InGameRuntimeRoot *root);
 
+/* Jdnr "punkte_fenster": true while this node draws the faction status block (key O) in its own window; the original
+   draw of the block (UiCommandVisibilityWrappedText_DrawWhenAllowed) is then left out. */
+bool ObjectiveOverlay_DrawsScoreWindow();
+
 /* Shows the text textId (resolved at every draw, so it follows a language switch; rich-text commands are left
    out) for three seconds at the bottom left of the world view - above the chat line and the Ctrl+I info line when
    they are shown - as a plain line with a black outline and no background, then fades it out. Drawn by the overlay

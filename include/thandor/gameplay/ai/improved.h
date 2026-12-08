@@ -117,6 +117,11 @@ bool AiImproved_ColumnActive();
    from a stray shot (ShotRuntime_ApplyArmyHitRelationAndNotifications). Single player only, never with "Original
    Thandor". */
 bool AiImproved_KeepAllianceActive();
+/* Taken over from Open Thandor Rust (spielhilfen.ini "punkte_fenster", default on): the faction points (key O) stand in
+   a small window like the objective, the faction colours lightened towards white and the text with a dark outline,
+   so that dark colours stay readable (hud.cpp, objective_overlay.cpp). Also in network games (display only), never
+   with "Original Thandor". */
+bool AiImproved_ScoreWindowActive();
 /* v17u: the own core of driving (gameplay/army/drive_own.h), ki.ini "kurven", "warten", "ankommen", "gleiter";
    single player only, never with "Original Thandor", every level */
 bool AiImproved_CurvesActive();
