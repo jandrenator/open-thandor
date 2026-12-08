@@ -551,6 +551,7 @@ struct LineStats {
   uint32_t selfReverse = 0;
   uint32_t selfReverseHeadOn = 0;
   uint32_t returns = 0;
+  uint32_t staggeredJoins = 0;  /* units that joined their line past the nearest point (Rust, 6.12.2026) */
 };
 
 LineStats s_stats;
@@ -960,9 +961,11 @@ void Report()
     return;
   }
   /* two lines: a log line holds about 330 characters */
-  AiImproved_Log("Linien: %u Fahrten ueber das Wegenetz (%u Gruppen auf zusammen %u Linien verteilt, %u ohne Weg im "
-                 "Netz); Engstellen: %u eingelassen, %u-mal gewartet (laengste %u s, %u nach Ablauf eingelassen)",
-                 s_stats.trips,s_stats.spreadGroups,s_stats.spreadLines,s_stats.noRoute,s_stats.admitted,
+  AiImproved_Log("Linien: %u Fahrten ueber das Wegenetz (%u versetzt aufgefahren, %u Gruppen auf zusammen %u Linien "
+                 "verteilt, %u ohne Weg im Netz); Engstellen: %u eingelassen, %u-mal gewartet (laengste %u s, %u nach "
+                 "Ablauf eingelassen)",
+                 s_stats.trips,s_stats.staggeredJoins,s_stats.spreadGroups,s_stats.spreadLines,s_stats.noRoute,
+                 s_stats.admitted,
                  s_stats.waits,s_stats.longestWait / 20u,s_stats.waitTimeouts);
   AiImproved_Log("Linien: nicht weggeschoben %u stehende; zurueckgesetzt: %u im Weg (%u rueckwaerts), %u selbst "
                  "(%u bei Gegenverkehr), %u zurueck auf den Platz; Linienabschnitte %u gerade, %u geplant",
@@ -1461,9 +1464,23 @@ void Lines_OnMoveStarted(ArmyMovementRuntime *movementRuntime,Q12 targetWorldXQ1
   if (bestRoute < 0) {
     return;
   }
-  MakePoints(batch->nodes[bestRoute],bestFrom,sx,sy,&unit->pointX,&unit->pointY);
+  /* from Open Thandor Rust (6.12.2026): the unit joins its line two to four points (4.5 fields each) past its nearest
+     point, by its place in the batch, so the first stretch is its own way and a packed group does not crowd onto one
+     entry point (Asgard in Rust: 9 instead of 6 of 12 away after 30 s, oncoming groups 6 instead of 4 of 12) */
+  const std::vector<uint32_t> &chosen = batch->nodes[bestRoute];
+  const double ahead = (double)LINES_JOIN_STEP_Q12 *
+                       (double)(LINES_JOIN_AHEAD + (uint32_t)batch->members % LINES_JOIN_STAGGER);
+  size_t joinFrom = bestFrom;
+  for (double along = 0.0; joinFrom + 1 < chosen.size() && along < ahead; joinFrom++) {
+    along += Distance(s_nodes[chosen[joinFrom]].x,s_nodes[chosen[joinFrom]].y,s_nodes[chosen[joinFrom + 1]].x,
+                      s_nodes[chosen[joinFrom + 1]].y);
+  }
+  MakePoints(chosen,joinFrom,sx,sy,&unit->pointX,&unit->pointY);
   if (unit->pointX.empty()) {
     return;
+  }
+  if (joinFrom != bestFrom) {
+    s_stats.staggeredJoins++;
   }
   batch->assigned[bestRoute]++;
   batch->members++;
