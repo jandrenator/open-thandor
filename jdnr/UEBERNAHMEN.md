@@ -1,0 +1,50 @@
+# Übernahmen aus Open Thandor Rust (Jdnr) nach Open Thandor 1.0.8 Jdnr
+
+Grundlage: Paket `jdnr-fuer-ed-2026-12-07` (72 Commits auf Eds open-thandor-rust, Stand 07.12.2026) und dieser Zweig (`jdnr`, Stand 18n).
+Viele Rust-Commits sind selbst Übernahmen aus 1.0.8 Jdnr. Sie sind hier schon da.
+
+## Schon in 1.0.8 Jdnr (Ursprung der Rust-Fassung)
+
+| Bereich | Teile |
+|---|---|
+| Wegfindung | zuruecksetzen, hintereinander, ausweichen_fahrend, linien, ankommen, mauern_oeffnen, abstand, vorausschau, astar, regionen |
+| Gefecht | Bündnis halten, kein Eigenbeschuss, Zielwahl, mauer_tempofix, Türme nur auf Einheiten |
+| Spielhilfen | baumenue_alle, dicht_bauen, boden_angleichen, ausgleich, schadensklappe, zielplatz, friedensvertrag, gegenseite |
+| Sandkasten | alles, auch Strg+Alt+P/L/K |
+| Computergegner | Stufe 0–7, Förderung, Schonfrist, Panzerbonus, Grundarmee, Turmlimit, Flugzeuge, Laserspulen |
+| Protokolle | protokoll, aufzeichnung, wege_protokoll |
+| Bedienung | Mehrfachauswahl wie 1.0.8, Mauszeiger 7 (Hauptmenü) und 16 (rechte + linke Taste), Programm-Icon |
+
+## Nur Fehler in Eds Rust-Fassung (entfällt hier, wird im Spiel gegengeprüft)
+
+- Platzier-Zeiger 45/46 vertauscht, Neigen mit der Maus nicht gekoppelt, UI-Maßstab bei maximiertem 1440p-Fenster
+- 1.0.8-Spielstände ohne Kampagnenordner (Laden in Rust)
+- Marsch-Aufstellung blockiert im Pulk (Eds Aufstellung)
+- Karte springt beim Rechtsklick (Eds Klick-/Zieh-Erkennung nach Roh-Mausschritten)
+- Rahmen- und "Zurück"-Fehler auf Eds Einstellungsseiten, Auswahlfeld-Bilder
+
+## Zu übernehmen
+
+| Nr. | Teil | Rust-Commit(s) | Aufwand | Schalter |
+|---|---|---|---|---|
+| W1 | **Kolonne**: Fahrzeuge eines Marschbefehls halten sich nicht für Gegenverkehr; der Hintere wartet; vor Engstellen kein Warten auf die eigene Kolonne | 0051 | mittel | wegfindung.ini `kolonne`, ab Werk an |
+| W2 | Kolonne: kein langer Umweg um eigene Fahrzeuge | 0052 | klein | gehört zu `kolonne` |
+| W3 | **Linien**: eine Gruppe fährt versetzt an mehreren Punkten auf die Linie statt alle am selben | 0037 | klein | gehört zu `linien` |
+| W4 | **Zurücksetzen**: mit dem Heck voraus höchstens 2 s am Stück, danach 2 s nur vorwärts | 0025 | klein (erst messen, ob 1.0.8 Jdnr länger rückwärts fährt) | gehört zu `zuruecksetzen` |
+| B1 | **Punkte-Anzeige** in kleinem Fenster, helle Schrift mit Kontur, wächst mit der Oberfläche | 0057 | klein | spielhilfen.ini `punkte_fenster`, ab Werk an |
+| B2 | **Maus im Fenster halten** in der Schlacht (Rand-Schieben bei mehreren Monitoren), frei bei Menü, Pause, Alt-Tab | 0060 | klein | spielhilfen.ini `maus_im_fenster`, ab Werk an |
+| G1 | **Glättung** der Schlacht (MSAA bzw. Supersampling) | 0001–0003 | mittel (Renderer ist SDL_GPU, bisher 1 Abtastung) | neue Mod `grafik.ini`, `glaettung` |
+| G2 | **Konturen** aus der Tiefe | 0001–0003 | mittel bis groß | `grafik.ini` `konturen` |
+| G3 | **Texturdetail** 64/128/256 und hochaufgelöste Texturen aus Zusatzordner | 0006, 0008 | groß (Atlas mit 64er-Kacheln) | `grafik.ini` `texturdetail` |
+| G4 | **Boden** ohne Spiegelmuster und Kachelraster, Stufen aus/weich/scharf | 0067 | mittel (Daten + Shader) | `grafik.ini` `boden` |
+| G5 | **Räder drehen sich** (Weasel Jeep, ARV Dingo, AC Wolf, Pionierfahrzeug) | 0068, 0071 | mittel | `grafik.ini` `raeder` |
+| G6 | **Umgebung**: Hänge ohne verzogene Textur, Wasser bewegt sich, Himmel statt Schwarz am Kartenrand, feinere Schatten | 0069 | mittel bis groß | `grafik.ini`, je ein Schalter |
+| G7 | Icons im Forschungs- und Baumenü, Minikarte schärfer | 0061 | mittel | `grafik.ini` |
+
+Regeln: Ohne Hauptmod Jdnr bleibt alles wie Open Thandor 1.0.8. Jeder Teil ein eigener Commit. Originaldaten werden nie verändert; Zusatzgrafik liegt in einem eigenen Ordner und fehlt sie, gilt die Originalgrafik.
+
+## Reihenfolge
+
+1. W1–W4 (Wegfindung) und B1–B2 (Bedienung)
+2. G1, G2, G4, G5, G6 (Renderer und Spiel)
+3. G3, G7 (Texturen, braucht Zusatzdaten)
