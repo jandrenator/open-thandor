@@ -20,4 +20,11 @@ inline constexpr int32_t TEXT_ID_LEVEL_BRIEFING_BASE = 0x230017;
 
 void FrontendMissionBriefingPage_Initialize(UiRootNode *frontendRoot);
 
+/* Own edition v18h: the opponent slider of the mission page. Prepare sets its range (0..7 = the AI level of ki.ini in
+   a single player game without "Original Thandor", otherwise the original's 80..120 %) and the group's title;
+   Changed writes the level after a move and is false when the slider is the original's. */
+struct FrontendUiImage;
+void FrontendLevelSlider_Prepare(FrontendUiImage *ui);
+bool FrontendLevelSlider_Changed(FrontendUiImage *ui);
+
 #endif /* THANDOR_UI_FRONTEND_MISSION_BRIEFING_H */

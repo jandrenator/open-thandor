@@ -5,6 +5,7 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/gameplay/army/drive_common.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
@@ -98,8 +99,11 @@ void ArmyRuntime_HandleCollisionPartner(ModelRuntimeSlot *currentModelRuntime,Q1
   if (collisionPartnerModelRuntime->definitionOrSavedId.runtimeDefinition->runtimeClassId ==
       MODEL_RUNTIME_CLASS_23) {
     platformRuntime = ModelView_Cast<ModelRuntimeVerticalDeploymentView>(collisionPartnerModelRuntime);
-    if ((platformRuntime->ownerArmyRuntime->factionIndex ==
-         currentModelRuntime->ownerArmyRuntimeOrSavedOffset.armyRuntime->factionIndex) &&
+    /* v17m (ki.ini mauern_oeffnen): also for a unit of a friendly or allied faction */
+    if (((platformRuntime->ownerArmyRuntime->factionIndex ==
+          currentModelRuntime->ownerArmyRuntimeOrSavedOffset.armyRuntime->factionIndex) ||
+         AiImproved_WallOpensFor(platformRuntime->ownerArmyRuntime,
+                                 currentModelRuntime->ownerArmyRuntimeOrSavedOffset.armyRuntime->factionIndex)) &&
        ((platformRuntime->classState).linkedArmyRuntimeOrSavedOffset.modelRuntime == nullptr)) {
       (platformRuntime->classState).behaviorState |= 1;
       (platformRuntime->deploymentState).collisionRetryCountdown = 32;

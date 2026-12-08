@@ -36,7 +36,7 @@ extern SoundVoice *g_InGameActiveEffectVoice;
 extern uint32_t g_InGameEffectsEnabled;
 extern SoundVoice *g_InGameActiveMusicVoice;
 extern uint32_t g_InGameMusicNextTrackCountdown;
-extern uint16_t g_InGameCountdownTextUtf16[8];
+extern uint16_t g_InGameCountdownTextUtf16[24];
 
 extern UiRootCallbacks g_InGameUiRootCallbacks;
 

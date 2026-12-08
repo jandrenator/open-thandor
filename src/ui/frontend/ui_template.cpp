@@ -979,14 +979,15 @@ FrontendUiImage g_FrontendRootInitializationTemplate = {
                 .leftAnchorQ31 = 0x40000000, .topAnchorQ31 = 0x40000000, .rightAnchorQ31 = 0x40000000, .bottomAnchorQ31 = 0x40000000,
                 .layoutWidth = -1, .layoutHeight = -1},
             .labelFlags = 0x00000001, .text = THANDOR_PTR32_BITS(0x00002123)},
-        /* not in the original: "Anzeige" (text 0x2120 "Graphik") */
+        /* not in the original: "Anzeige" (text 0x2120 "Graphik"); own edition v18h: the column of buttons moved up 32 pixels
+           for the button "Mods" (ui/frontend/ai_settings_panel.cpp, added at run time below "Tastatur") */
         { /* +2734 graphicsSettingsButton g_UiFramedTextButtonControlVtable */
             .selectable = {
                 .base = {
                     .nextSibling = UI_TEMPLATE_LINK(0x2794), .firstChild = UI_TEMPLATE_NO_LINK, .parent = UI_TEMPLATE_LINK(0x261C),
                     .vtable = THANDOR_PTR(&g_UiFramedTextButtonControlVtable),
                     .left = -1, .top = -1, .right = -1, .bottom = -1,
-                    .leftOffset = -256, .topOffset = -48, .rightOffset = -144, .bottomOffset = -24,
+                    .leftOffset = -256, .topOffset = -80, .rightOffset = -144, .bottomOffset = -56,
                     .leftAnchorQ31 = 0x40000000, .topAnchorQ31 = 0x40000000, .rightAnchorQ31 = 0x40000000, .bottomAnchorQ31 = 0x40000000,
                     .layoutWidth = -1, .layoutHeight = -1, .nodeFlags = FromBits<UiNodeFlags>(0x20)},
                 .stateFlags = FromBits<UiSelectableStateFlags>(0x00000080), .actionId = 0x00002011},
@@ -997,7 +998,7 @@ FrontendUiImage g_FrontendRootInitializationTemplate = {
                     .nextSibling = UI_TEMPLATE_LINK(0x27F4), .firstChild = UI_TEMPLATE_NO_LINK, .parent = UI_TEMPLATE_LINK(0x261C),
                     .vtable = THANDOR_PTR(&g_UiFramedTextButtonControlVtable),
                     .left = -1, .top = -1, .right = -1, .bottom = -1,
-                    .leftOffset = -256, .topOffset = -16, .rightOffset = -144, .bottomOffset = 8,
+                    .leftOffset = -256, .topOffset = -48, .rightOffset = -144, .bottomOffset = -24,
                     .leftAnchorQ31 = 0x40000000, .topAnchorQ31 = 0x40000000, .rightAnchorQ31 = 0x40000000, .bottomAnchorQ31 = 0x40000000,
                     .layoutWidth = -1, .layoutHeight = -1, .nodeFlags = FromBits<UiNodeFlags>(0x20)},
                 .stateFlags = FromBits<UiSelectableStateFlags>(0x00000080), .actionId = 0x00002012},
@@ -1009,7 +1010,7 @@ FrontendUiImage g_FrontendRootInitializationTemplate = {
                     .nextSibling = UI_TEMPLATE_LINK(0x71F8), .firstChild = UI_TEMPLATE_NO_LINK, .parent = UI_TEMPLATE_LINK(0x261C),
                     .vtable = THANDOR_PTR(&g_UiFramedTextButtonControlVtable),
                     .left = -1, .top = -1, .right = -1, .bottom = -1,
-                    .leftOffset = -256, .topOffset = 16, .rightOffset = -144, .bottomOffset = 40,
+                    .leftOffset = -256, .topOffset = -16, .rightOffset = -144, .bottomOffset = 8,
                     .leftAnchorQ31 = 0x40000000, .topAnchorQ31 = 0x40000000, .rightAnchorQ31 = 0x40000000, .bottomAnchorQ31 = 0x40000000,
                     .layoutWidth = -1, .layoutHeight = -1, .nodeFlags = FromBits<UiNodeFlags>(0x20)},
                 .stateFlags = FromBits<UiSelectableStateFlags>(0x00000080), .actionId = 0x00002013},
@@ -2362,7 +2363,7 @@ FrontendUiImage g_FrontendRootInitializationTemplate = {
                     .nextSibling = UI_TEMPLATE_LINK(0x7CF8), .firstChild = UI_TEMPLATE_NO_LINK, .parent = UI_TEMPLATE_LINK(0x261C),
                     .vtable = THANDOR_PTR(&g_UiFramedTextButtonControlVtable),
                     .left = -1, .top = -1, .right = -1, .bottom = -1,
-                    .leftOffset = -256, .topOffset = 48, .rightOffset = -144, .bottomOffset = 72,
+                    .leftOffset = -256, .topOffset = 16, .rightOffset = -144, .bottomOffset = 40,
                     .leftAnchorQ31 = 0x40000000, .topAnchorQ31 = 0x40000000, .rightAnchorQ31 = 0x40000000, .bottomAnchorQ31 = 0x40000000,
                     .layoutWidth = -1, .layoutHeight = -1, .nodeFlags = FromBits<UiNodeFlags>(0x20)},
                 .stateFlags = FromBits<UiSelectableStateFlags>(0x00000080), .actionId = FRONTEND_ACTION_OPEN_ADVANCED_SETTINGS},
@@ -2694,7 +2695,7 @@ FrontendUiImage g_FrontendRootInitializationTemplate = {
                     .nextSibling = UI_TEMPLATE_LINK(0x2854), .firstChild = UI_TEMPLATE_NO_LINK, .parent = UI_TEMPLATE_LINK(0x261C),
                     .vtable = THANDOR_PTR(&g_UiFramedTextButtonControlVtable),
                     .left = -1, .top = -1, .right = -1, .bottom = -1,
-                    .leftOffset = -256, .topOffset = 80, .rightOffset = -144, .bottomOffset = 104,
+                    .leftOffset = -256, .topOffset = 48, .rightOffset = -144, .bottomOffset = 72,
                     .leftAnchorQ31 = 0x40000000, .topAnchorQ31 = 0x40000000, .rightAnchorQ31 = 0x40000000, .bottomAnchorQ31 = 0x40000000,
                     .layoutWidth = -1, .layoutHeight = -1, .nodeFlags = FromBits<UiNodeFlags>(0x20)},
                 .stateFlags = FromBits<UiSelectableStateFlags>(0x00000080), .actionId = FRONTEND_ACTION_OPEN_KEY_BINDINGS},

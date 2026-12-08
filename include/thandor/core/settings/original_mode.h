@@ -22,6 +22,8 @@ enum OtFeature {
     OT_FEATURE_KEY_BINDINGS,        /* user key bindings ([keys]); off = the original keys */
     OT_FEATURE_GAME_RECORDING,      /* recordings of single player games for bug reports ([game] record_games) */
     OT_FEATURE_HD_FONT,             /* high-resolution game font at GPU UI scale 2 / 3 ([game] hd_font) */
+    OT_FEATURE_IMPROVED_AI,         /* the improved AI and its additions (ki.ini, gameplay/ai/improved.h): level 0,
+                                       no repairs, no evasion or formation, no player additions; with the next session */
     OT_FEATURE_COUNT
 };
 

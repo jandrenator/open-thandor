@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/ai/workspaces.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Module data. */
 
@@ -414,6 +415,12 @@ int AiHostileWorkspace_GetNearestUnseenHostileDistance(Q12 worldY,Q12 worldX)
   ModelRuntimeNode *modelNode;
   
   minimumManhattanDistanceQ12 = INT32_MAX;
+  /* v17s (ki.ini "nur_gesehenes", from level 1 on): workspace 03 holds every hostile object the faction does not
+     see right now, also those it never saw. The pioneer and the choice of deposits kept away from them, i.e. knew
+     where the unseen enemy stands (analysis of the original AI, 2.11.2026: "Schummelt sie?"). */
+  if (AiImproved_Module(AI_MODULE_SEEN_ONLY)) {
+    return minimumManhattanDistanceQ12;
+  }
   workspaceEntryCursor = g_AiWorkspace03UnseenHostiles;
   for (workspaceEntriesRemaining = g_AiWorkspace03Count; workspaceEntriesRemaining != 0;
       workspaceEntriesRemaining--) {
@@ -569,9 +576,13 @@ void AiBaseSiteWorkspace_AddCellInsideBase(FieldGridCell *currentCell)
 
   entryIndex = g_AiWorkspace09Count;
   cellBuffer = g_AiWorkspace09Cells;
+  /* Repairs: no base sites in another faction's territory */
+  if (AiImproved_InForeignTerritory(currentCell->worldX,currentCell->worldY)) {
+    return;
+  }
   if (g_AiWorkspace09Count < AI_WORKSPACE09_CAPACITY) {
-    isOutsideExtents = AiPrimaryWorkspace_IsPointOutsideAllEntryExtents
-                      (currentCell->worldY,currentCell->worldX);
+    /* v17p: the hill chain test of ki.ini "huegelketten"; without it the original extent test */
+    isOutsideExtents = !AiImproved_BaseSiteInsideBase(currentCell->worldX,currentCell->worldY);
     if (!isOutsideExtents) {
       cellBuffer[entryIndex] = currentCell;
       g_AiWorkspace09Count++;
@@ -591,9 +602,13 @@ void AiBaseSiteWorkspace_AddLargeCellInsideBase(FieldGridCell *currentCell)
 
   entryIndex = g_AiWorkspace10Count;
   cellBuffer = g_AiWorkspace10Cells;
+  /* Repairs: no base sites in another faction's territory */
+  if (AiImproved_InForeignTerritory(currentCell->worldX,currentCell->worldY)) {
+    return;
+  }
   if (g_AiWorkspace10Count < AI_WORKSPACE10_CAPACITY) {
-    isOutsideExtents = AiPrimaryWorkspace_IsPointOutsideAllEntryExtents
-                      (currentCell->worldY,currentCell->worldX);
+    /* v17p: the hill chain test of ki.ini "huegelketten"; without it the original extent test */
+    isOutsideExtents = !AiImproved_LargeBaseSiteInsideBase(currentCell->worldX,currentCell->worldY);
     if (!isOutsideExtents) {
       cellBuffer[entryIndex] = currentCell;
       g_AiWorkspace10Count++;

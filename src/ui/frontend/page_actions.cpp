@@ -5,6 +5,7 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include <thandor/ui/frontend/ai_settings_panel.h>
 #include <thandor/ui/frontend/page_actions.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
@@ -276,4 +277,6 @@ void FrontendOptionsAction_ReturnToMainOrOptionsPage(UiNodeBase *sourceNode)
     *compactLayoutFlags = *compactLayoutFlags | FRONTEND_MENU_ROOM_RENDER_SUPPRESSED;
   }
   UiPageStack_SetActiveIndex(FRONTEND_PAGE_OPTIONS,UiLayoutContainerControl_AsPageStack(&frontendUi->frontendPageStack));
+  /* own edition v18h: the button "Mods" below "Tastatur" */
+  FrontendModsButton_Ensure(&frontendUi->optionsPage.base,&frontendUi->keyBindingsButton);
 }

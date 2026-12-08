@@ -7,6 +7,7 @@
 
 #include <thandor/ui/frontend/faction_setup.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/platform/bootstrap/image.h>
 
 /* Module data. */
@@ -131,7 +132,9 @@ void FrontendFactionSetup_CycleFactionColour
   /* The original is a do-while (a count of 0 runs it 2^32 times); bounded here because the player count drops to 0 on a lobby reset or when players leave. */
   while (playerRecordsRemaining != 0) {
     if (playerRuntimeId == playerRecordCursor->playerRuntimeId) {
-      if ((playerRecordCursor->colourCycleFlags & 1) != 0) {
+      /* ki.ini "golrathen = an": the eighth faction without Ctrl+F1 (single player only; a network game keeps
+         the original, where every client has to count the same number of colours) */
+      if ((playerRecordCursor->colourCycleFlags & 1) != 0 || AiImproved_GolrathenAlwaysAvailable()) {
         selectionTextCycleLength = 8;
       }
       playerSlotOffset = g_InGameLevelRuntimeGlobalBlock.playerSlotByteOffsets[rowIndex];

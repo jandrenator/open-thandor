@@ -8,6 +8,7 @@
 #include <thandor/core/bytes.h>
 #include <thandor/ui/frontend/main_loop.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/session/enemy_side.h>
 #include <thandor/platform/bootstrap/image.h>
 
 /* Views this file needs (genuine reinterpretations, in one place). */
@@ -515,6 +516,20 @@ static bool FrontendMainLoop_RebuildMenu(RomRecordId nextRomRecordId,FrontendPag
    scenario selection; the original loaded it regardless and stopped with a fatal error. */
 static bool FrontendMainLoop_ContinueAfterSession(uint32_t *outError)
 {
+  /* open-thandor v18 (ki.ini "gegenseite"): a mission played from the opposing side does not go on to Ares'
+     successor level (or to its retry) - the campaign is left as after its last level, back to the mission choice */
+  if (EnemySide_TakeLeaveCampaign()) {
+    if (g_FrontendLoadedCampaignAsset != nullptr) {
+      Resource_Release(g_FrontendLoadedCampaignAsset);
+      g_FrontendLoadedCampaignAsset = nullptr;
+    }
+    /* the carry-over tables the ended session rebuilt hold the opposing side's units: nothing is taken along */
+    OldUnitRuntime_ResetPendingTables();
+    g_FrontendScenarioInitializationCount = 0;
+    g_FrontendScenarioPathScratchUtf16[0] = 0;
+    return FrontendMainLoop_RebuildMenu
+                     (FRONTEND_ROM_RECORD_SCENARIO_SELECTION,FRONTEND_PAGE_ACTION_SCENARIO_SELECTION_PAGE,outError);
+  }
   /* (without a campaign FrontendMainLoop_SelectCampaignSuccessorLevel selects nothing) */
   if ((g_FrontendLoadedCampaignAsset == nullptr) && (g_FrontendScenarioPathScratchUtf16[0] != 0) &&
       !CustomMaps_LevelPathPlayable(g_FrontendScenarioPathScratchUtf16)) {

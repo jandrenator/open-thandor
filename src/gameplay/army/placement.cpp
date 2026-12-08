@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/army/placement.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/platform/bootstrap/image.h>
 
 /* Module data. */
@@ -125,9 +126,14 @@ bool ArmyPlacement_TestModelTerrainAndRuntimeClearance
           }
         }
         else {
+          /* v17o (ki.ini "boden_angleichen"): the same wider band as ArmyPlacementCollision_TestCurrentRuntime */
+          const bool leveled = AiImproved_GroundLevelingActive() &&
+                               !Any(placementDefinition->modelFlags & MODEL_DEFINITION_FLAG_DRAW_BEFORE_TERRAIN);
+          const int32_t previousTolerance = TerrainHeightBand_SetPlacementTolerance(leveled ? 2048 : 1024);
           blocked = TerrainHeightBand_TestAroundWorldPoint
                             (ARMY_PLACEMENT_ANCHOR_CLEARANCE_Q12,referenceHeightQ12,worldXQ12,worldYQ12,
                              worldRuntime->fieldGrid);
+          TerrainHeightBand_SetPlacementTolerance(previousTolerance);
           if (!blocked) {
             return false;
           }
@@ -400,6 +406,11 @@ bool ArmyPlacement_CanPlaceAssetAtFieldPoint(ArmyPlacementMode placementMode,
   if (modelDefinition == nullptr) {
     return false;
   }
+  /* open-thandor v17: a human player does not build inside an opponent's base (single player, improved AI) */
+  if (ModelView_Cast<ModelDefinition>(modelDefinition)->accelerationPerTick == 0 &&
+      AiImproved_PlayerPlacementInEnemyBase(ownerFactionIndex,worldXQ12,worldYQ12,worldRuntime)) {
+    return false;
+  }
   assetClassIndex = ModelView_Cast<ModelDefinition>(modelDefinition)->runtimeClassId;
   /* placementContactKindIndex selects the height interpolation mode on the world's field grid */
   (*g_FieldGridInterpolationCallbacks5.callbacks[ModelView_Cast<ModelDefinition>(modelDefinition)->placementContactKindIndex])
@@ -460,9 +471,10 @@ bool ArmyPlacement_CanPlaceBuilding
 
   nearestDistanceSquared = INT64_MAX;
   contactKindIndex = modelDefinition->placementContactKindIndex;
-  blocked = ArmyPlacementCollision_TestPointAgainstRuntimeList
-                    (placementMode,modelDefinition->footprintRadius,worldXQ12,worldYQ12,
-                     worldRuntime);
+  /* open-thandor: the single-player placement rules for walls and the player's buildings (collision.cpp); the
+     original's test otherwise */
+  blocked = ArmyPlacementCollision_TestBuildingAgainstRuntimeList
+                    (placementMode,modelDefinition,(uint32_t)ownerFactionIndex,worldXQ12,worldYQ12,worldRuntime);
   if (blocked) {
     return false;
   }

@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/army/pool.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/core/bytes.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/world/pathing/mode.h>
@@ -431,6 +432,8 @@ ArmyRuntimeSlot *ArmyRuntime_CreateInstanceFromAsset
   ArmyRuntime_InitializeTerrainOccupancyFlags(worldRuntime,armyRuntime);
   ModelNodeRuntime_RefreshStateTint(modelNodeRuntime);
   ArmyRuntime_RebuildDerivedSelectionMetrics(armyRuntime);
+  /* open-thandor: the improved AI's unit memory of this slot starts afresh */
+  AiImproved_OnArmyCreated(armyRuntime);
   return armyRuntime;
 }
 

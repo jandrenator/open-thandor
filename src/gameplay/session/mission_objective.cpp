@@ -679,6 +679,110 @@ MissionObjective MissionObjective_Build(const InGameLevelConditionStorage *level
   return objective;
 }
 
+MissionObjective MissionObjective_BuildOpposing(const InGameLevelConditionStorage *levelConditionStorage,
+                                                uint32_t localFaction,uint32_t extraOpponentMask)
+{
+  MissionObjective objective;
+  int conditions[INGAME_END_CONDITION_TRIGGER_COUNT] = {};
+  uint32_t factions[INGAME_END_CONDITION_TRIGGER_COUNT] = {};
+  int count = 0;
+  uint32_t factionMask = 0;
+  bool allWithoutArmy = true;
+
+  objective.localFaction = localFaction;
+  objective.storage = levelConditionStorage;
+  objective.shortTextId = TEXT_RESOURCE_ID_NONE;
+  if ((levelConditionStorage == nullptr) || (localFaction >= OBJECTIVE_FACTION_SLOT_COUNT)) {
+    return objective;
+  }
+  const InGameConditionSchedule &schedule = levelConditionStorage->schedule;
+  for (int triggerIndex = 0; triggerIndex < INGAME_END_CONDITION_TRIGGER_COUNT; triggerIndex++) {
+    const InGameEndConditionTriggerRecord8ReferenceView &trigger = schedule.triggers[triggerIndex];
+    const uint32_t faction = trigger.factionRuntimeIndex;
+    /* a defeat of its faction: seen from an opponent the end movie variant is the selector with bit 0 flipped
+       (InGameConditionRuntime_RequestEndMovie), so everything but selector 1 is this side's victory */
+    if (((static_cast<uint8_t>(trigger.stateFlags) & static_cast<uint8_t>(INGAME_END_CONDITION_TRIGGER_ACTIVE)) == 0) ||
+        (trigger.movieVariantSelector == OBJECTIVE_VICTORY_MOVIE_VARIANT) || (faction == localFaction) ||
+        (faction == 0) || (faction >= OBJECTIVE_FACTION_SLOT_COUNT) ||
+        (trigger.conditionIndex >= INGAME_SCHEDULED_CONDITION_COUNT)) {
+      continue;
+    }
+    bool known = false;
+    for (int index = 0; index < count; index++) {
+      known = known || ((conditions[index] == trigger.conditionIndex) && (factions[index] == faction));
+    }
+    if (known) {
+      continue;
+    }
+    if (count == 0) {
+      objective.triggerIndex = (uint8_t)triggerIndex;
+    }
+    conditions[count] = trigger.conditionIndex;
+    factions[count] = faction;
+    count++;
+    factionMask |= 1u << faction;
+    const InGameScheduledConditionRecord10 &condition = schedule.conditions[trigger.conditionIndex];
+    if ((Objective_ConditionKind(condition) != INGAME_SCHEDULED_CONDITION_FACTION_HAS_NO_ARMY) ||
+        (condition.payload.operands[0] != faction)) {
+      allWithoutArmy = false;
+    }
+  }
+  if (count == 0) {
+    return objective;
+  }
+  objective.source = MissionObjectiveSource::GENERATED;
+  const bool severalFactions = (factionMask & (factionMask - 1)) != 0;
+  extraOpponentMask &= 0xFEu & ~(1u << localFaction) & ~factionMask;
+  if ((severalFactions || extraOpponentMask != 0) && allWithoutArmy) {
+    /* the session runs on until each of them has ended (InGameConditionRuntime_EndTriggerFaction; v18c: and the
+       further opponents, enemy_side.h) */
+    Objective_Format(objective.line1,MISSION_OBJECTIVE_LINE_UNITS,TEXT_ID_OBJECTIVE_DESTROY_ALL_ENEMIES,nullptr,0);
+    objective.progress.kind = MissionObjectiveProgressKind::ENEMY_UNITS;
+    objective.progress.conditionIndex = (uint8_t)conditions[0];
+    objective.progress.factionMask = (uint8_t)(factionMask | extraOpponentMask);
+    objective.progress.faction = factions[0];
+    return objective;
+  }
+  Objective_DescribeVictory(schedule,conditions[0],localFaction,&objective);
+  if (extraOpponentMask != 0) {
+    /* v18c: the mission's own condition, and the further opponents as well */
+    uint16_t first[MISSION_OBJECTIVE_LINE_UNITS];
+    uint16_t rest[MISSION_OBJECTIVE_LINE_UNITS];
+    ObjectiveArgument arguments[2];
+    std::memcpy(first,objective.line1,sizeof first);
+    Objective_Format(rest,MISSION_OBJECTIVE_LINE_UNITS,TEXT_ID_OBJECTIVE_DESTROY_ALL_ENEMIES,nullptr,0);
+    arguments[0].text = first;
+    arguments[1].text = rest;
+    Objective_Format(objective.line1,MISSION_OBJECTIVE_LINE_UNITS,TEXT_ID_OBJECTIVE_AND,arguments,2);
+    objective.moreTriggers = (uint32_t)(count - 1);
+    return objective;
+  }
+  if ((count == 2) && !severalFactions) {
+    /* two ways for the mission's faction to lose: either one is this side's victory */
+    MissionObjective other;
+    uint16_t first[MISSION_OBJECTIVE_LINE_UNITS];
+    ObjectiveArgument arguments[2];
+    Objective_DescribeVictory(schedule,conditions[1],localFaction,&other);
+    std::memcpy(first,objective.line1,sizeof first);
+    arguments[0].text = first;
+    arguments[1].text = other.line1;
+    Objective_Format(objective.line1,MISSION_OBJECTIVE_LINE_UNITS,TEXT_ID_OBJECTIVE_OR,arguments,2);
+    if (objective.progress.kind == MissionObjectiveProgressKind::NONE) {
+      objective.progress = other.progress;
+    }
+  }
+  else if (count > 1) {
+    uint16_t first[MISSION_OBJECTIVE_LINE_UNITS];
+    ObjectiveArgument arguments[2];
+    objective.moreTriggers = (uint32_t)(count - 1);
+    std::memcpy(first,objective.line1,sizeof first);
+    arguments[0].text = first;
+    arguments[1].number = objective.moreTriggers;
+    Objective_Format(objective.line1,MISSION_OBJECTIVE_LINE_UNITS,TEXT_ID_OBJECTIVE_MORE,arguments,2);
+  }
+  return objective;
+}
+
 bool MissionObjective_FormatProgress(const MissionObjective *objective,uint16_t *out,size_t capacity)
 {
   ObjectiveArgument arguments[2];

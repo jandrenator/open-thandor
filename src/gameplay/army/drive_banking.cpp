@@ -6,10 +6,12 @@
  */
 
 #include <thandor/gameplay/army/drive_banking.h>
+#include <thandor/gameplay/army/evade.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/gameplay/army/drive_improved.h>
 #include <thandor/world/pathing/mode.h>
+#include <thandor/gameplay/army/drive_own.h>
 
 /* Helper for ArmyRuntimeClass_UpdateMovementBankingAndChildAnimation: drops the linked model
    (classState.linkedArmyRuntimeOrSavedOffset) unless both definitions have a footprint radius and this unit is
@@ -231,8 +233,22 @@ static ModelRuntimeNode *ArmyRuntimeClass_MoveBankingUnitTowardsRoutePoint
                  (Q12)(modelRuntime->classLinkState).armyLinkOrState.classState,(Q12)waypointWorldX,waypointWorldY);
     }
     else {
-      (modelRuntime->movementControl).movementAdvancePerTickQ12 = 0;
-      (modelRuntime->movementControl).turnVelocityAngle16 = 0;
+      /* open-thandor v17u (ki.ini "gleiter", drive_own.cpp): keep the speed when the way goes on in about the same
+         direction; the original restarts from standstill at every new route point */
+      const int keptShareQ12 = OwnDrive_GliderSpeedShareQ12
+                                 ((rootNode->worldTransform).translation.x,(rootNode->worldTransform).translation.y,
+                                  (uint32_t)(rootNode->modelPayload).worldRotationAngle2,
+                                  (Q12)(modelRuntime->classLinkState).classState68,
+                                  (Q12)(modelRuntime->classLinkState).armyLinkOrState.classState,(Q12)waypointWorldX,
+                                  waypointWorldY);
+      if (keptShareQ12 < 0) {
+        (modelRuntime->movementControl).movementAdvancePerTickQ12 = 0;
+        (modelRuntime->movementControl).turnVelocityAngle16 = 0;
+      }
+      else if (keptShareQ12 < 0x1000) {
+        (modelRuntime->movementControl).movementAdvancePerTickQ12 =
+            (int)((int64_t)(modelRuntime->movementControl).movementAdvancePerTickQ12 * keptShareQ12 / 0x1000);
+      }
     }
     (modelRuntime->classLinkState).classState68 = waypointWorldX;
     (modelRuntime->classLinkState).armyLinkOrState.classState = (uint32_t)waypointWorldY;
@@ -285,11 +301,18 @@ static ModelRuntimeNode *ArmyRuntimeClass_MoveBankingUnitTowardsRoutePoint
               (ModelView_Cast<ModelRuntimeSlot>(modelRuntime),(collisionRootNode->worldTransform).translation.y,
                (collisionRootNode->worldTransform).translation.x,blockingModelRuntime,
                worldRuntime);
+    /* open-thandor: ask a standing own or allied vehicle to make way (gameplay/army/evade.h) */
+    ArmyEvade_RequestStepAsideForMovementTarget
+              (ModelView_Cast<ModelRuntimeSlot>(modelRuntime),blockingModelRuntime,worldRuntime);
     (modelRuntime->movementControl).movementAdvancePerTickQ12 = 0;
     nextPosition.xQ12 = (collisionRootNode->worldTransform).translation.x;
     nextPosition.yQ12 = (collisionRootNode->worldTransform).translation.y;
-    ownerMovementFlags = &modelRuntime->ownerArmyRuntime->movementStateFlags;
-    *ownerMovementFlags = *ownerMovementFlags | ARMY_MOVEMENT_ROUTE_POINT_REACHED;
+    /* v17u (ki.ini "warten", drive_own.cpp): a moving own or allied unit in the way is waited for, without a plan */
+    if (Pathing_Improved() ||
+        !OwnDrive_HoldForBlocker(ModelView_Cast<ModelRuntimeSlot>(modelRuntime),blockingModelRuntime)) {
+      ownerMovementFlags = &modelRuntime->ownerArmyRuntime->movementStateFlags;
+      *ownerMovementFlags = *ownerMovementFlags | ARMY_MOVEMENT_ROUTE_POINT_REACHED;
+    }
   }
   ownerArmy = modelRuntime->ownerArmyRuntime;
   g_ArmyPlacementContactKindDispatchTable.callbacks[placementContactKind]

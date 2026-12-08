@@ -1,0 +1,28 @@
+09a4282 KI 18n: Tropfenform vor dem Fabriktor
+98910e2 KI 18n: zweite schwere Fabrik auch anderer Art, Geleitschutz, Beschuss, Konter nach Verlusten
+75dc6bd KI 18n: eine Hauptfabrik (Wechsel nach Wirkung), neue Einheiten zum Sammelplatz, Ausgleich in die Spielhilfen
+18aebda KI 18n: Stufentext mit der neuen Foerderung
+8d718b3 KI 18n: Ausgleich-Text mit den Originalwerten von Mine und Pumpe
+d0a9365 KI 18n: Versionsname 18n
+c0122f9 KI 18n Teil 1: Foerderung je Stufe, Ausgleich, Turmlimit mit Energie, Pumpe zuerst, Wache statt Turm
+c73a5c1 Jdnr Demo: ohne Versionsnummer im Hauptmenue und in der ki.ini
+70fef5d KI 18m: Jdnr Demo (statt Spielertest) - mit Fehlerbehebungen und Gefecht, ohne Spielhilfen
+821f065 KI 18m: Spielertest-Bau (THANDOR_SPIELERTEST) - nur ki.ini, keine Mods
+79b0bbb KI 18m: Gruppe "weg" (aus und nicht angeboten), Spielertest-Paket
+4c8e61e KI 18l: Sandkasten als Mod, Computergegner in thandor.ini [ki] statt ki.ini, Jdnr-Erklaerungen.txt
+902b261 KI 18k: Mods mit Gruppen (4 Mods statt 9), KI-Module in ki.ini, Forschung nur unter Verbuendeten, neutraler Name
+028dc58 KI 18j-eigen: Titel ueber dem Stufen-Regler als Textstrom (war leeres Kaestchen), Knopf Jdnr ohne Hauptmod ganz weg statt grau (Testlauf 30.11.)
+3c3d5f8 KI 18i-eigen: Kopf der Mod-Dateien nennt Optionen -> Jdnr und die Hauptmod
+2c11919 KI 18i-eigen: Hauptmod Jdnr (ohne sie wie Open Thandor 1.0.8, Knopf Jdnr, Mauer-/Tritium-Fix, Protokolle mit aktiven Mods), Crankerers Wegfindung wieder waehlbar, KI im Setup abwaehlbar
+97453e2 KI 18h-eigen: Mods - alles ausser den Computergegnern als eigene Datei im Ordner mods, Seite KI & Mods, Knopf Mods in den Optionen, Regler stellt die KI-Stufe, Setup mit Mod-Auswahl
+39a67e4 KI 18g-eigen: Eigenbeschuss abschaltbar - Schuesse fliegen durch eigene Einheiten
+07ecb48 KI 18f-eigen: Friedensvertrag-Zeichen als zwei graue Dreiecke
+f07443d KI 18e-eigen: graue Sanduhr, Countdown mit F, Huegelketten strenger
+f9d3300 KI 18d-eigen: Friedensvertrag im Diplomatie-Menue, Countdown wieder als Uhr
+41158b5 KI 18c-eigen: Gegenseite mit Schonfrist fuer Gebaeude und Sieg ueber alle Gegner, Zielplatz
+5db5360 KI 18b-eigen: Schadensklappe - die Platte unter dem THANDOR-Logo zeigt beim Zielen den Schaden
+ad14271 KI 18a-eigen: Gegenseite - Kampagnen-Missionen als Gegner von Ares spielen
+eb15900 KI 17w-eigen: Vorausschau mit mehreren Wegpunkten, fahrende Einheiten weichen sich aus
+b72d2e1 SDL3-Download (.cross-deps) nicht ins Repo
+66f2290 KI 17v-eigen: gezielte Wegsuche (A*), unerreichbare Ziele sofort erkennen, Bauplatz streng, Kleinigkeiten
+bba65aa KI 17u-eigen (aus Patch)

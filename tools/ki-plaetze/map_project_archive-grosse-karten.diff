@@ -1,0 +1,25 @@
+--- a/vendor/editor/src/core/map_project_archive.cpp	2026-11-21 19:29:42.307123505 +0100
++++ b/vendor/editor/src/core/map_project_archive.cpp	2026-11-21 19:29:42.322313628 +0100
+@@ -11,9 +11,10 @@
+ 
+ namespace thandor {
+ namespace {
+-constexpr uint64_t kMaxArchiveSize = 64ULL * 1024 * 1024;
+-constexpr uint64_t kMaxEntrySize = 32ULL * 1024 * 1024;
+-constexpr uint64_t kMaxDecodedSize = 128ULL * 1024 * 1024;
++// Open Thandor KI-Plaetze (v17n): maps up to 1027 x 1027 cells (expanded field grid about 129 MiB)
++constexpr uint64_t kMaxArchiveSize = 128ULL * 1024 * 1024;
++constexpr uint64_t kMaxEntrySize = 160ULL * 1024 * 1024;
++constexpr uint64_t kMaxDecodedSize = 200ULL * 1024 * 1024;
+ constexpr std::size_t kMaxEntries = 4096;
+ constexpr std::size_t kMaxManifestSize = 512 * 1024;
+ 
+@@ -243,7 +244,7 @@
+     if (!mz_zip_writer_finalize_heap_archive(&zip, &output, &size))
+         throw FormatError("could not finalize map project ZIP");
+     const std::unique_ptr<void, decltype(&mz_free)> data(output, &mz_free);
+-    if (size > kMaxArchiveSize) throw FormatError("map project ZIP exceeds 64 MiB");
++    if (size > kMaxArchiveSize) throw FormatError("map project ZIP exceeds 128 MiB");
+     write_file_atomic(std::filesystem::absolute(path), {static_cast<const std::byte*>(data.get()), size});
+ }
+ 

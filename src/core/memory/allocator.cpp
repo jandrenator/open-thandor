@@ -25,6 +25,7 @@ static uint16_t g_ErrorTextHeapAllocationFailed[71] = {
     ' ', 'c', 'h', 'e', 'c', 'k', ' ', 'y', 'o', 'u', 'r', ' ', 's', 'w', 'a', 'p', '-', 'f', 'i', 'l', 'e', '.'};
 
 static ArenaState g_Arena = {};
+uint32_t g_ArenaPayloadBytes = ARENA_HEAP_PAYLOAD_BYTES;
 
 /* Creates the game's 96 MiB memory arena: allocates it in one piece from a private Win32 heap, installs the
    ArenaHeap_* functions in g_MemoryApi and makes the whole arena one free block. Returns the raw HeapAlloc
@@ -37,7 +38,12 @@ void * ArenaHeap_Init()
   LPVOID rawArenaAllocation;
   ArenaBlockHeader *alignedFirstBlock;
 
+#ifdef THANDOR_LARGE_ADDRESS_AWARE
+  /* the arena comes from the low memory pools below (the heap is only created as in the original) */
+  heap = HeapCreate(0,0x100000,0);
+#else
   heap = HeapCreate(0,ARENA_HEAP_RESERVE_BYTES,0);
+#endif
   if (heap != nullptr) {
     g_MemoryApi.alloc = ArenaHeap_Alloc;
     g_MemoryApi.free = ArenaHeap_Free;
@@ -48,7 +54,18 @@ void * ArenaHeap_Init()
 #ifdef THANDOR_LARGE_ADDRESS_AWARE
     /* large-address-aware build: the arena's addresses go into 32-bit fields, so it comes from the pools below
        2 GB (platform/bootstrap/low_memory.h) */
-    rawArenaAllocation = LowMemory_Alloc(ARENA_HEAP_RESERVE_BYTES,false);
+    rawArenaAllocation = nullptr;
+    for (uint32_t largeBytes : ARENA_LARGE_PAYLOAD_BYTES) {
+      rawArenaAllocation = LowMemory_Alloc((size_t)largeBytes + 0x40,false);
+      if (rawArenaAllocation != nullptr) {
+        g_ArenaPayloadBytes = largeBytes;
+        break;
+      }
+    }
+    if (rawArenaAllocation == nullptr) {
+      g_ArenaPayloadBytes = ARENA_HEAP_PAYLOAD_BYTES;
+      rawArenaAllocation = LowMemory_Alloc(ARENA_HEAP_RESERVE_BYTES,false);
+    }
 #else
     rawArenaAllocation = HeapAlloc(heap,0,ARENA_HEAP_RESERVE_BYTES);
 #endif
@@ -56,14 +73,14 @@ void * ArenaHeap_Init()
       Thandor_Log("memory arena at 0x%08llX-0x%08llX (%u MiB)",
                   static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(rawArenaAllocation)),
                   static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(rawArenaAllocation) +
-                                                  ARENA_HEAP_RESERVE_BYTES),
-                  static_cast<unsigned>(ARENA_HEAP_RESERVE_BYTES >> 20));
+                                                  g_ArenaPayloadBytes + 0x40),
+                  static_cast<unsigned>(g_ArenaPayloadBytes >> 20));
       alignedFirstBlock = reinterpret_cast<ArenaBlockHeader *>
           ((reinterpret_cast<uintptr_t>(rawArenaAllocation) + ARENA_BLOCK_ALIGNMENT_MASK) &
            ~static_cast<uintptr_t>(ARENA_BLOCK_ALIGNMENT_MASK));
       g_Arena.rawAllocation = rawArenaAllocation;
       g_Arena.firstBlock = alignedFirstBlock;
-      alignedFirstBlock->payloadSize = ARENA_HEAP_PAYLOAD_BYTES;
+      alignedFirstBlock->payloadSize = g_ArenaPayloadBytes;
       alignedFirstBlock->stateMagic = ArenaBlockStateMagic::ARENA_BLOCK_FREE;
       alignedFirstBlock->next = ARENA_BLOCK_LIST_END;
       alignedFirstBlock->previous = ARENA_BLOCK_LIST_END;
@@ -127,7 +144,7 @@ uint32_t ArenaHeap_Alloc(ArenaPayloadByteCount bytes,void **outPayload)
      bounded here because sizes can come from the network (mailbox transfers). Nothing larger than the
      arena can fit, so such a request walks the chain as an unsatisfiable size and fails exactly like
      any other too large request (FATAL_ERROR_ARENA_EXHAUSTED with the largest free size). */
-  if (bytes > ARENA_HEAP_PAYLOAD_BYTES) {
+  if (bytes > g_ArenaPayloadBytes) {
     alignedBytes = UINT32_MAX;
   }
   blockCursor = g_Arena.firstBlock;
@@ -294,7 +311,7 @@ uint32_t ArenaHeap_ShrinkInPlace(ArenaPayloadByteCount newSize,void *memory)
   alignedBytes = (newSize + ARENA_BLOCK_ALIGNMENT_MASK) & ~ARENA_BLOCK_ALIGNMENT_MASK;
   /* The original rounded in 32 bits, so a newSize above 0xFFFFFFE0 wrapped to 0 and shrank the block to 0
      bytes; bounded here like ArenaHeap_Alloc: such a size is larger than any block and rejected below. */
-  if (newSize > ARENA_HEAP_PAYLOAD_BYTES) {
+  if (newSize > g_ArenaPayloadBytes) {
     alignedBytes = UINT32_MAX;
   }
   if (block->stateMagic != ArenaBlockStateMagic::ARENA_BLOCK_ALLOCATED || alignedBytes > block->payloadSize) {

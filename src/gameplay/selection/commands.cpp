@@ -6,6 +6,8 @@
  */
 
 #include <thandor/gameplay/selection/commands.h>
+#include <thandor/gameplay/army/evade.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/thandor.h>
 #include <thandor/world/pathing/mode.h>
 #include <thandor/world/pathing/improved/arrival.h>
@@ -233,22 +235,56 @@ void SelectionPointerArray_ApplyMoveCommand
   GameEntityRuntime *selectedEntry;
   GameEntityRuntime *singleClass13Entry;
   bool spreadTooLarge;
+  bool spreadFormation;
+  int formationSpotNumber;
+  Q12 formationWorldX;
+  Q12 formationWorldY;
   ModelDefinition *entityDefinition;
   bool useSlots;
   Q12 slotWorldX[SELECTION_ENTRY_CAPACITY];
   Q12 slotWorldY[SELECTION_ENTRY_CAPACITY];
 
   spreadTooLarge = SelectionPointerArray_IsSpatialSpreadTooLarge(selection);
+  /* open-thandor: a selection that stands too widely apart kept no formation in the original and every unit
+     was sent to the very same point, where the group then piled up. With "aufstellung = an" each unit gets a
+     free spot of its own around the point instead (gameplay/army/evade.h). */
+  /* v17h: with the improved pathing of 1.0.8 its formation slots (P3) are used, handed out light first
+     (ArmyFormation_ReorderSlotsLightFirst); our own ring spots only without it */
+  /* v18c (ki.ini "zielplatz"): every unit its own spot at the target, also with "aufstellung = aus" */
+  spreadFormation = spreadTooLarge && (ArmyFormation_Active() || AiImproved_TargetSlotActive()) && !Pathing_Improved();
+  formationSpotNumber = 0;
+  /* open-thandor: light units in front, heavy ones behind (ArmyFormation_SendSelectionLightFirst); the entries
+     it sent are skipped below, what it could not place goes the old way */
+  uint32_t formationSentMask = spreadFormation ?
+       ArmyFormation_SendSelectionLightFirst(selection,targetWorldX,targetWorldY) : 0;
   entryTargetY = targetWorldY;
   entryTargetX = targetWorldX;
   /* open-thandor (pathing P3, improved mode only): a spread selection gets formation slots around the point
      instead of all units the same point */
   useSlots = spreadTooLarge && Pathing_Improved() &&
              PathingFormation_AssignPointSlots(targetWorldY,targetWorldX,selection,slotWorldX,slotWorldY);
+  if (useSlots) {
+    ArmyFormation_ReorderSlotsLightFirst(selection,targetWorldX,targetWorldY,slotWorldX,slotWorldY);
+  }
   for (entryIndex = 0; entryIndex < SELECTION_ENTRY_CAPACITY; entryIndex++) {
     movementRuntime = static_cast<ArmyMovementRuntime *>(selection->entries[entryIndex]); /* view of the army */
     if (movementRuntime == nullptr) {
       continue;
+    }
+    if ((formationSentMask & (1u << entryIndex)) != 0) {
+      continue;
+    }
+    if (spreadFormation) {
+      entityDefinition = THANDOR_PTR32_AT(ModelDefinition,
+                                          (selection->entries[entryIndex]->common).ownership.definitionOrClassRecord);
+      /* only units that drive themselves take up a spot */
+      if ((entityDefinition != nullptr) && (entityDefinition->accelerationPerTick != 0) &&
+          ArmyFormation_GroupSpot(formationSpotNumber,entityDefinition,targetWorldX,targetWorldY,
+                                  &formationWorldX,&formationWorldY)) {
+        formationSpotNumber++;
+        ArmyRuntime_StartRoutedMoveCommand(formationWorldY,formationWorldX,movementRuntime);
+        continue;
+      }
     }
     /* classState60/ownerValue64 are the entity's selection offsets (common.selectionOffsetXQ12/YQ12,
        centre - position)

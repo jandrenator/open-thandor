@@ -83,8 +83,11 @@ add_executable(thandor WIN32
     src/core/settings/original_mode.cpp
     src/core/text/path.cpp
     src/core/text/string.cpp
+    src/gameplay/ai/base_reach.cpp
     src/gameplay/ai/combat.cpp
     src/gameplay/ai/construction.cpp
+    src/gameplay/ai/improved.cpp
+    src/gameplay/ai/map_sites.cpp
     src/gameplay/ai/perception.cpp
     src/gameplay/ai/placement.cpp
     src/gameplay/ai/planning.cpp
@@ -103,6 +106,12 @@ add_executable(thandor WIN32
     src/gameplay/army/drive_common.cpp
     src/gameplay/army/drive_improved.cpp
     src/gameplay/army/drive_ground.cpp
+    src/gameplay/army/evade.cpp
+    src/gameplay/army/lines.cpp
+    src/gameplay/army/drive_own.cpp
+    src/gameplay/army/lookahead.cpp
+    src/gameplay/army/avoid.cpp
+    src/world/pathing/own_search.cpp
     src/gameplay/army/factory.cpp
     src/gameplay/army/model_rules.cpp
     src/gameplay/army/model_slots.cpp
@@ -123,6 +132,8 @@ add_executable(thandor WIN32
     src/gameplay/replay/state_hash.cpp
     src/gameplay/replay/files.cpp
     src/gameplay/replay/stream.cpp
+    src/gameplay/sandbox/sandbox.cpp
+    src/platform/process/helper_process.cpp
     src/gameplay/selection/commands.cpp
     src/gameplay/selection/queries.cpp
     src/gameplay/selection/selection_set.cpp
@@ -131,6 +142,7 @@ add_executable(thandor WIN32
     src/gameplay/session/campaign_progress.cpp
     src/gameplay/session/campaign_progress_session.cpp
     src/gameplay/session/campaign_start.cpp
+    src/gameplay/session/enemy_side.cpp
     src/gameplay/session/level.cpp
     src/gameplay/session/level_new.cpp
     src/gameplay/session/level_saved.cpp
@@ -138,6 +150,7 @@ add_executable(thandor WIN32
     src/gameplay/session/mission_objective.cpp
     src/gameplay/session/loaded_session.cpp
     src/gameplay/session/loading_movie.cpp
+    src/gameplay/session/player_record.cpp
     src/gameplay/session/new_session.cpp
     src/gameplay/session/runtime.cpp
     src/gameplay/session/savegame.cpp
@@ -237,6 +250,7 @@ add_executable(thandor WIN32
     src/ui/frontend/end_movie_commands.cpp
     src/ui/frontend/faction_setup.cpp
     src/ui/frontend/key_bindings_page.cpp
+    src/ui/frontend/ai_settings_panel.cpp
     src/ui/frontend/language_choice.cpp
     src/ui/frontend/lifecycle.cpp
     src/ui/frontend/main_loop.cpp
@@ -272,6 +286,7 @@ add_executable(thandor WIN32
     src/ui/ingame/minimap_texture.cpp
     src/ui/ingame/music_choice.cpp
     src/ui/ingame/notifications.cpp
+    src/ui/ingame/damage_flap.cpp
     src/ui/ingame/objective_overlay.cpp
     src/ui/ingame/pages.cpp
     src/ui/ingame/preview_markers.cpp
@@ -393,6 +408,15 @@ if(THANDOR_LARGE_ADDRESS_AWARE)
 else()
     set(THANDOR_LAA_HELPER_ARGUMENT)
 endif()
+# v18m: the Jdnr Demo build (the user's wish of 01.12.2026): no mods and no tab Jdnr, Crankerer's pathing of 1.0.8,
+# the computer opponents (level 0 or 2), the fixes of the game core and Gefecht set in ki.ini next to the game
+option(THANDOR_JDNR_DEMO "Build the Jdnr Demo (ki.ini only, no mods)" OFF)
+if(THANDOR_JDNR_DEMO)
+    target_compile_definitions(thandor PRIVATE THANDOR_JDNR_DEMO)
+endif()
+
+# v18l: the sandbox (src/gameplay/sandbox) is always built in; it is the mod "sandkasten" (mods\sandkasten.ini, ab Werk
+# aus). Up to 18k it was a separate build (-DTHANDOR_SANDBOX=ON) with its own sandkasten.ini.
 # GNU ld: fixed base, no ASLR; the C and C++ runtimes linked in statically
 # (only SDL3.dll ships next to thandor.exe); thandor.map for symbolizing crash logs (docs/BUILDING.md).
 target_link_options(thandor PRIVATE -Wl,--image-base=0x10000000 -Wl,--disable-dynamicbase

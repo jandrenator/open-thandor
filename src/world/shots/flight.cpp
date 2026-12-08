@@ -9,6 +9,7 @@
 #include <thandor/thandor.h>
 #include <thandor/core/color_lanes.h>
 #include <thandor/platform/bootstrap/image.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* g_RuntimeMaintenanceCallbackPhases.terrainStateRefresh.shot: works out which factions are around the shot
    (for a direct-line shot also at the middle and the end of its beam), turns that into the
@@ -242,6 +243,21 @@ static void ShotModel_EmitTerrainImpactEffect
 
 /* Casts the shot's ray (rayLengthQ12 long) against armies (except the owner's model), the terrain surface and
    the secondary surface. Hits on target classes and materials without an impact effect do not stop the shot. */
+/* open-thandor v18g (ki.ini "eigenbeschuss", the user's word of 30.11.2026: "friendly fire abschalten ... wie viele
+   eigene Einheiten sich gegenseitig zerschiessen"): the original's line-of-fire test lets a unit fire through its
+   own units (they do not block, gameplay/army/combat.cpp), but the shot then hits the first of them. With the
+   setting a damaging shot flies through the shooter's own units and buildings (and, with "verbuendete", through
+   those of friendly or allied factions) and hits what lies behind; its command target is always hit. */
+static bool ShotModel_SkipFriendlyCandidate(ModelRuntimeNode *candidateNode,void *context)
+{
+  ModelRuntimeSlot *candidateModel = candidateNode->runtimePayload.modelRuntime;
+  if (candidateModel == nullptr) {
+    return false;
+  }
+  return AiImproved_ShotPassesArmy(static_cast<const ArmyRuntimeSlot *>(context),
+                                   candidateModel->ownerArmyRuntimeOrSavedOffset.armyRuntime);
+}
+
 static void ShotModel_CastHitRays
           (WorldRuntimeContext *worldRuntime,ShotModelRuntimeNode *modelNode,ShotRuntimeSlot *shotRuntime,
            Q12 rayLengthQ12,ShotRayHits *hits)
@@ -261,13 +277,18 @@ static void ShotModel_CastHitRays
     ownerModelNode = shotOwnerArmy->modelNodeRuntime;
   }
   nearestArmyModelNode = hits->nearestArmyHit.nearestModelNode;
-  armyHit = ModelRuntime_RaycastCandidateListNearest
+  /* v18g: a damaging shot (not a repair beam, whose impact damage is negative) of a known shooter passes the
+     shooter's friends while ki.ini "eigenbeschuss" says so */
+  const bool passFriends = shotOwnerArmy != nullptr && AiImproved_FriendlyFireOff() &&
+                           shotRuntime->definitionOrSavedId.definition->targetClassImpactDamageQ12[0] >= 0;
+  armyHit = ModelRuntime_RaycastCandidateListNearestFiltered
                      (modelNode->modelPayload.worldRotationAngle1 - shotRuntime->elevationOffsetAngle16,
                       modelNode->modelPayload.worldRotationAngle0,rayLengthQ12,
                       modelNode->worldTransform.translation.z,
                       modelNode->worldTransform.translation.y,
                       modelNode->worldTransform.translation.x,WORLD_OWNER_RUNTIME_MODEL,
-                      ownerModelNode,worldRuntime,&armyHitDistanceQ12,&nearestArmyModelNode);
+                      ownerModelNode,worldRuntime,&armyHitDistanceQ12,&nearestArmyModelNode,
+                      passFriends ? ShotModel_SkipFriendlyCandidate : nullptr,shotOwnerArmy);
   hits->nearestArmyHit.nearestModelNode = nearestArmyModelNode;
   hits->armyHitDistance = armyHitDistanceQ12;
   if (armyHit) {

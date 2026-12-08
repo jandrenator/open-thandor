@@ -107,6 +107,21 @@ bool GridPathCost_BacktrackBestHexRoute
   return true;
 }
 
+/* open-thandor repair: passes the propagation may run, from the queue's real size (the original's fixed six
+   passes would leave a queue that grew with the map unused). */
+uint32_t GridPathCost_PropagationPasses()
+{
+  if (g_GridPathCostQueueBegin == nullptr || g_GridPathCostQueueEnd == nullptr) {
+    return GRID_PATH_PROPAGATION_PASSES;
+  }
+  const size_t entries = (size_t)(g_GridPathCostQueueEnd - g_GridPathCostQueueBegin);
+  uint32_t passes = (uint32_t)(entries / GRID_PATH_COST_QUEUE_PASS_ENTRIES);
+  if (passes < (uint32_t)GRID_PATH_PROPAGATION_PASSES) {
+    passes = GRID_PATH_PROPAGATION_PASSES;
+  }
+  return passes;
+}
+
 /* True when originCell or one of its six hex neighbours already has a cost. */
 static bool GridPathCost_OriginOrNeighborReached(GridScratchCell *originCell,uint32_t scratchWidth)
 {

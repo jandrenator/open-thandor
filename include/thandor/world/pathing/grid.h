@@ -46,6 +46,21 @@ inline constexpr int GRID_PATH_STEP_COST = 4;
 inline constexpr int GRID_PATH_STEP_COST_OWN_FACTION = 3;
 inline constexpr int GRID_PATH_STEP_COST_HIGH = 12;
 inline constexpr int GRID_PATH_PROPAGATION_PASSES = 6; /* passes of GridPathCost_PropagateWeightedHexNeighbors */
+/* open-thandor repair (ki.ini "reparaturen", single player): the queue of the cost propagation grows with the
+   map. The original's six passes of 0x10000 entries (393.216) are used up on a large map before the mover is
+   reached: the propagation then stops, the start counts as cut off from the target, and the unit gives up or the
+   AI locks the area. CaptainEdMercer measured this from 159x159 corner to corner, and with weighted detours
+   already on a 131x131 map, so it also hits the stock maps. The queue therefore holds at least
+   GRID_PATH_COST_QUEUE_MIN_ENTRY_FACTOR entries per scratch cell (a cell is queued again whenever a cheaper step
+   to it is found), never fewer than the original's 393.216, and the number of passes grows with it
+   (GridPathCost_PropagationPasses). Level 0 with repairs off keeps the original size bit for bit. */
+inline constexpr int GRID_PATH_COST_QUEUE_MIN_ENTRY_FACTOR = 2;
+/* upper bound of the grown queue: 48 passes are 3.1 million entries (25 MiB of pointers), enough for a 300x300
+   map, and keep the shared 96 MiB arena from running out */
+inline constexpr int GRID_PATH_COST_QUEUE_MAX_PASSES = 48;
+/* v17n: with the large arena (g_ArenaPayloadBytes, core/memory/allocator.h) of the large maps: 128 passes, 8.4 million
+   entries (64 MiB), the full two entries per scratch cell up to 515 x 515, a quarter of that on 1027 x 1027 */
+inline constexpr int GRID_PATH_COST_QUEUE_MAX_PASSES_LARGE_ARENA = 128;
 inline constexpr int GRID_PATH_COST_QUEUE_PASS_ENTRIES = 0x10000; /* queue entries per propagation pass */
 inline constexpr int GRID_PATH_NEAREST_SEARCH_RADIUS = 16; /* GridPathCost_RelocateFromBlockedCell scans +-16 cells */
 /* bytes of the cost queue buffer (g_GridPathCostQueueBegin..End): one pass worth of cell pointers per

@@ -6,6 +6,11 @@
  */
 
 #include <thandor/gameplay/army/drive_ground.h>
+#include <thandor/gameplay/army/evade.h>
+#include <thandor/gameplay/army/lines.h>
+#include <thandor/gameplay/army/drive_own.h>
+#include <thandor/gameplay/army/avoid.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/gameplay/army/drive_improved.h>
@@ -191,6 +196,23 @@ static ModelRuntimeNode *ArmyGroundMovement_SteerAndDrive
     angleAndLength = FixedMath_Vector2AngleAndLength(routeDeltaY,routeDeltaX);
   }
   desiredHeading = angleAndLength.angle;
+  /* open-thandor v17t (ki.ini "zuruecksetzen"): backing off - the rear points to the route point, the unit does not
+     turn round */
+  const bool reversing = notifyBlockingArmy && Lines_ReverseThisTick(ModelView_Cast<ModelRuntimeSlot>(modelRuntime));
+  if (reversing) {
+    desiredHeading = (desiredHeading + FIXED_ANGLE16_HALF_TURN) & FIXED_ANGLE16_MASK;
+  }
+  /* v17w (ki.ini "ausweichen_fahrend", avoid.cpp): a contact with another unit within the next 1.5 s turns the
+     heading to steer for a little to the side or slows the unit, before they meet */
+  int avoidAdvanceCapQ12 = -1;
+  if (!reversing && !Pathing_Improved()) {
+    uint32_t avoidHeading = desiredHeading;
+    if (Avoid_Steer(ModelView_Cast<ModelRuntimeSlot>(modelRuntime),
+                    (modelRuntime->movementControl).movementAdvancePerTickQ12,angleAndLength.length,waypointWorldXQ12,
+                    waypointWorldYQ12,&avoidHeading,&avoidAdvanceCapQ12)) {
+      desiredHeading = avoidHeading;
+    }
+  }
   movementDefinition = modelRuntime->modelDefinition;
   facingAngle = ArmyGroundMovement_TurnTowardsHeading
                   (modelRuntime,movementDefinition,(rootNode->modelPayload).worldRotationAngle2,desiredHeading);
@@ -212,6 +234,23 @@ static ModelRuntimeNode *ArmyGroundMovement_SteerAndDrive
       return ArmyGroundMovement_PlaceStationary(worldRuntime,modelRuntime);
     }
   }
+  else if (AiImproved_CurvesActive()) {
+    /* open-thandor v17u (ki.ini "kurven", drive_own.cpp): drive on while turning, slower in a sharp curve, turn on
+       the spot only beyond 100 degrees; the narrow alignment of the original only at the final target */
+    if (!OwnDrive_CurveAllowsDriving(modelRuntime->ownerArmyRuntime,facingAngle,desiredHeading,targetDistance,waypointWorldXQ12,waypointWorldYQ12,
+                                     movementDefinition->farHeadingErrorLimitAngle,
+                                     movementDefinition->nearHeadingErrorLimitAngle,
+                                     movementDefinition->headingErrorInterpolationDistanceQ12)) {
+      DebugHook_PathingEvent('H',modelRuntime->ownerArmyRuntime,nullptr);
+      (modelRuntime->movementControl).movementAdvancePerTickQ12 = 0;
+      return ArmyGroundMovement_PlaceStationary(worldRuntime,modelRuntime);
+    }
+    ArmyRuntime_UpdateActivationMetricAndPlayStartSound
+              (worldRuntime,ModelView_Cast<ModelRuntimeSlot>(modelRuntime));
+    (modelRuntime->movementControl).movementAdvancePerTickQ12 =
+        OwnDrive_CurveAdvance((modelRuntime->movementControl).movementAdvancePerTickQ12,facingAngle,desiredHeading,
+                              targetDistance,(int)movementDefinition->turnRateLimitAnglePerTick);
+  }
   else {
     /* allowed heading error: the far limit, blended towards the near limit inside the interpolation distance */
     headingErrorLimit = movementDefinition->farHeadingErrorLimitAngle;
@@ -230,12 +269,30 @@ static ModelRuntimeNode *ArmyGroundMovement_SteerAndDrive
     ArmyRuntime_UpdateActivationMetricAndPlayStartSound
               (worldRuntime,ModelView_Cast<ModelRuntimeSlot>(modelRuntime));
   }
+  if (avoidAdvanceCapQ12 >= 0 && (modelRuntime->movementControl).movementAdvancePerTickQ12 > avoidAdvanceCapQ12) {
+    (modelRuntime->movementControl).movementAdvancePerTickQ12 = avoidAdvanceCapQ12; /* v17w: slower to let it pass */
+  }
+  /* open-thandor v17j (ki.ini "abstand"): in a narrow place keep a gap to the unit driving ahead; decided before
+     the route point may be taken, so a held unit keeps its route as it is */
+  if (notifyBlockingArmy &&
+      (Lines_HoldThisTick(ModelView_Cast<ModelRuntimeSlot>(modelRuntime)) ||
+       ArmyEvade_HoldForUnitAhead(ModelView_Cast<ModelRuntimeSlot>(modelRuntime),waypointWorldXQ12,waypointWorldYQ12))) {
+    DebugHook_PathingEvent('H',modelRuntime->ownerArmyRuntime,nullptr);
+    (modelRuntime->movementControl).movementAdvancePerTickQ12 = 0;
+    return ArmyGroundMovement_PlaceStationary(worldRuntime,modelRuntime);
+  }
   /* drive forward, or jump onto the route point once it is closer than twice this tick's travel */
   travelDistance = (modelRuntime->movementControl).movementAdvancePerTickQ12 * g_InGameSimulationStepTicks;
+  if (reversing) {
+    travelDistance = travelDistance >> 1; /* v17t: backwards at half speed */
+  }
   if (travelDistance < (int)targetDistance >> 1) {
     nextPosition = FixedTrig_ProjectPlanarPoint
                        ((rootNode->worldTransform).translation.x,(rootNode->worldTransform).translation.y,
-                        travelDistance,(rootNode->modelPayload).worldRotationAngle2);
+                        travelDistance,
+                        reversing ? (AngleTurn32)(((rootNode->modelPayload).worldRotationAngle2 + FIXED_ANGLE16_HALF_TURN) &
+                                                  FIXED_ANGLE16_MASK)
+                                  : (rootNode->modelPayload).worldRotationAngle2);
   }
   else if (coasting) {
     /* improved mode only: a coasting unit never jumps onto a route point it does not face; it stops here */
@@ -277,12 +334,23 @@ static ModelRuntimeNode *ArmyGroundMovement_SteerAndDrive
                  (blockedRootNode->worldTransform).translation.x,blockingModelRuntime,
                  worldRuntime);
     }
+    /* open-thandor: ask a standing own or allied vehicle to make way (gameplay/army/evade.h); the water
+       surface movement notifies nobody but still asks, so ships do not jam each other either */
+    ArmyEvade_RequestStepAside
+              (ModelView_Cast<ModelRuntimeSlot>(modelRuntime),waypointWorldXQ12,waypointWorldYQ12,
+               blockingModelRuntime,worldRuntime);
+    /* v17t (ki.ini "zuruecksetzen"): who has been blocked by whom for how long */
+    if (notifyBlockingArmy) {
+      Lines_NoteBlocked(ModelView_Cast<ModelRuntimeSlot>(modelRuntime),blockingModelRuntime);
+    }
     (modelRuntime->movementControl).movementAdvancePerTickQ12 = 0;
     nextPosition.xQ12 = (blockedRootNode->worldTransform).translation.x;
     nextPosition.yQ12 = (blockedRootNode->worldTransform).translation.y;
-    /* improved pathing (P2): a moving friendly is waited for, an idle one steps aside, without a re-plan */
-    if (!Pathing_Improved() ||
-        !PathingYield_HandleBlocked(worldRuntime,ModelView_Cast<ModelRuntimeSlot>(modelRuntime),blockingModelRuntime)) {
+    /* improved pathing (P2): a moving friendly is waited for, an idle one steps aside, without a re-plan;
+       v17u (ki.ini "warten", drive_own.cpp): the own waiting of the own edition */
+    if (Pathing_Improved()
+            ? !PathingYield_HandleBlocked(worldRuntime,ModelView_Cast<ModelRuntimeSlot>(modelRuntime),blockingModelRuntime)
+            : !OwnDrive_HoldForBlocker(ModelView_Cast<ModelRuntimeSlot>(modelRuntime),blockingModelRuntime)) {
       ownerMovementFlags = &modelRuntime->ownerArmyRuntime->movementStateFlags;
       *ownerMovementFlags = *ownerMovementFlags | ARMY_MOVEMENT_ROUTE_POINT_REACHED;
     }

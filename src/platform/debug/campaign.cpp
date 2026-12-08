@@ -226,6 +226,16 @@ static const char *DebugCampaign_RowName(const uint16_t *text, char *out, unsign
                                    <levelId> starts it there through the campaign map path (the start level
                                    argument, checked against the progress; a rejected level starts the first).
    Returns nonzero when a campaign was started. */
+static int s_DebugCampaignLoadSavePending = 0;
+
+void DebugCampaign_PollPendingSaveLoad()
+{
+  if (s_DebugCampaignLoadSavePending && g_FrontendPendingPageAction == FRONTEND_PAGE_ACTION_NONE) {
+    s_DebugCampaignLoadSavePending = 0;
+    g_FrontendPendingPageAction = FRONTEND_PAGE_ACTION_RESUME_SAVED_SESSION;
+  }
+}
+
 int DebugCampaign_ApplyScenarioOptions()
 {
   static int used;
@@ -263,6 +273,24 @@ int DebugCampaign_ApplyScenarioOptions()
                   DebugCampaign_RowName(static_cast<const uint16_t *>(list->rowSlots[row].get()),name,sizeof name));
     }
     ExitProcess(0);
+  }
+  /* open-thandor KI copy: OPEN_THANDOR_LOAD_SAVE=<name> loads save\<name>.sve (ASCII name), as the Load game tab
+     does for a confirmed row */
+  wanted = getenv("OPEN_THANDOR_LOAD_SAVE");
+  if (wanted != nullptr) {
+    uint16_t leaf[64];
+    size_t length = 0;
+    for (; wanted[length] != 0 && length + 1 < sizeof leaf / sizeof leaf[0]; length++) {
+      leaf[length] = (uint8_t)wanted[length];
+    }
+    leaf[length] = 0;
+    WidePath_CombineDirectoryAndLeaf(g_FrontendScenarioPathScratchUtf16,leaf,g_SaveDirectoryUtf16);
+    WidePath_SetExtensionCode(WIDE_PATH_EXTENSION_SVE,g_FrontendScenarioPathScratchUtf16);
+    Thandor_Log("test aid: loading save \"%s\"",wanted);
+    /* leave the menu as the main page's ROM action 2 does after its camera move: on the next message pump, once
+       the page action that opened this page has been cleared */
+    s_DebugCampaignLoadSavePending = 1;
+    return 1;
   }
   wanted = getenv("OPEN_THANDOR_CAMPAIGN");
   if (wanted == nullptr) {

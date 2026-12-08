@@ -6,11 +6,17 @@
  */
 
 #include <thandor/gameplay/ai/planning.h>
+#include <thandor/gameplay/sandbox/sandbox.h>
+#include <thandor/gameplay/ai/construction.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Module data. */
 
 uint32_t g_AiActiveGridMaskClasses[4] = {0, 0, 0, 0};
+
+/* Improved AI: score of the airport in AiStrategicClass_SelectTerrainSuitedBuilding (40 % times 256). */
+static constexpr int AI_STRATEGIC_AIRPORT_IMPROVED_SCORE = 40 * 256;
 
 static const int32_t g_AiStrategicClassTerrainWeights[5][3] = {
     {256, 0, 0},
@@ -65,9 +71,13 @@ void AiFactionRuntime_RebuildPlanningCapacityState()
         playerBlock++;
         remainingPlayerBlocks--;
       }
-      if (remainingPlayerBlocks == 0) {
+      /* ki.ini "zuschauen = an": the computer plays the local faction as well (AI against AI) */
+      /* mod sandkasten "ki_baut_nicht = an": no computer faction plans anything */
+      if ((remainingPlayerBlocks == 0 || AiImproved_ComputerPlaysLocalFaction()) && !Sandbox_SkipsAiPlanning()) {
         AiRuntime_DispatchFactionPlanningPhase(factionIndex,g_InGameRuntimeRoot);
-        planningRecord->terrainContributionScaleQ8 = currentGameSpeedQ8;
+        /* Improved AI: the level scales the AI's mine and pump output (v18n "foerderung", from level 1 on). */
+        planningRecord->terrainContributionScaleQ8 =
+             AiImproved_ExtractionScaled() ? AiImproved_ScaleAiExtraction(currentGameSpeedQ8) : currentGameSpeedQ8;
       }
     }
   }
@@ -93,6 +103,12 @@ void AiFactionRuntime_RebuildPlanningCapacityState()
     if (ownerArmy->factionIndex == 0) continue;
     pressureChannel =
          WorldOwnerNode_ModelRuntime(ownerNode)->definitionOrSavedId.runtimeDefinition->targetClassIndex;
+    /* Improved AI: a production building the faction has seen also counts as pressure of the class it builds, so
+       the AI answers a tank factory with rockets before the first tank drives out (AiImproved_SeenBuildingPressure-
+       Class). Only what a faction has seen counts, exactly as in the original's loop below. */
+    uint32_t producedPressure = 0;
+    int producedChannel = AiImproved_IsActive() ?
+         AiImproved_SeenBuildingPressureClass((uint32_t)ownerArmy->armyAssetId,&producedPressure) : 0;
     factionBit = 8;
     pressureTargetRecord = g_GameFactionRuntimeImage.records;
     for (targetFactionIndex = 1; targetFactionIndex < 8; targetFactionIndex++) {
@@ -101,6 +117,12 @@ void AiFactionRuntime_RebuildPlanningCapacityState()
          (targetFactionIndex != (uint32_t)ownerArmy->factionIndex)) {
         pressureTargetRecord->aiPressureValues[pressureChannel] =
              pressureTargetRecord->aiPressureValues[pressureChannel] + 256;
+        /* only an opponent's factory: what a friend or ally builds is no threat */
+        if (producedChannel != 0 &&
+            !AiImproved_FactionsFriendly((int)targetFactionIndex,(int)ownerArmy->factionIndex)) {
+          pressureTargetRecord->aiPressureValues[producedChannel] =
+               pressureTargetRecord->aiPressureValues[producedChannel] + producedPressure;
+        }
       }
       factionBit = factionBit << 2;
     }
@@ -200,33 +222,56 @@ void AiRuntime_DispatchFactionPlanningPhase(FactionRuntimeIndex factionIndex,InG
     /* the world runtime of the in-game root (the caller passes g_InGameRuntimeRoot) */
     worldRuntime = &inGameRoot->worldRuntime;
     if ((g_GameFactionRuntimeImage.tail.simulationTick >> 3 & 7) == factionIndex) {
+      /* Repairs: the foreign buildings for the territory test of the site scan */
+      AiImproved_BeginFactionPlanning(factionIndex,worldRuntime);
       AiPlanning_RebuildFactionWorkspaces
                 (planningPhaseDispatchIndex,factionIndex,factionIndex,
                  worldRuntime);
+      /* Repairs / grace period: core building positions, grace period intrusion test */
+      AiImproved_AfterWorkspacesRebuilt(factionIndex,worldRuntime);
       switch(planningPhaseDispatchIndex) {
       case 0:
         AiUnitBehavior_UpdateOwnUnits(factionIndex,worldRuntime);
         AiUnitGroup_AssignCollectedEntitiesToBestTarget();
+        /* from level 1 on: air strikes from the own airports */
+        AiImproved_LaunchAircraft(factionIndex);
         break;
       case 1:
         AiFactionPlanning_UpdateActiveEntityPressureFlag(factionIndex);
         GameFactionRelations_UpdateAllPairsForFaction
                   (factionIndex,worldRuntime);
+        AiConstructionPlanner_DumpMapOnce(factionIndex,worldRuntime);
         phaseResult = AiConstructionPlanner_ProcessPendingAssetRequests
                           (factionIndex,worldRuntime);
         knowledgeData = g_AiKnowledgeData;
         if (!phaseResult) {
-          if (((g_GameFactionRuntimeImage.records[factionIndex].candidateCache.cacheReuseState == 0)
+          if ((((g_GameFactionRuntimeImage.records[factionIndex].candidateCache.cacheReuseState == 0)
               || (49 < (int)g_GameFactionRuntimeImage.records[factionIndex].primaryAnchorCooldown)
-              ) || (49 < (int)g_GameFactionRuntimeImage.records[factionIndex].anchorCooldown0)) {
+              ) || (49 < (int)g_GameFactionRuntimeImage.records[factionIndex].anchorCooldown0)) ||
+              AiImproved_FreshCandidateList(factionIndex)) {
+            AiImproved_NoteCandidateListReuse(factionIndex,false);
             AiCandidateWorkspace_Clear();
             AiResourceCandidate_AddPowerPlant(factionIndex);
             AiWorkspaceAssetCandidate_AddWeightedEntry
                       ((knowledgeData->parameters).specialSite14aBaseWeight,
                        ARM_0330_BUILDING_MDL0303,factionIndex,worldRuntime);
+            /* Improved AI: a reserve Xenite mine. Repairs and improved AI: the storage chain toward a deposit
+               just out of reach. */
+            if (AiImproved_IsActive()) {
+              AiImproved_AddReserveMineCandidate(factionIndex);
+              /* levels 4 and up: a second headquarters and a second power plant in reserve */
+              AiImproved_AddReserveBaseCandidates(factionIndex);
+            }
+            AiImproved_AddBridgeCandidate(factionIndex,worldRuntime);
+            AiConstructionPlanner_LogDeposits(factionIndex,worldRuntime);
             AiWorkspaceAssetCandidate_AddWeightedEntry
                       ((knowledgeData->parameters).specialSite14cBaseWeight,
                        ARM_0332_BUILDING_MDL0302,factionIndex,worldRuntime);
+            /* Repairs: the mine or pump for a pioneer that waits at a deposit whose workspace cell takes none */
+            AiImproved_AddPioneerExtractorCandidate((knowledgeData->parameters).specialSite14aBaseWeight,
+                                                    ARM_0330_BUILDING_MDL0303,factionIndex,worldRuntime);
+            AiImproved_AddPioneerExtractorCandidate((knowledgeData->parameters).specialSite14cBaseWeight,
+                                                    ARM_0332_BUILDING_MDL0302,factionIndex,worldRuntime);
             AiStructureCandidate_AddResourceStorage
                       ((knowledgeData->parameters).structure14bBaseWeight,ARM_0331_BUILDING_MDL0308,
                        factionIndex,worldRuntime);
@@ -244,6 +289,32 @@ void AiRuntime_DispatchFactionPlanningPhase(FactionRuntimeIndex factionIndex,InG
                       (factionIndex,worldRuntime);
             AiTechnologyCandidate_AddBestResearch
                       (factionIndex,worldRuntime);
+            /* the base army (level 2 and up) and, from level 4 on with a full Xenite storage, a unit for every
+               idle factory */
+            AiArmyCandidate_AddIdleFactoryAssets(factionIndex);
+            /* from level 1 on: airport, aircraft, laser coils and the research sweep */
+            AiArmyCandidate_AddQuotaAssets(factionIndex);
+            AiImproved_AddLevelExtrasCandidates(factionIndex);
+            /* Improved AI: without a Xenite mine the way to one comes first; a deposit only the pioneer can open
+               puts the pioneer vehicle ahead of the army */
+            AiImproved_BoostPioneerForFarDeposit(factionIndex,worldRuntime);
+            AiImproved_BoostXeniteRecovery(factionIndex);
+            /* Improved AI: the order of the economy (power plant also without a pump, the pump before a second
+               mine, Energy before research, the pioneer searches for Tritium) */
+            AiImproved_BalanceResourceCandidates(factionIndex);
+            /* Improved AI: a mine or pump the faction lost is built again before research and army */
+            AiImproved_BoostLostSourceRebuild(factionIndex);
+            /* v17: a Wiesel or Dingo to look for the resource the faction lacks */
+            AiArmyCandidate_AddScoutAsset(factionIndex);
+            /* v17: the next piece of the wall rows across the base's ways in */
+            AiArmyCandidate_AddWallAsset(factionIndex,worldRuntime);
+            /* v17: a heavier tower for an outdated one */
+            AiArmyCandidate_AddTowerReplacement(factionIndex);
+            /* v17q: Energy for what is built, finished laboratories go (ki.ini "energie") */
+            AiImproved_BalanceEnergy(factionIndex);
+            AiImproved_KeepGatheringPlace(factionIndex);
+            /* v17k: switched-off modules (ki.ini) */
+            AiImproved_FilterModuleCandidates(factionIndex);
             phaseResult = AiPurchasePlanner_ExecuteAffordableCandidates(factionIndex);
             if (phaseResult) {
               AiCandidateWorkspace_SaveToFactionImage(factionIndex * (int)sizeof(GameFactionRuntimeRecord));
@@ -252,6 +323,7 @@ void AiRuntime_DispatchFactionPlanningPhase(FactionRuntimeIndex factionIndex,InG
           }
           else {
             AiCandidateWorkspace_LoadFromFactionImage(factionIndex * (int)sizeof(GameFactionRuntimeRecord));
+            AiImproved_NoteCandidateListReuse(factionIndex,true);
             phaseResult = AiPurchasePlanner_ExecuteAffordableCandidates(factionIndex);
             if (!phaseResult) {
               g_GameFactionRuntimeImage.records[factionIndex].candidateCache.cacheReuseState = 0;
@@ -288,18 +360,21 @@ void AiStrategicClass_AddArmsFactoriesStageBuilding(FactionRuntimeIndex factionI
     }
     return;
   }
-  if (AiFactionRuntime_TestPlanningCapacityExceeded
+  RuntimeToken terrainChoice = 0;
+  if (!AiFactionRuntime_TestPlanningCapacityExceeded
         (knowledgeData->parameters.strategic12fTo132AdditionalPlanningCapacity,factionIndex)) {
-    return;
-  }
-  classSelection = AiStrategicClass_SelectTerrainSuitedBuilding(factionIndex,worldRuntime);
-  if (classSelection.selectedRuntimeToken != 0) {
-    weightRange = knowledgeData->parameters.strategicClass12fTo132BaseWeight;
-    if (classSelection.existingCountOrPressure != 0) {
-      weightRange = weightRange / (classSelection.existingCountOrPressure * 2);
+    classSelection = AiStrategicClass_SelectTerrainSuitedBuilding(factionIndex,worldRuntime);
+    terrainChoice = classSelection.selectedRuntimeToken;
+    if (classSelection.selectedRuntimeToken != 0) {
+      weightRange = knowledgeData->parameters.strategicClass12fTo132BaseWeight;
+      if (classSelection.existingCountOrPressure != 0) {
+        weightRange = weightRange / (classSelection.existingCountOrPressure * 2);
+      }
+      AiCandidateWorkspace_AddOrAccumulateWeightedEntry(classSelection.selectedRuntimeToken,weightRange,1);
     }
-    AiCandidateWorkspace_AddOrAccumulateWeightedEntry(classSelection.selectedRuntimeToken,weightRange,1);
   }
+  /* Improved AI from level 5: at least one heavy factory, also past the planning capacity */
+  AiImproved_AddHeavyFactoryCandidate(factionIndex,terrainChoice);
 }
 
 /* Once the faction has an ARM 330 (0x14A) structure and the planning capacity allows it, proposes the class
@@ -527,7 +602,16 @@ AiStrategicClassSelection AiStrategicClass_SelectTerrainSuitedBuilding
     if (!ArmyAssetRegistry_FindEnabledById(ARM_0306_BUILDING_MDL0310)) {
       /* the original also scores ARM_0306 with g_AiStrategicClassTerrainWeights[4] but
          discards the result: ARM_0306 wins only over a negative best score */
-      if (bestCandidateScore < 0) {
+      if (AiImproved_ScoresAirport()) {
+        /* Improved AI: the airport takes part, scored as if 40 % of the map suited it (its terrain weights are
+           all zero), so it comes after the factories the ground suits better */
+        candidateScore = AI_STRATEGIC_AIRPORT_IMPROVED_SCORE + (int)((randomizedTieBits >> 5) & AI_STRATEGIC_TIE_BREAK_MASK);
+        if (bestCandidateScore < candidateScore) {
+          selectedToken = ARM_0306_BUILDING_MDL0310;
+          bestCandidateScore = candidateScore;
+        }
+      }
+      else if (bestCandidateScore < 0) {
         selectedToken = ARM_0306_BUILDING_MDL0310;
       }
     }

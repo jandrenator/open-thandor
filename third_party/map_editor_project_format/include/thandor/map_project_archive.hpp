@@ -9,7 +9,7 @@ namespace thandor {
 inline constexpr std::string_view kZipMapManifest = "map.ini";
 inline constexpr std::string_view kLegacyMapManifest = "editor/project.txt";
 inline constexpr std::string_view kEditableTerrainDirectory = "textures/terrain/";
-inline constexpr uint64_t kMapProjectMaxArchiveBytes = 32ULL * 1024 * 1024; // open-thandor: 32 MiB (editor: 64)
+inline constexpr uint64_t kMapProjectMaxArchiveBytes = 128ULL * 1024 * 1024; // open-thandor v17n: 128 MiB for maps up to 1027 x 1027 (editor: 64)
 
 using MapProjectFiles = std::map<std::string, std::vector<std::byte>, std::less<>>;
 using MapProjectManifest = std::map<std::string, std::string, std::less<>>;

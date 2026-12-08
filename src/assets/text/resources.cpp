@@ -154,6 +154,14 @@ static uint16_t g_ProjectTextHochaufgeloesteSchrift[] = {
     PROJECT_TEXT_BRIGHT,'H','o','c','h','a','u','f','g','e','l',0x00F6,'s','t','e',' ','S','c','h','r','i','f','t',0};
 static uint16_t g_ProjectTextHighResolutionFont[] = {
     PROJECT_TEXT_BRIGHT,'H','i','g','h',' ','r','e','s','o','l','u','t','i','o','n',' ','f','o','n','t',0};
+/* Not in the original (own edition v17u): the button of the AI settings page on the page "Erweitert"
+   (TEXT_ID_AI_SETTINGS_BUTTON, bright like the VSync checkbox) and the page's title (TEXT_ID_AI_SETTINGS_TITLE). */
+static uint16_t g_ProjectTextKiEinstellungen[] = {PROJECT_TEXT_BRIGHT,'K','I',' ','&',' ','M','o','d','s',' ','.','.','.',0};
+static uint16_t g_ProjectTextAiSettings[] = {PROJECT_TEXT_BRIGHT,'A','I',' ','&',' ','m','o','d','s',' ','.','.','.',0};
+static uint16_t g_ProjectTextKiEinstellungenTitel[] = {'J','d','n','r',' ','-',' ','M','o','d','s',0};
+static uint16_t g_ProjectTextAiSettingsTitle[] = {'J','d','n','r',' ','-',' ','m','o','d','s',0};
+/* v18h: the options page's button of the same page */
+static uint16_t g_ProjectTextMods[] = {'J','d','n','r',0};
 /* Not in the original: the "Original Thandor" checkbox of the advanced settings page (TEXT_ID_ADVANCED_ORIGINAL_THANDOR,
    bright like the VSync checkbox, the same in every language: it names the game), its note
    (TEXT_ID_ADVANCED_ORIGINAL_THANDOR_NOTE, plain like the page's other note) and the key binding panel's line while
@@ -964,6 +972,21 @@ bool TextResource_TryResolve(TextResourceId resourceId,uint16_t **outText)
     if (*outText == nullptr) {
       *outText = g_ProjectTexts[resourceId - TEXT_ID_PROJECT_BASE];
     }
+    return true;
+  }
+  if (resourceId == TEXT_ID_AI_SETTINGS_BUTTON) {
+    /* not in the original (own edition) */
+    *outText = TextResource_ProjectTextsAreGerman() ? g_ProjectTextKiEinstellungen : g_ProjectTextAiSettings;
+    return true;
+  }
+  if (resourceId == TEXT_ID_AI_SETTINGS_MODS_BUTTON) {
+    /* not in the original (own edition v18h) */
+    *outText = g_ProjectTextMods;
+    return true;
+  }
+  if (resourceId == TEXT_ID_AI_SETTINGS_TITLE) {
+    /* not in the original (own edition) */
+    *outText = TextResource_ProjectTextsAreGerman() ? g_ProjectTextKiEinstellungenTitel : g_ProjectTextAiSettingsTitle;
     return true;
   }
   if (resourceId == TEXT_ID_ADVANCED_OBJECTIVE_OVERLAY) {

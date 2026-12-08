@@ -6,6 +6,7 @@
  */
 
 #include <thandor/ui/ingame/savegame_page.h>
+#include <thandor/gameplay/sandbox/sandbox.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
 
@@ -324,6 +325,13 @@ void InGameSaveGame_SaveSelectedOrTypedName(UiNodeBase *saveButton)
   uint32_t saveError;
 
   InGameUiImage *image = THANDOR_CONTAINER_OF(saveButton, InGameUiImage, saveGameSaveButton);
+  /* open-thandor: a sandbox game (mod sandkasten) is never saved; the menu closes with a note */
+  if (Sandbox_RanThisSession()) {
+    Sandbox_NoteSaveRefused();
+    UiSelectableControl_SetSelected(0,&image->inGameMenuButton.selectable);
+    InGameSettingsPage_ToggleAndSynchronizeControls(&image->inGameMenuButton.selectable);
+    return;
+  }
   g_GraphicsCursorSetFrame(GRAPHICS_CURSOR_FRAME_BUSY);
   saveList = reinterpret_cast<UiPointerListControl *>(&image->saveGameList); /* the list's prefix view */
   rowOrdinal = UiPointerList_GetSelectedIndexAndConfirmed(saveList,nullptr) + 1;

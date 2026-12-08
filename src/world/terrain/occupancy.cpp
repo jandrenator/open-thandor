@@ -7,6 +7,7 @@
 
 #include <thandor/world/terrain/occupancy.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Module data. */
 
@@ -200,6 +201,9 @@ uint32_t TerrainOccupancyMask_ClassifyNeighborhoodAtWorldPoint
    (secondaryOccupancyMask, which gains both bits of every faction present now) says it was seen. Also returns
    the updated history and the combined mask the callers store as terrain class state.
 */
+/* the seen bits (2 * faction) of factions 1..7; times two are their present bits */
+static constexpr uint32_t TERRAIN_OCCUPANCY_ALL_FACTIONS_SEEN_BITS = 0x5554u;
+
 TerrainOccupancyResolvedMasks
 TerrainOccupancyMask_ResolveRuntimeClassFlags
           (ModelRuntimeFlags baseRuntimeFlags,FieldGridRegionMask secondaryOccupancyMask,
@@ -221,6 +225,11 @@ TerrainOccupancyMask_ResolveRuntimeClassFlags
     /* remembered objects: a seen-before bit also counts as present in the stored mask */
     combinedOccupancyMask =
          combinedOccupancyMask | combinedOccupancyMask * 2 & TERRAIN_OCCUPANCY_CLASS_PRESENT_BITS;
+  }
+  /* open-thandor: while spectating with "zuschauen_alles" every faction 1..7 counts (display only; the masks
+     themselves are not changed) */
+  if (AiImproved_SpectatorSeesAll()) {
+    factionSeenBit = TERRAIN_OCCUPANCY_ALL_FACTIONS_SEEN_BITS;
   }
   if ((factionSeenBit & combinedOccupancyMask) != 0) {
     resolvedClassFlags = ToBits(TERRAIN_OCCUPANCY_FLAG_SEEN_BEFORE);
@@ -338,9 +347,10 @@ bool TerrainGrid_TestProjectedCellMaskBits01(Q12 worldYQ12,Q12 worldXQ12,WorldRu
       ((int)activeFieldGrid->gridHeight <= gridRowIndex)) {
     return true;
   }
-  occupancyByte =
-       FieldGridCell_OccupancyByte(&activeFieldGrid->cells[(int32_t)(activeFieldGrid->gridWidth * gridRowIndex + gridColumnIndex)],
-                                   worldRuntime->activeFactionRuntimeIndex);
+  FieldGridCell *soundCell = &activeFieldGrid->cells[(int32_t)(activeFieldGrid->gridWidth * gridRowIndex + gridColumnIndex)];
+  /* open-thandor: while spectating with "zuschauen_alles" the sounds of every faction's sight play */
+  occupancyByte = AiImproved_SpectatorSeesAll() ? FieldGridCell_AllFactionsOccupancyByte(soundCell) :
+                  FieldGridCell_OccupancyByte(soundCell,worldRuntime->activeFactionRuntimeIndex);
   return (occupancyByte & FIELD_CELL_OCCUPANCY_BITS01) == 0;
 }
 

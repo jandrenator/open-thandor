@@ -8,6 +8,7 @@
 #include <thandor/ui/frontend/end_movie.h>
 #include <atomic>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/session/enemy_side.h>
 #include <thandor/platform/bootstrap/image.h>
 
 /* Module data. */
@@ -181,7 +182,9 @@ void Frontend_PlaySelectedEndMovie()
     rootCallbacks = runtimeRoot->rootUi.callbacks;
     rootCallbacks->keyboardFallback = UI_SLOT(EndMovieSlot_KeyboardFallback);
     rootCallbacks->frameUpdate = UI_SLOT(EndMovieUiRuntime_HandleModeTransition);
-    if (g_FrontendLoadedCampaignAsset != nullptr) {
+    /* open-thandor v18 (ki.ini "gegenseite"): a mission played from the opposing side keeps the general victory or
+       defeat movie of the level script (as a skirmish game), not the campaign's film for Ares */
+    if (g_FrontendLoadedCampaignAsset != nullptr && !EnemySide_EndedSessionWasEnemySide()) {
       FrontendEndMovie_SelectCampaignMoviePath(g_FrontendLoadedCampaignAsset);
     }
     Movie_Close();

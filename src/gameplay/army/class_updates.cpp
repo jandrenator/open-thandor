@@ -5,6 +5,7 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/gameplay/army/class_updates.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
@@ -328,6 +329,11 @@ void ArmyRuntimeClass_UpdateVerticalDeploymentAndCollisionState
     travelStep = deploymentDefinition->verticalDeploymentStepQ12PerTick;
     (modelRuntime->classState).behaviorState &= ~2u;
     travelStep = travelStep * g_InGameSimulationStepTicks;
+    /* v17m (ki.ini mauer_tempofix): stop exactly at 0; a wall that already flew past it drops back */
+    if (AiImproved_WallTempoFixActive() &&
+        (modelRuntime->deploymentState).deploymentTravelQ12 + travelStep > 0) {
+      travelStep = -(modelRuntime->deploymentState).deploymentTravelQ12;
+    }
     if (platformNode != nullptr) {
       (platformNode->modelPayload).localTranslationZQ12 += travelStep;
       (modelRuntime->deploymentState).deploymentTravelQ12 += travelStep;
@@ -364,6 +370,11 @@ void ArmyRuntimeClass_UpdateVerticalDeploymentAndCollisionState
     }
     if (rootNode->childNodes[0] != nullptr) {
       travelStep = deploymentDefinition->verticalDeploymentStepQ12PerTick * g_InGameSimulationStepTicks;
+      /* v17m (ki.ini mauer_tempofix): stop exactly at the travel limit */
+      if (AiImproved_WallTempoFixActive() &&
+          (modelRuntime->deploymentState).deploymentTravelQ12 - travelStep < travelLimit) {
+        travelStep = (modelRuntime->deploymentState).deploymentTravelQ12 - travelLimit;
+      }
       (rootNode->childNodes[0]->modelPayload).localTranslationZQ12 -= travelStep;
       (modelRuntime->deploymentState).deploymentTravelQ12 -= travelStep;
       ModelNodeRuntime_RebuildTransformsFromRoot(modelRuntime->rootModelNode);

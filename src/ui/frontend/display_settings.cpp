@@ -5,6 +5,7 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/ui/frontend/display_settings.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
@@ -12,6 +13,7 @@
 #include <thandor/core/settings/original_mode.h>
 #include <thandor/ui/frontend/language_choice.h>
 #include <thandor/world/pathing/mode.h>
+#include <thandor/ui/frontend/ai_settings_panel.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -709,7 +711,10 @@ void FrontendAdvancedSettingsPage_Refresh(UiNodeBase *frontendRoot)
   FrontendAdvancedSettingsPage_SelectChoice(selected,frameLimits,ADVANCED_FRAME_LIMIT_CHOICES);
   UiSelectableControl_SetSelected(SdlVideo_GetVsync(),
                                   &ui->advancedVsyncCheckbox.selectable);
-  UiSelectableControl_SetSelected(g_PathingModeSetting == PATHING_MODE_IMPROVED,
+  /* own edition v18i: while the pathing mod decides, the checkbox shows its choice (greyed below) */
+  UiSelectableControl_SetSelected(PATHING_IMPROVED_AVAILABLE && (AiImproved_PathingChoice() != 0
+                                                                     ? AiImproved_PathingChoice() == 1
+                                                                     : g_PathingModeSetting == PATHING_MODE_IMPROVED),
                                   &ui->advancedPathingCheckbox.selectable);
   UiSelectableControl_SetSelected(ObjectiveOverlay_Enabled(),&ui->advancedObjectiveOverlayCheckbox.selectable);
   UiSelectableControl_SetSelected(Autosave_Enabled(),&ui->advancedAutosaveCheckbox.selectable);
@@ -739,13 +744,23 @@ void FrontendAdvancedSettingsPage_Refresh(UiNodeBase *frontendRoot)
   UiSelectableControl_SetSelected(originalMode,&ui->advancedOriginalThandorCheckbox.selectable);
   for (const auto &addition : additions) {
     UiSelectableControl *selectable = &addition.checkbox->selectable;
-    if (originalMode) {
+    if (!PATHING_IMPROVED_AVAILABLE && (addition.checkbox == &ui->advancedPathingCheckbox)) {
+      /* own edition (v17u): the improved pathing of 1.0.8 is off, its checkbox opens the page "KI-Einstellungen"
+         (ui/frontend/ai_settings_panel.h), also with "Original Thandor" (the values stay editable there) */
+      UiSelectableControl_SetSelected(false,selectable);
+      UiSelectableControl_UnsuppressIfActionId(selectable->actionId,selectable);
+      addition.checkbox->textResourceId = TEXT_ID_AI_SETTINGS_BUTTON;
+      continue;
+    }
+    /* own edition v18i: the pathing mod decides the pathing - its checkbox is greyed meanwhile */
+    const bool greyed = originalMode || (addition.checkbox == &ui->advancedPathingCheckbox && AiImproved_PathingChoice() != 0);
+    if (greyed) {
       UiSelectableControl_SuppressIfActionId(selectable->actionId,selectable);
     }
     else {
       UiSelectableControl_UnsuppressIfActionId(selectable->actionId,selectable);
     }
-    addition.checkbox->textResourceId = originalMode ? addition.greyedText : addition.text;
+    addition.checkbox->textResourceId = greyed ? addition.greyedText : addition.text;
   }
   ui->advancedNoteLabel.text =
        THANDOR_PTR32_BITS(gpu ? FrontendAdvancedSettingsPage_UiScaleNote() : TEXT_ID_ADVANCED_NOTE_SOFTWARE);
@@ -853,6 +868,12 @@ void FrontendAdvancedSettingsAction_SetVsync(UiNodeBase *sourceNode)
    and a network session agrees on its own (docs/plans/pathfinding.md D1, D2). */
 void FrontendAdvancedSettingsAction_SetPathing(UiNodeBase *sourceNode)
 {
+  if (!PATHING_IMPROVED_AVAILABLE) {
+    /* own edition (v17u): the checkbox is the button "KI-Einstellungen ..." */
+    UiSelectableControl_SetSelected(false,UiNode_As<UiSelectableControl>(sourceNode));
+    FrontendAiSettingsAction_OpenPage(sourceNode);
+    return;
+  }
   PersistentSettings_WritePathingImproved(UiSelectableControl_IsSelected(UiNode_As<UiSelectableControl>(sourceNode)) != 0);
 
   FrontendAdvancedSettingsPage_Refresh(FrontendAdvancedSettingsPage_Root(sourceNode));

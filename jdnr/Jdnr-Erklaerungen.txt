@@ -1,0 +1,565 @@
+JDNR - WAS JEDER SCHALTER TUT
+=============================
+
+Alles stellst du im Spiel ein: Optionen -> Jdnr. Dort stehen die Hauptmod, die Computergegner und die
+Mods. Klick auf einen Namen oeffnet die Seite, Klick auf an/aus schaltet. Jede Mod hat Gruppen: eine
+Gruppe aus = alles darin wie im Original; wer will, oeffnet die Gruppe und stellt einzeln ein.
+Die Werte gelten ab dem naechsten Spiel, nur im Spiel allein gegen den Computer. Steht auf der Seite
+Erweitert "Original Thandor" an, ist alles aus. In [eckigen Klammern]: der Name in der Datei, die
+moeglichen Werte und der Wert ab Werk.
+
+
+1. Jdnr (Hauptmod)
+------------------
+Datei mods\jdnr.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
+
+  Die Hauptmod von Jandrenator: ohne sie gibt es keine der anderen Mods und keine KI-Ausgabe, das Spiel
+  laeuft dann wie Open Thandor 1.0.8. Sie bringt den Knopf "Jdnr" in die Optionen, die Behebung zweier
+  Fehler im Spielkern und die Protokolle. Uebergangsweise, bis Open Thandor selbst Mods einbinden kann.
+
+  Gruppe "Fehlerbehebungen"   [gruppe_fehler, ab Werk an]
+    Zwei Fehler im Spielkern von Thandor.
+
+    Mauer-Tempofehler behoben   [mauer_tempofix, ab Werk an]
+      Mauer-Tempofehler beheben: an = Mauern halten beim Heben und Senken genau am Endpunkt an, auch wenn
+      das Spieltempo (Taste G) wechselt; weggeflogene Mauern kommen zurueck. aus = Fehler wie im Original.
+
+    Tritium-Tempofehler behoben   [tritium_tempofix, ab Werk an]
+      Tritium-Tempofehler beheben: an = bei Tempo 2 bis 5 wird nie mehr Tritium verbrannt, als im Lager ist.
+      aus = wie im Original: ein leeres Tritiumlager springt auf eine riesige Zahl und danach auf voll.
+
+  Gruppe "Protokolle"   [gruppe_protokolle, ab Werk an]
+    Dateien im Ordner protokolle neben dem Spiel, fuer die Fehlersuche. Am Spiel aendern sie nichts.
+
+    Protokoll der KI schreiben   [protokoll, ab Werk aus]
+      Protokoll: schreibt die Entscheidungen der KI mit (fuer die Fehlersuche), je Spielstart eine eigene
+      Datei im Ordner protokolle neben dem Spiel. Am Anfang steht, welche Mods aktiv sind. an oder aus.
+
+    Deine Befehle aufzeichnen   [aufzeichnung, ab Werk aus]
+      Aufzeichnung: an = deine eigenen Befehle (Fahren, Angreifen, Bauen, Kaufen, Forschen, Diplomatie)
+      kommen in eine eigene Datei im Ordner protokolle (Name des Protokolls mit _spieler), dazu alle
+      5 Minuten dein Stand. Nur fuer die Auswertung, das Spiel aendert sich dadurch nicht. an oder aus.
+
+    Wege-Protokoll   [wege_protokoll: aus|blockiert|alle, ab Werk aus]
+      Wege-Protokoll: schreibt in die Protokolldatei, was die Wegsuche gemacht hat.
+        aus       = nichts (Standard)
+        blockiert = nur was schiefgeht: Ziel nicht erreichbar, Einheit steht 15 Sekunden fest
+        alle      = jeder geplante Weg mit Start, Ziel und Ergebnis (viele Zeilen)
+
+
+2. Computergegner
+-----------------
+Gespeichert in thandor.ini, Abschnitt [ki]. Nur in der eigenen Ausgabe (nicht in den Mods von GitHub).
+  Stufe der KI:
+  Im Spiel stellst du sie mit dem Regler "Computergegner" in der Missionsbeschreibung ein.
+    0 = Original-KI, wie im Originalspiel.
+    1 = Original-KI mit 20 Minuten Schonfrist, dazu Flughafen mit 2 Flugzeugen,
+        2 Laserspulen und mehr Forschung. Achtung: schon ab Stufe 1 baut die KI nach den neuen
+        Regeln (Versorgung zuerst, Spezial-Labor, Mauern, Fabriktor, eine Mine je Quelle).
+        Einzelne Teile schaltest du unten in den Gruppen ab; wie das Original baut nur Stufe 0.
+    Ab Stufe 2 je Stufe ein Flugzeug und eine Laserspule mehr (Stufe 7: je 8), und die KI
+    baut zuerst eine Grundarmee (5, 6, 8, 10, 10, 14 Einheiten auf Stufe 2 bis 7), bevor
+    Tuerme, weitere Fabriken, Flughafen und Forschung an die Reihe kommen.
+    Seit 18n foerdern Minen und Pumpen der KI ab Stufe 1 mehr (Schalter foerderung): Stufe 1 x1,25,
+    2 x1,5, 3 x2, 4 x2,5, 5 x3, 6 x4, 7 x6.
+    2 = verbesserte KI, leicht (1 Stunde Schonfrist, 5 Tuerme schon im Frieden)
+    3 = verbesserte KI, normal (1 Stunde Schonfrist, 7 Tuerme)
+    4 = verbesserte KI, schwer (1 Stunde Schonfrist, 9 Tuerme, zweites Hauptquartier
+        und zweites Kraftwerk als Reserve, sobald die Tritiumpumpe steht; bei vollem
+        Xenitlager bauen auch die freien Fabriken)
+    5 = verbesserte KI, sehr schwer (30 Minuten Schonfrist, 11 Tuerme, dazu mindestens
+        eine schwere Fabrik)
+    6 = extrem (wie 5, dazu 13 Tuerme, groesserer Alarmradius und 30 %
+        mehr Panzerung gegen deine Waffen)
+    7 = Hoelle (10 Minuten Schonfrist, 15 Tuerme, doppelte Panzerung
+        gegen deine Waffen, Angriffsgruppen ab 12 Einheiten, fast keine Einheitengrenze)
+    [stufe, ab Werk 0]
+
+  Reparaturen: behebt Fehler der Original-KI. Ohne sie greifen Einheiten nach ihrem ersten Angriff
+  nie wieder an, Angriffsgruppen bleiben nach einem Sammelpunkt stehen, Einheiten beschiessen Mauern
+  statt Tuerme, kommen bei Alarm kaum zur Verteidigung, das Pionierfahrzeug wartet ewig, nahe
+  Vorkommen bleiben ungenutzt, die KI baut Minen mitten in fremde Basen, hortet Xenit, weil ein zu
+  teurer Kauf alles blockiert, und baut unter Dauerbeschuss keine Fabrik und kein Kraftwerk mehr.
+  Sie stellt ausserdem eigene Rohstoffquellen mit Gebaeuden zu, schliesst geparkte Einheiten mit
+  Tuermen ein, und eine Einheit mit abgeschnittenem Ziel plant ihren Weg endlos neu.
+  Gilt auch fuer die Original-KI (Stufe 0 und 1). an oder aus.
+    [reparaturen, ab Werk an]
+
+  Schonfrist in Minuten Spielzeit: so lange schickt die KI keine Angriffe gegen dich und laesst
+  deine Gebaeude in Ruhe. Ihre Verteidigung bleibt aktiv. Die Schonfrist endet sofort, wenn du ein
+  Gebaeude der KI triffst oder mit bewaffneten Einheiten in ihre Basis faehrst.
+  -1 = nach Stufe (0: keine, 1: 20, 2 bis 4: 60, 5 und 6: 30, 7: 10 Minuten), 0 = keine.
+  Eine Zahl (bis 600) gilt als eigene Schonfrist fuer alle Stufen, z. B. schonfrist_minuten = 45.
+  Die Restzeit laeuft als Countdown in der Seitenleiste mit. Missionen mit eigenem Countdown
+  (Zeitbombe, Flucht nach vorne) haben keine Schonfrist. Strg+Alt+S beendet sie sofort.
+    [schonfrist_minuten, ab Werk -1]
+
+  Zuschauen: an = der Computer spielt auch deine Partei, alle Parteien spielen KI gegen KI. Deine Befehle
+  gelten weiter, die KI gibt deinen Einheiten aber eigene. Keine Schonfrist. an oder aus.
+    [zuschauen, ab Werk aus]
+
+  Beim Zuschauen alles sehen: an = du siehst alles, was irgendeine Partei gerade sieht oder schon
+  erkundet hat (Nebel, Einheiten, Gebaeude, Schuesse, Karte). Nur die Anzeige: jede KI weiss weiter nur,
+  was sie selbst sieht. aus = nur die Sicht deiner Partei. Gilt nur mit zuschauen = an.
+    [zuschauen_alles, ab Werk an]
+
+  Zusammenschluss (ab Stufe 1): aus = zwei Computerparteien schliessen sich nicht zu einer zusammen.
+  Im Original werden aus zwei Gegnern mit der Zeit einer, und du hast einen Gegner weniger.
+  an = wie im Original. Mit dir schliesst sich die KI weiterhin zusammen, wenn das Spiel es vorsieht.
+    [zusammenschluss, ab Werk aus]
+
+  Forschung teilen (ab Stufe 1, seit 18k nur noch unter Verbuendeten): an = sobald zwei Parteien
+  verbuendet sind, bekommt jede alles, was die andere erforscht hat, auch ohne Gegenleistung. Unter
+  befreundeten Parteien wird nichts geteilt. Im Original wird unter Verbuendeten nur Stueck gegen Stueck
+  getauscht: hat eine nichts Neues zu geben, bekommt sie auch nichts. aus = wie im Original. an oder aus.
+    [forschung_teilen, ab Werk an]
+
+  Hinweis: Die festen Zahlen der KI (aus KI.DAT, z. B. wie wichtig ihr eine Xenitmine ist) stehen in
+  der Datei ki-werte.ini daneben. Ab Stufe 1 gelten die Werte, die dort eingetragen sind; Stufe 0 und
+  Netzwerkspiele benutzen immer die Originalwerte.
+
+  Gruppe "Angriff"   [gruppe_angriff, ab Werk an]
+    Wie die KI angreift und auf dich reagiert.
+
+    Angriffe der KI in Wellen   [wellen, ab Werk an]
+      Wellen (nur verbesserte KI, ab Stufe 2): an = eine Angriffsgruppe der KI faehrt in bis zu 5 Wellen
+      los, alle 2,5 Sekunden eine, die schnellen und leichten Einheiten zuerst. aus = alle auf einmal wie
+      bisher. an oder aus.
+
+    Alarm sofort   [alarm_sofort, ab Werk an]
+      Alarm sofort: beginnt ein Alarm, teilt die KI ihre fahrenden Bodeneinheiten sofort neu ein. Im Original
+      kam eine fahrende Einheit erst nach bis zu 25,6 Sekunden wieder an die Reihe. Ab Stufe 1.
+
+    Nur auf Gesehenes reagieren   [nur_gesehenes, ab Werk an]
+      Nur Gesehenes: die KI benutzt keine Gegner, die sie nie gesehen hat. Im Original (und bis 17r) nahm sie
+      solche als Ziel der Angriffsgruppe, wenn sie noch nichts gesehen hatte, zog einzelne Einheiten zu ihnen,
+      stellte Tuerme in ihre Richtung und hielt Pionier, Minen und Pumpen von ihnen fern. Mit an bleibt eine
+      Gruppe ohne gesehenen Gegner als Verteidigung zu Hause, bis die Einheiten der KI den Gegner gefunden
+      haben. Ab Stufe 1.
+
+    Panzerbonus (Stufe 6 und 7)   [panzerbonus, ab Werk an]
+      Stufe 6 und 7: mehr Panzerung gegen deine Waffen (130 % / 200 %)
+
+    Geleitschutz fuer den Pionier   [geleitschutz, ab Werk an]
+      Geleitschutz (seit 18n): faehrt der Pionier der KI los, begleiten ihn Stufe + 2 Einheiten (Stufe 2: 4,
+      Stufe 7: 9), freie bewaffnete Einheiten aus der Naehe; fehlen welche, kauft die KI sie: Stufe 2 und 3
+      Dachs oder Wolf, Stufe 4 und 5 Panther, Hornisse oder Orang, Stufe 6 und 7 Gorilla, Hummel oder
+      Goliath, jeweils wenn erforscht, sonst die naechst schwaecheren. Sie fahren 2 Felder vor ihm Richtung
+      Ziel, nie mehr als 5 Felder von ihm weg, und schiessen auf gesehene Gegner. Am neuen Platz bleiben sie
+      als Wache, bis dort ein Turm steht (hoechstens 5 Minuten). Ab Stufe 2.
+
+    Beschuss bekannter Stellungen   [beschuss, ab Werk an]
+      Beschuss (seit 18n): Einheiten der KI mit Haubitze, Moerser oder Artillerie (Dingo, Dachs, Goliath,
+      Hummel, Orkan, Taifun) nehmen einen gesehenen gegnerischen Turm in ihrer Reichweite zuerst als Ziel, so
+      trifft die Angriffsgruppe auf weniger Tuerme. Nicht auf deine Gebaeude waehrend der Schonfrist. Ab Stufe 2.
+
+    Konter nach Verlusten   [konter_verluste, ab Werk an]
+      Konter nach Verlusten (seit 18n): verliert die KI eine Einheit, zaehlt das wie gesehene Einheiten der
+      Art, die sie zerstoert hat (je nach Preis der verlorenen Einheit wie 1 bis 4), und die KI waehlt
+      ihre Waffen staerker gegen diese Art. Bisher richtete sie sich nur nach dem, was sie gerade sieht. Ab
+      Stufe 2.
+
+    Geteilte Wege (Versuch)   [wege_teilen, ab Werk aus]
+      Wege teilen: an = eine Angriffsgruppe der KI teilt sich auf bis zu drei Wege des Wegenetzes der Karte auf
+      (Kartendatei ki-plaetze: Wege und Umwege zwischen den Basen). Jede zweite bzw. dritte Einheit faehrt erst
+      durch eine andere Gasse und greift dann an. Ab Stufe 1. Noch Versuch: in den Tests (Sumpfland, Massiver
+      Angriff, Stufe 7) blieben nicht weniger Einheiten stecken, darum aus.
+
+  Gruppe "Waffen und Technik"   [gruppe_technik, ab Werk an]
+    Was die KI baut, erforscht und foerdert.
+
+    Flugzeuge   [flugzeuge, ab Werk an]
+      Flugzeuge: Flughafen, Kraehe/Habicht/Adler und Luftangriffe
+
+    Spezial-Labor   [spezial_labor, ab Werk an]
+      Spezial-Forschungslabor (Flammenwerfer, Radar, Laserspule, Reparaturmodul)
+
+    Laserspulen   [laserspulen, ab Werk an]
+      Laserspulen (Stufe 1: 2, je Stufe eine mehr)
+
+    Radar   [radar, ab Werk an]
+      Radar: Radar-Goliath, Radarturm, AR-R-Silo gegen gegnerisches Radar
+
+    Reparaturfahrzeuge   [reparaturfahrzeuge, ab Werk an]
+      Reparaturfahrzeuge (ab Stufe 3)
+
+    Pumpe verbessern zuerst   [pumpe_zuerst, ab Werk an]
+      Pumpe zuerst (seit 18n): fehlt der KI Energie, weil das Tritium nicht reicht (die Kraftwerke stehen still
+      oder ein Turm wartet und die Tritium-Foerderung ist kleiner als das, was die Kraftwerke verbrennen
+      koennten), erforscht sie zuerst "Tritiumpumpe verbessern 1" und dann "2" (je 1900 Xenit). Nur wenn
+      schon eine Pumpe steht. Ab Stufe 2.
+
+    Eine Hauptfabrik   [eine_hauptfabrik, ab Werk an]
+      Eine Hauptfabrik (seit 18n): die KI baut nur eine Art schwerer Fabrik (Panzer-, Walker- oder
+      Gleiterfabrik), passend zu dem, was sie beim Gegner gesehen hat: Panzer schlagen Walker, Walker schlagen
+      Gleiter, Gleiter schlagen Panzer; nichts gesehen = Panzerfabrik. Eine zweite schwere Fabrik (dieselbe
+      oder eine andere Art) nur, wenn die Energie dafuer reicht. Gewechselt wird erst, wenn die Fabrik 20 Minuten steht, 10 Einheiten
+      gebaut hat und die KI in den letzten 10 Minuten weniger zerstoert hat, als ihre Einheiten gekostet haben.
+      Die alte Fabrik reisst sie ab, wenn die neue steht und 1500 Xenit da sind. Leichte Waffenfabrik, Hafen
+      und Flughafen bleiben wie bisher. Ab Stufe 2.
+
+    Foerderung der KI   [foerderung: stufe|1|1,25|1,5|2|2,5|3|4|5|6|8|10, ab Werk stufe]
+      Foerderung der KI (seit 18n): wie viel Xenit und Tritium die Minen und Pumpen der KI foerdern, mal
+      dieser Zahl. stufe = je nach KI-Stufe: Stufe 1 x1,25, Stufe 2 x1,5, Stufe 3 x2, Stufe 4 x2,5,
+      Stufe 5 x3, Stufe 6 x4, Stufe 7 x6. Eine Zahl (z. B. 1,5 oder 3) gilt fuer jede Stufe ab 1; 1 = wie
+      im Original. Deine Foerderung aendert sich dadurch nicht. Nur im Einzelspiel, Stufe 0 bleibt Original.
+
+  Gruppe "Basisbau"   [gruppe_basisbau, ab Werk an]
+    Wie die KI ihre Basis baut und schuetzt.
+
+    Mauern   [mauern, ab Werk an]
+      Mauerreihen an den Zugaengen der Basis (aus der Kartendatei)
+
+    Tuerme erneuern   [tuerme_erneuern, ab Werk an]
+      Veraltete Tuerme im Frieden abreissen und besser neu bauen
+
+    Auf die Energie achten   [energie, ab Werk an]
+      Energie: reicht die Energie nicht und kann kein Kraftwerk dazukommen (kein Platz, kein Tritium), baut
+      die KI keine weitere Fabrik, kein Labor und keinen Flughafen. Bei Energiemangel reisst sie ein Labor ab,
+      in dem nichts mehr zu erforschen ist, und baut ein solches Labor nicht neu. Ab Stufe 1.
+
+    Sammelplatz freihalten   [sammelplatz, ab Werk an]
+      Sammelplatz: sobald die schwere Fabrik steht (spaetestens nach 30 Minuten), bleibt ein runder Platz
+      (Radius 3) 4 bis 10 Felder vor dem HQ, auf dem Weg hinaus Richtung naechste Basis, frei von Gebaeuden
+      der KI, fuer die Einheiten; nicht auf den Plaetzen der grossen Gebaeude. Findet eine Fabrik, ein Labor
+      oder der Flughafen 4 Minuten lang keinen Platz, gibt die KI den Sammelplatz auf und waehlt 10 Minuten
+      spaeter einen neuen (hoechstens 3 je HQ). Ab Stufe 1.
+
+    Tore nicht zum Hang, nichts einbauen   [bauplatz_streng, ab Werk an]
+      Bauplatz streng (seit 17v): Fabriktore zeigen nie zu einem Hang, auch nicht bergab, und neben geparkten
+      eigenen Einheiten wird nicht gebaut. Erst wenn ein Gebaeude eine Weile (Fabriken 3 Minuten, andere
+      1 Minute) keinen solchen Platz findet, nimmt die KI wie bisher den letzten Ausweg.
+
+    Turmlimit und Energie fuer Tuerme   [turmlimit, ab Werk an]
+      Turmlimit (seit 18n): die Turmzahl der Stufe (Stufe 2 bis 7: 5, 7, 9, 11, 13, 15) gilt fuer die Basis;
+      die Minen und Pumpen ausserhalb der Basis bekommen zusammen hoechstens noch einmal so viele, je einen
+      Turm, wo dort schon gekaempft wurde bis zu drei. Alle Tuerme zusammen nie mehr als das Dreifache der
+      Stufenzahl, auch im Alarm (vorher gab es im Alarm keine Grenze). Radarturm und Laserspulen zaehlen
+      extra. Vor jedem Turm prueft die KI, ob seine Energie (die Zahl, die das Spiel beim Bauen zeigt) noch
+      reicht; sonst wartet der Turm, und es kommt zuerst ein Kraftwerk, wenn die Kraftwerke fehlen. Ab Stufe 2.
+
+    Wache statt Turm   [wachen_statt_tuerme, ab Werk an]
+      Wache statt Turm (seit 18n): wartet ein Turm auf Energie oder findet er keinen Bauplatz, stellt die KI
+      eine freie bewaffnete Einheit (nicht aus einer Angriffsgruppe) als Wache dorthin: an die ferne Mine
+      oder Pumpe ohne Turm, sonst etwa 10 Felder vor die Basis Richtung naechster Gegner. Sie bleibt, bis
+      der Turm gebaut werden kann (hoechstens 3 Minuten nach dem letzten Warten), dann kehrt sie in den
+      normalen Dienst zurueck. Immer nur eine Wache je Partei. Ab Stufe 2.
+
+    Neue Einheiten zum Sammelplatz   [sammelpunkt_einheiten, ab Werk an]
+      Sammelpunkt mit Einheiten (seit 18n, nur mit sammelplatz = an): jede neue Kampfeinheit der KI faehrt
+      einmal auf den Sammelplatz vor dem HQ, jede auf einen eigenen Platz, statt vor dem Fabriktor stehen zu
+      bleiben. Danach hat sie ihren normalen Dienst. Ab Stufe 2.
+
+    Tropfenform vor dem Fabriktor   [tropfenform, ab Werk an]
+      Tropfenform (seit 18n): vor dem Tor jeder Fabrik der KI bleibt ein Fuenfeck frei - am Tor so breit wie die
+      Fabrik und 2 Felder mehr auf jeder Seite, 1 Feld gerade, dann spitz zulaufend bis 8 Felder vor dem Tor.
+      Darin kein Gebaeude, kein Wasser, kein Steilhang (mehr als 0,45 Hoehe je Feld), alles befahrbar. Passt
+      das nicht, dreht die KI das Tor oder sucht einen anderen Platz; erst nach 3 Minuten nimmt sie den letzten
+      Ausweg. Kommt zu "Tore nicht zum Hang" dazu. Ab Stufe 2.
+
+    Kaufliste jedes Mal neu   [kaufliste, ab Werk an]
+      Kaufliste: die KI plant ihre Einkaeufe in jedem Durchgang neu. Im Original behielt sie nach einem
+      Durchgang ohne Kauf nur ihre drei obersten Wuensche und sah nichts anderes mehr, bis einer davon gekauft
+      war (eine verlorene Mine, der Pionier, ein Kraftwerk mussten so lange warten). Ab Stufe 1.
+
+  Gruppe "Land und Karte"   [gruppe_land, ab Werk an]
+    Wo die KI bauen darf (Kartendatei ki-plaetze und Huegelketten).
+
+    Kartendatei (ki-plaetze)   [kartendatei, ab Werk an]
+      Kartendatei ki-plaetze: Wege freihalten, Mauerreihen, Turmplaetze, Engstellen. aus = ohne
+
+    Huegelketten: nur im eigenen Land bauen   [huegelketten, ab Werk an]
+      Huegelketten: jedes Start-HQ bekommt das Land, das es ueber den Boden zuerst erreicht, ohne Steilhang
+      und ohne Wasser; Pionierbasen und weitere HQs nur ihre Umgebung (etwa 11 Felder); eine Partei, die mit
+      Einheiten und ohne HQ anfaengt, bekommt Land um ihren Startplatz. Die Grenze zwischen zwei Basen liegt
+      so auf der Huegelkette oder dem Wasser dazwischen, auf offenem Boden in der Mitte. Die KI baut nur im
+      eigenen Land; Fabriken, Labore, Flughafen und HQ nur im Kernland (bis 40 % des Weges zur naechsten
+      Basis), dazwischen bleibt freies Land. Minen, Pumpen und die Lagerkette duerfen weiter hinaus. Ab Stufe 1.
+      Seit 18e: Pionierbasen und weitere HQs bekommen nur Land, das kein Start-HQ erreicht (nicht mehr das Land
+      des Nachbarn hinter der Huegelkette); Mauerreihen und Tuerme der Kartendatei nicht ins Land einer anderen
+      Partei; eine Partei, die ihr HQ verloren hat, aber noch Gebaeude oder Einheiten hat, behaelt ihr Land.
+
+    Land endet an den eigenen Mauern   [mauergrenze, ab Werk an]
+      Mauergrenze (nur mit huegelketten = an): die aeussersten eigenen Mauern sind die Grenze der Basis. Was das
+      HQ nur ueber die eigenen Mauern hinweg erreicht, ist kein eigenes Land mehr; dort baut die KI keine
+      Fabriken, Labore, Kraftwerke, Silos oder Tanks. Eine Mauerreihe zaehlt mit den Tuermen an ihren Enden
+      und wird bis 2,5 Einheiten verlaengert, bis sie auf Hang oder Wasser trifft. Ab Stufe 1.
+
+
+3. Wegfindung und Fahrt
+-----------------------
+Datei mods\wegfindung.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
+
+  Eigene Wegfindung und Fahrt (seit 17t). Gilt fuer alle Fahrzeuge, deine und die der KI, auf jeder Stufe,
+  nur im Einzelspiel und nie mit "Original Thandor". Jeder Teil laesst sich einzeln abschalten.
+
+    Welche Wegfindung   [wegfindung: crankerer|jandrenator, ab Werk jandrenator]
+      Welche Wegfindung fahren die Einheiten (seit 18i):
+        crankerer   = die verbesserte Wegfindung von Crankerer aus Open Thandor 1.0.8 (die Schalter darunter
+                      ruhen dann)
+        jandrenator = die eigene Wegfindung und Fahrt dieser Ausgabe mit den Schaltern darunter
+      Ist die Mod aus oder fehlt die Datei, gilt das Haekchen "Verbesserte Wegfindung" auf der Seite Erweitert.
+
+  Gruppe "Wegsuche"   [gruppe_wegsuche, ab Werk an]
+    Wie der Weg geplant wird.
+
+    Gezielte Wegsuche (A*)   [astar, ab Werk an]
+      A*: an = der Weg wird gezielt von Ziel zur Einheit gesucht (A*, nach dem Vorbild von MicroPather), statt
+      die Kosten wie im Original blind in alle Richtungen ueber die halbe Karte zu verteilen. Gleiche Wege,
+      viel weniger Rechenzeit je Planung. an oder aus.
+
+    Unerreichbare Ziele sofort erkennen   [regionen, ab Werk an]
+      Regionen: an = liegt das Ziel in einem anderen Gelaende als die Einheit (hinter Klippen, auf einem
+      Plateau ohne Rampe, ueber Wasser), faehrt sie gleich zum naechsten erreichbaren Platz, statt erst die
+      ganze Karte abzusuchen oder gegen den Hang zu fahren. Gebaeude und Einheiten zaehlen dabei nicht, nur
+      das Gelaende. an oder aus.
+
+    Vorausschau: mehrere Wegpunkte ohne Halt   [vorausschau, ab Werk an]
+      Vorausschau: an = aus einer Planung werden bis zu 4 weitere Wegpunkte gemerkt. Die Einheit nimmt den
+      naechsten Punkt schon kurz vor dem jetzigen, ohne anzuhalten und ohne neu zu planen, solange die
+      Strecke dorthin frei ist. Ist sie zu, wird der Weg wie bisher neu geplant. Die letzten 4 Felder vor
+      dem Ziel plant das Spiel immer neu. an oder aus.
+
+    Linien: weite Fahrten ueber Eds Wegenetz   [linien, ab Werk an]
+      Linien: an = weite Fahrten laufen ueber Eds Wegenetz der Karte (Ordner ki-plaetze: Wege, Umwege und
+      Quellwege). Schickst du eine Gruppe los, wird sie einmal auf mehrere Linien verteilt, jede Einheit
+      behaelt ihre Linie bis zum Ziel. Ohne Kartendatei fahren die Einheiten wie bisher. an oder aus.
+
+  Gruppe "Fahren"   [gruppe_fahren, ab Werk an]
+    Wie die Fahrzeuge fahren.
+
+    Kurven fahren statt im Stand drehen   [kurven, ab Werk an]
+      Kurven: an = ein Fahrzeug faehrt beim Drehen weiter und faehrt eine Kurve, statt stehen zu bleiben und
+      sich auf der Stelle zu drehen. Je schaerfer die Kurve, desto langsamer. Genau ausgerichtet wird es nur
+      am Ziel. an oder aus.
+
+    Gleiter behalten ihr Tempo   [gleiter, ab Werk an]
+      Gleiter: an = ein Gleiter behaelt an jedem Wegpunkt seine Geschwindigkeit, wenn sich die Richtung wenig
+      aendert (im Original bremst er an jedem Punkt auf 0). an oder aus.
+
+    Hinter fahrenden Einheiten kurz warten   [warten, ab Werk an]
+      Warten: an = faehrt ein Fahrzeug auf eine eigene oder verbuendete Einheit auf, die gerade faehrt, wartet
+      es kurz (hoechstens 1,5 Sekunden), statt sofort einen neuen Weg zu suchen. Im Gegenverkehr weicht eine
+      der beiden zur Seite aus, zwischen dir und der KI immer die Einheit der KI. an oder aus.
+
+    Am besetzten Ziel ankommen   [ankommen, ab Werk an]
+      Ankommen: an = stehen am Ziel schon eigene oder verbuendete Einheiten, gilt eine Einheit dicht davor als
+      angekommen, statt immer wieder einen neuen Weg dorthin zu suchen. an oder aus.
+
+    Fahrende Einheiten weichen sich aus   [ausweichen_fahrend, ab Werk an]
+      Fahrend ausweichen: an = Fahrzeuge, die gleich zusammenstossen wuerden, lenken schon vorher etwas zur
+      Seite oder werden langsamer (nach dem Vorbild von RVO, eigene Umsetzung). Beide Seiten weichen je zur
+      Haelfte aus, im Gegenverkehr nach rechts. Stehende Einheiten umfahren sie. an oder aus.
+
+  Gruppe "Platz machen"   [gruppe_platz, ab Werk an]
+    Wer wem Platz macht und wo jede Einheit am Ziel steht.
+
+    Ausweichen und Platz machen   [ausweichen, ab Werk an]
+      Ausweichen: an = ein stehendes Fahrzeug macht Platz, wenn eine eigene oder verbuendete Einheit
+      dagegen faehrt. Im Original bleibt es stehen, und an Engstellen staut sich die ganze Armee dahinter.
+      Gilt fuer alle Fahrzeuge und fuer deine Einheiten genauso wie fuer die der KI. Einheiten eines
+      Verbuendeten werden nur bewegt, wenn sie gerade keinen eigenen Befehl haben. Seit 17s auch am
+      Fabriktor: bleibt eine neue Einheit im Tor ihrer Fabrik stehen (die Fabrik baut dann nichts mehr),
+      faehrt sie nach 3 Sekunden erneut hinaus, und wer vor dem Tor steht, macht Platz. an oder aus.
+
+    Auch Verbuendete machen Platz   [ausweichen_verbuendete, ab Werk an]
+      Ausweichen unter Verbuendeten (nur mit ausweichen = an): an = Einheiten befreundeter oder verbuendeter
+      Parteien machen einander Platz wie eigene. Eine Einheit wartet kurz hinter der Einheit des Verbuendeten
+      und plant dann um sie herum; im Gegenverkehr weicht eine nach rechts aus (zwischen dir und der KI die
+      Einheit der KI). Eine stehende Einheit der verbuendeten KI macht auch dann Platz, wenn sie ein eigenes
+      Ziel hat; deine Einheiten mit Befehl bleiben stehen. Die verbesserte Wegfindung von 1.0.8 kennt das nur
+      innerhalb einer Partei. Nur im Einzelspiel. an oder aus.
+
+    Stehende Einheiten nicht wegschieben   [nicht_wegschieben, ab Werk an]
+      Nicht wegschieben: an = der Fahrplan einer anderen Einheit schickt eine stehende Einheit nicht mehr
+      weg (im Original rueckten so auch Verteidiger von ihrem Posten ab). Wer wirklich im Weg steht, setzt
+      zurueck (zuruecksetzen). an oder aus.
+
+    Zuruecksetzen, wer im Weg steht oder festsitzt   [zuruecksetzen, ab Werk an]
+      Zuruecksetzen: an = wer im Weg steht, faehrt einen Schritt rueckwaerts (ohne sich umzudrehen) statt
+      weggeschickt zu werden, und kehrt danach auf seinen Platz zurueck, wenn er keinen Befehl hatte.
+      Wer selbst festsitzt (Gegenverkehr in einer Gasse), setzt nach 4 Sekunden zurueck und versucht es
+      neu; in einer Engstelle faehrt der zurueck, der gegen die Fahrtrichtung kam. Der Teil "wer im Weg
+      steht" braucht ausweichen = an. an oder aus.
+
+    In Engstellen hintereinander   [hintereinander, ab Werk an]
+      Hintereinander: an = in einer Engstelle (nur eine Linie Platz, aus dem Gelaende gemessen) faehrt immer
+      nur eine Richtung, und die Einheiten fahren hintereinander hinein, nicht nebeneinander. Wer kommt,
+      waehrend Gegenverkehr drin ist, wartet davor (hoechstens 12 Sekunden). an oder aus.
+
+    Aufstellung: jeder Einheit ein eigener Platz   [aufstellung, ab Werk an]
+      Aufstellung: an = schickst du eine weit auseinander stehende Auswahl irgendwohin, bekommt jede Einheit
+      einen eigenen freien Platz rund um den Zielpunkt, die schnellen und leichten vorn Richtung Ziel, die
+      schweren dahinter. Im Original fahren alle auf denselben Punkt und draengeln sich dort. Ausserdem
+      plant das Spiel die Wege von mehr Einheiten gemeinsam. an oder aus.
+
+    Mauern oeffnen sich fuer Verbuendete   [mauern_oeffnen, ab Werk an]
+      Mauern oeffnen: an = Mauern und Panzersperren senken sich auch fuer verbuendete Einheiten (bisher nur fuer
+      die eigenen); kommt eine Einheit an einer Mauer, die sich fuer sie nicht oeffnet, nicht weiter, setzt sie
+      ein Stueck zurueck, statt den Weg zu versperren. aus = wie im Original. Nur im Einzelspiel.
+
+  Gruppe "Versuche"   [gruppe_versuche, ab Werk aus]
+    Noch nicht fertig, darum ab Werk aus.
+
+    Abstand zum Vordermann   [abstand, ab Werk an]
+      Abstand in Engstellen: an = in den engen Stellen der Karte faehrt eine Einheit nicht dichter als eine
+      Dreiviertel-Einheit auf die eigene oder verbuendete Einheit vor ihr auf, die in dieselbe Richtung faehrt,
+      sondern wartet kurz (hoechstens 3 Sekunden am Stueck). So verkeilen sie sich nicht. Gilt fuer alle
+      Parteien, nur im Einzelspiel und nur mit ausweichen = an. Noch Versuch: im Test auf Sumpfland nicht
+      besser, darum steht die Gruppe Versuche ab Werk aus.
+
+
+4. Gefecht
+----------
+Datei mods\gefecht.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
+
+  Gefecht (seit 18k, frueher die Mods Kein Eigenbeschuss und Spielregeln): wie Einheiten und Tuerme
+  kaempfen. Gilt fuer alle Parteien, auch die KI, nur im Einzelspiel.
+
+  Gruppe "Kein Eigenbeschuss"   [gruppe_eigenbeschuss, ab Werk an]
+    Schuesse treffen keine eigenen Einheiten. Gruppe aus = wie im Original.
+
+    Schuesse fliegen durch   [eigenbeschuss: eigene|verbuendete, ab Werk eigene]
+      Schuesse fliegen durch (seit 18k neu beschriftet): eigene = durch deine eigenen Einheiten und Gebaeude
+      hindurch und treffen dahinter; verbuendete = auch durch die von befreundeten und verbuendeten Parteien.
+      Gilt fuer alle Parteien, auch die KI. Reparaturstrahlen und das befohlene Ziel treffen immer.
+      Im Original trifft ein Schuss die erste Einheit auf seinem Weg, auch eine eigene - darum zerschiessen
+      sich eigene Einheiten oft gegenseitig. Gruppe aus = wie im Original.
+
+  Gruppe "Zielwahl"   [gruppe_zielwahl, ab Werk an]
+    Welche Ziele Einheiten und Tuerme sich von selbst suchen.
+
+    Zielwahl: bewaffnete Ziele zuerst   [zielwahl, ab Werk an]
+      Zielwahl: an = Einheiten und Tuerme (deine und die der KI) suchen sich von selbst zuerst bewaffnete
+      Ziele (Einheiten, Tuerme), bleiben nicht lange an einem Gebaeude haengen, wenden sich dem Schuetzen zu,
+      der sie trifft, und geben ein Ziel auf, das sie in Reichweite nicht treffen (z. B. zu steil am Hang).
+      Deine Befehle gelten wie bisher. aus = wie im Original. Nur im Einzelspiel.
+
+    Tuerme schiessen nur auf Einheiten   [tuerme_nur_einheiten, ab Werk an]
+      Tuerme nur auf Einheiten: an = Geschuetztuerme (deine und die der KI) suchen sich von selbst nur
+      Einheiten und bewaffnete Gebaeude (Tuerme) als Ziel, keine Minen, Lager oder anderen Gebaeude. Auf ein
+      Gebaeude schiessen sie, wenn du es ihnen befiehlst. aus = wie im Original. Nur im Einzelspiel.
+
+
+5. Spielhilfen
+--------------
+Datei mods\spielhilfen.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
+
+  Spielhilfen (seit 18k, frueher die Mods Bauhilfen, Schadensklappe, Zielplatz, Friedensvertrag und
+  Gegenseite, dazu Golrathen aus den Spielregeln). Nur im Einzelspiel.
+
+  Gruppe "Bauen und Foerdern"   [gruppe_bauen, ab Werk an]
+    Bauhilfen fuer deine Gebaeude und mehr Foerderung deiner Minen und Pumpen.
+
+    Deine Gebaeude dicht bauen   [dicht_bauen, ab Werk an]
+      Dicht bauen (nur deine Gebaeude): an = deine Gebaeude, Tuerme und Mauern duerfen beim Bauen naeher
+      an andere Gebaeude (3/4 des Abstands), sodass sie sich beruehren. Durchfahren koennen Einheiten dort
+      nicht, sie fahren wie vorher drumherum. Die KI baut weiter mit dem alten Abstand. aus = wie im
+      Original. Deine hohe Mauer laesst sich immer, auch mit aus, wie die anderen Mauern Stueck an Stueck
+      bauen.
+
+    Bauabstand in Prozent   [bau_abstand: 50|55|60|65|70|75|80|85|90|95|100, ab Werk 75]
+      Bauabstand in Prozent (nur mit dicht_bauen = an, 50 bis 100): wie dicht deine Gebaeude stehen duerfen.
+      100 = Abstand wie im Original, 75 = Standard, kleiner = noch dichter (Lager und Silos Sechseck an
+      Sechseck). Unter etwa 70 koennen sich grosse Gebaeude auf dem Bild leicht ueberschneiden.
+
+    Boden angleichen beim Bauen   [boden_angleichen, ab Werk an]
+      Boden angleichen: an = Gebaeude duerfen auf doppelt so unebenem Boden stehen (bis 1/2 statt 1/4
+      Einheit Hoehenunterschied unter dem Gebaeude); beim Aufstellen wird der Boden darunter eingeebnet.
+      Steilhaenge bleiben gesperrt. Gilt fuer dich und die KI. aus = wie im Original.
+
+    Baumenue: alle Ausfuehrungen   [baumenue_alle, ab Werk an]
+      Baumenue alle: an = im Baumenue stehen alle Ausfuehrungen nebeneinander (MK- und Zwillingskanonen-Turm,
+      Taifun mit Ionenkanone und mit Radar, Gorilla MK). Im Original verschwindet die aeltere Ausfuehrung,
+      sobald die neue erforscht ist. Fahrzeuge ohne Waffe verschwinden wie im Original, sobald es das
+      Fahrzeug mit Waffe gibt. Nur im Einzelspiel. an oder aus.
+
+    Ausgleich: deine Minen und Pumpen foerdern mehr   [ausgleich, ab Werk an]
+      Ausgleich (seit 18n): jede der zwei Verbesserungen deiner Xenit-Mine und deiner Tritiumpumpe bringt
+      mehr als im Original (Mine +12,5 %, Pumpe +25 % je Verbesserung), steigend mit der KI-Stufe:
+      Stufe 1 und 2 je +35 %, Stufe 3 und 4 je +50 %, Stufe 5 und 6 je +75 %, Stufe 7 je +100 %. Gilt nur
+      fuer dich, nicht fuer die KI, und nur mit den Computergegnern dieser Ausgabe ab Stufe 1. Nur im
+      Einzelspiel. an oder aus.
+
+  Gruppe "Anzeigen und Bedienung"   [gruppe_anzeigen, ab Werk an]
+    Zusaetzliche Anzeigen und Bedienhilfen; die Spielregeln aendern sie nicht.
+
+    Schadensklappe   [schadensklappe, ab Werk an]
+      Schadensklappe: an = die graue Platte unter dem THANDOR-Logo in der Seitenleiste faehrt nach unten,
+      solange der Mauszeiger mit dem Zielkreuz auf einer Einheit oder einem Gebaeude steht. Dahinter steht als
+      Text: Name und Panzerung des Ziels, der Schaden einer Salve deiner ausgewaehlten Einheiten gegen dieses
+      Ziel, der Schaden pro Sekunde und etwa wie lange das dauert. Bei Reparaturfahrzeugen auf einer eigenen
+      beschaedigten Einheit dasselbe mit der Reparatur. Ohne Ziel faehrt die Platte wieder hoch. Nur eine
+      Anzeige, am Spiel aendert sie nichts. Die Platte gibt es nur, wenn das Fenster hoeher als 600 Zeilen
+      ist (bei UI-Groesse 2 hoeher als 1200). aus = wie im Original. Nur im Einzelspiel.
+
+    Zielplatz am Ende des Marsches   [zielplatz, ab Werk an]
+      Zielplatz (seit 18c): an = schickst du Einheiten irgendwohin, steht die Zielmarkierung am Platz, wo jede
+      Einheit am Ende ankommen soll, nicht am Wegpunkt, den die Wegfindung gerade ansteuert (der wandert auf
+      langen Wegen Stueck fuer Stueck mit). Jede Einheit einer Gruppe bekommt ihren eigenen Platz am Ziel,
+      auch wenn "aufstellung" aus ist. Nur im Einzelspiel. an oder aus.
+
+    Friedensvertrag im Diplomatie-Menue   [friedensvertrag, ab Werk an]
+      Friedensvertrag (seit 18d): an = im Diplomatie-Menue steht bei jeder Partei, deren Schonfrist noch
+      laeuft, ein graues Zeichen (zwei Dreiecke Spitze an Spitze) und daneben die Restzeit. Rechtsklick darauf beendet
+      den Vertrag: die Schonfrist dieser einen Partei ist vorbei, die anderen behalten ihre. Linksklick
+      aendert die Beziehung wie bisher. Nur im Einzelspiel. an oder aus.
+
+    Golrathen waehlbar   [golrathen, ab Werk an]
+      Golrathen: an = die achte Partei laesst sich auf der Parteienseite immer auswaehlen. Im Original muss
+      man dafuer jedes Mal Strg+F1 druecken. Nur im Einzelspiel. an oder aus.
+
+  Gruppe "Gegenseite"   [gruppe_gegenseite, ab Werk aus]
+    Kampagne als Gegner von Ares spielen (ab Werk aus).
+
+    Partei   [gegenseite: auto|2|3|4|5|6|7, ab Werk auto]
+      Gegenseite (Gruppe an): in einer Kampagnen-Mission spielst du nicht Ares, sondern eine Partei der
+      Gegner. Ares (und ein Verbuendeter von Ares) spielt der Computer. Du gewinnst, wenn Ares die Mission
+      verliert und alle anderen Gegner keine Einheiten und Gebaeude mehr haben. Du verlierst, wenn Ares sein
+      Missionsziel erreicht oder deine Partei nichts mehr hat. Waehrend der Schonfrist einer Partei kannst du
+      ihre Gebaeude nicht beschaedigen, nur ihre Fahrzeuge. Die Mission waehlst du wie sonst auf der
+      Kampagnenkarte; es gibt dafuer keinen Haken, danach geht es zurueck zur Missionswahl. Speichern geht.
+      Gruppe aus: du spielst Ares wie immer.
+      Partei: auto = die Gegnerpartei mit den meisten Einheiten und Gebaeuden beim Start, 2 bis 7 = genau
+      diese Partei (hat sie in der Mission nichts oder gehoert sie zu Ares, gilt auto).
+
+
+6. Sandkasten
+-------------
+Datei mods\sandkasten.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk aus.
+
+  Sandkasten (seit 18l eine Mod, vorher ein eigenes Testpaket mit sandkasten.ini): freies Bauen, z. B. um
+  Basen von Hand zu bauen und zu zeigen, wie die KI sie bauen koennte. aktiv = an: jedes Spiel allein gegen den
+  Computer ist ein Sandkasten; aktiv = aus (ab Werk): normales Spiel. Nie im Netzwerk, nie mit "Original Thandor".
+  Strg+Alt+P: du spielst die naechste Partei (B springt zu ihrem Hauptquartier). Strg+Alt+L: ab da spielt die
+  KI weiter (Frieden und unendliche Rohstoffe enden, Forschung bleibt). Strg+Alt+K oder Speichern im Spielmenue:
+  Kartenabbild (sandkasten_<karte>_<n>.txt und .bmp im Ordner kartenabbilder). Ein Sandkasten-Spiel laesst sich
+  nicht speichern, und eine gewonnene Mission bekommt keinen Haken auf der Kampagnenkarte.
+
+  Gruppe "Forschung und Vorrat"   [gruppe_vorrat, ab Werk an]
+    Was im Sandkasten von Anfang an da ist.
+
+    Alles erforscht   [alles_erforscht, ab Werk an]
+      Alles erforscht: alle Forschungen der Karte sind fuer alle Parteien erforscht.
+
+    Xenit und Tritium unendlich   [rohstoffe_unendlich, ab Werk an]
+      Rohstoffe unendlich: Xenit und Tritium gehen nie aus.
+
+    Energie unendlich   [energie_unendlich, ab Werk an]
+      Energie unendlich: die Energie reicht immer.
+
+  Gruppe "Gegner"   [gruppe_gegner, ab Werk an]
+    Was die Computergegner im Sandkasten tun.
+
+    Computergegner bauen nicht   [ki_baut_nicht, ab Werk an]
+      KI baut nicht: die Computergegner bauen, kaufen, forschen und greifen nicht an (Strg+Alt+L: ab da spielt
+      sie wieder).
+
+    Frieden: niemand schiesst   [frieden, ab Werk an]
+      Frieden: alle Parteien befreundet, niemand schiesst.
+
+  Gruppe "Sicht"   [gruppe_sicht, ab Werk an]
+    Was du im Sandkasten siehst.
+
+    Alles sehen (kein Nebel)   [alles_sehen, ab Werk an]
+      Alles sehen: kein Nebel, die ganze Karte und alle Einheiten sind zu sehen.

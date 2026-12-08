@@ -41,6 +41,7 @@
 #include <cstring>
 #include <thandor/thandor.h>
 #include <thandor/core/settings/original_mode.h>
+#include <thandor/gameplay/session/enemy_side.h>
 #include <thandor/gameplay/session/mission_objective.h>
 #include <thandor/platform/bootstrap/image.h>
 
@@ -755,6 +756,11 @@ void ObjectiveOverlay_Update()
     if (!s_Update.built || s_Update.builtGeneration != s_Update.attachGeneration || s_Update.builtStorage != storage ||
         s_Update.builtFaction != faction || s_Update.builtLanguage != language) {
         s_Update.objective = MissionObjective_Build(storage, faction);
+        /* open-thandor v18 (ki.ini "gegenseite"): the player leads a faction of the opposing side - its objective
+           is the defeat of the factions the mission is written for */
+        if (s_Update.objective.source == MissionObjectiveSource::NONE && EnemySide_SessionActive()) {
+            s_Update.objective = MissionObjective_BuildOpposing(storage, faction, EnemySide_OpponentsBeyondMission());
+        }
         s_Update.built = true;
         s_Update.builtGeneration = s_Update.attachGeneration;
         s_Update.builtStorage = storage;

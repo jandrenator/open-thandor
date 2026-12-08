@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/army/damage.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Runtime update of the resource storage class (g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.runtimeUpdate[15]):
    moves the storage's fill-level child node between the heights definition runtimeValue24 and runtimeValue28 in
@@ -147,6 +148,14 @@ void ArmyRuntime_ApplyImpactDamageToRuntimeAndParent(AngleTurn32 impactAngle,Fac
   ModelRuntimeNode *targetModelNodeRuntime;
   ModelRuntimeSlot *secondHalfRecipient;
 
+  /* open-thandor v18c (ki.ini "gegenseite"): in the grace period the buildings of the computer factions take no hit
+     of the player leading the opposing side - no damage, no change of relations, no end of the grace period */
+  if (impactValue > 0 &&
+      AiImproved_GraceShieldsBuilding(sourceFactionIndex,targetModelRuntime->ownerArmyRuntimeOrSavedOffset.armyRuntime)) {
+    return;
+  }
+  /* open-thandor: improved AI levels 6 and 7, the AI factions' armour against the player's weapons */
+  impactValue = AiImproved_ScaleDamageFromPlayer(sourceFactionIndex,targetModelRuntime,impactValue);
   /* GameEntityRuntime_ApplyImpactDamageAndFactionRelationState gets the model runtime under its
      GameEntityRuntime parameter type */
   targetModelNodeRuntime = targetModelRuntime->rootModelNodeOrSavedOffset.modelNode;
@@ -360,6 +369,8 @@ void GameEntityRuntime_ApplyImpactDamageAndFactionRelationState
           *relationCounter = *relationCounter + 1;
           relationCounter = &g_GameFactionRuntimeImage.records[sourceFactionIndex].relationCounterE;
           *relationCounter = *relationCounter + 1;
+          /* open-thandor v18n (eine_hauptfabrik): the value the AI destroyed */
+          AiImproved_OnKill((int)sourceFactionIndex,(targetEntityRuntime->common).ownership.linkedArmyRuntime());
           if (g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.classCommand[victimClassId] ==
               ArmyRuntime_ClassCommandHandlerGroupA) {
             relationCounter = &g_GameFactionRuntimeImage.records[victimFactionIndex].relationCounterD;

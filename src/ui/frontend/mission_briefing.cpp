@@ -5,6 +5,8 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include <thandor/ui/controls/text.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/ui/frontend/mission_briefing.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
@@ -40,6 +42,62 @@ static bool FrontendMissionBriefing_IsFactionTakenByPlayer(int factionSlot)
    in a campaign or a re-initialised scenario). The opponent settings stay visible only while an active
    faction is left to the computer.
 */
+/* ---- own edition v18h: the opponent slider sets the AI level ----
+   In a single player game without "Original Thandor" the slider of the group "Einstellung der Computergegner" runs
+   0..7 and is ki.ini's "stufe" (written at every move, FrontendLevelSlider_Changed); the group's title names the level.
+   Otherwise it is the original's 80..120 % slider again. */
+
+static uint16_t s_FrontendLevelSliderText[64];
+
+static void FrontendLevelSlider_WriteText(int level)
+{
+  static const char *const names[8] = {"Original","Original+","leicht","normal","schwer","sehr schwer","extrem",
+                                       "H\xf6lle"};
+  char line[64];
+  snprintf(line,sizeof line,"Computergegner: Stufe %d - %s",level,names[level < 0 ? 0 : level > 7 ? 7 : level]);
+  size_t length = 0;
+  for (; line[length] != 0 && length + 1 < 64; length++) s_FrontendLevelSliderText[length] = (uint16_t)(unsigned char)line[length];
+  s_FrontendLevelSliderText[length] = 0;
+}
+
+void FrontendLevelSlider_Prepare(FrontendUiImage *ui)
+{
+  if (AiImproved_LevelSliderActive()) {
+    const int level = AiImproved_ConfiguredLevel();
+    ui->gameSpeedSlider.minimumValue = 0;
+    /* v18m: the Jdnr Demo build has two positions, 0 "Original" and 1 = level 2 */
+    ui->gameSpeedSlider.maximumValue = AI_IMPROVED_DEMO ? 1 : 7;
+    ui->gameSpeedSlider.value = AI_IMPROVED_DEMO ? (level != 0 ? 1 : 0) : level;
+    FrontendLevelSlider_WriteText(level);
+    /* v18i fix (Testlauf 30.11.): the label reads a command stream only with UI_LABEL_TEXT_IS_STREAM, otherwise the
+       pointer was taken for a text resource id and an empty box was drawn */
+    ui->opponentSettingsGroup.text = s_FrontendLevelSliderText;
+    ui->opponentSettingsGroup.labelFlags |= UI_LABEL_TEXT_IS_STREAM;
+    return;
+  }
+  ui->gameSpeedSlider.minimumValue = 80;
+  ui->gameSpeedSlider.maximumValue = 120;
+  if (ui->gameSpeedSlider.value < 80 || ui->gameSpeedSlider.value > 120) {
+    ui->gameSpeedSlider.value = 100;
+  }
+  ui->opponentSettingsGroup.labelFlags &= ~UI_LABEL_TEXT_IS_STREAM;
+  ui->opponentSettingsGroup.text = THANDOR_PTR32_BITS(0x0000219E);
+}
+
+bool FrontendLevelSlider_Changed(FrontendUiImage *ui)
+{
+  if (!AiImproved_LevelSliderActive() || ui->gameSpeedSlider.maximumValue != (AI_IMPROVED_DEMO ? 1 : 7)) {
+    return false;
+  }
+  const int level = AI_IMPROVED_DEMO ? (ui->gameSpeedSlider.value != 0 ? 2 : 0) : ui->gameSpeedSlider.value;
+  char value[8];
+  snprintf(value,sizeof value,"%d",level);
+  AiImproved_IniSetValue("stufe",value);
+  FrontendLevelSlider_WriteText(level);
+  UiNode_InvalidateRoot(&ui->opponentSettingsGroup.base);
+  return true;
+}
+
 void FrontendMissionBriefingPage_Initialize(UiRootNode *frontendRoot)
 
 {
@@ -63,6 +121,8 @@ void FrontendMissionBriefingPage_Initialize(UiRootNode *frontendRoot)
     savedGameSpeedPercent = PersistentSettings_Read(100,PERSISTENT_SETTING_GAME_SPEED_PERCENT);
     ui->gameSpeedSlider.value = savedGameSpeedPercent;
   }
+  /* own edition v18h: in a single player game the slider sets the AI level 0..7 (ki.ini "stufe") */
+  FrontendLevelSlider_Prepare(ui);
   UiPageStack_SetActiveIndex(FRONTEND_PAGE_MISSION_BRIEFING,
                              UiLayoutContainerControl_AsPageStack(&ui->frontendPageStack));
   if ((int)g_FramebufferWidth < FRONTEND_COMPACT_LAYOUT_MAX_WIDTH + 1) {
@@ -179,7 +239,7 @@ void FrontendMissionBriefingPage_Initialize(UiRootNode *frontendRoot)
   }
   /* opponent settings: only with computer factions, and in a campaign only on its first level
      (CampaignAsset.firstLevelId) */
-  if ((g_FrontendLoadedCampaignAsset == nullptr ||
+  if ((g_FrontendLoadedCampaignAsset == nullptr || AiImproved_LevelSliderActive() ||
        g_FrontendLoadedCampaignAsset->currentLevelId ==
        g_FrontendLoadedCampaignAsset->firstLevelId) && unclaimedActiveFactions != 0) {
     ui->opponentSettingsGroup.base.nodeFlags &= ~UI_NODE_SUPPRESSED;

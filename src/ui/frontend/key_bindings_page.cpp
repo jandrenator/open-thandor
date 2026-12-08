@@ -9,6 +9,7 @@
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/ui/core/key_bindings_panel.h>
+#include <thandor/ui/frontend/ai_settings_panel.h>
 
 /* The panel's box on the page, relative to the page's centre: the area of the former read-only list and its back
    button (608 x 284), below the page title. */
@@ -37,6 +38,8 @@ void FrontendKeyBindingsAction_OpenPage(UiNodeBase *sourceNode)
   FrontendUiImage *ui = FrontendUi_Image(frontendRoot);
   FrontendModelPointerContextFlags *menuRoomContextFlags;
 
+  /* own edition (v17u): the page also hosts "KI-Einstellungen"; the title and the place are the key bindings' again */
+  FrontendAiSettingsPage_ReleaseHost(frontendRoot);
   UiPageStack_SetActiveIndex
             (FRONTEND_PAGE_DISPLAY_SETTINGS,UiLayoutContainerControl_AsPageStack(&ui->frontendPageStack));
   UiPageStack_SetActiveIndex(FRONTEND_DISPLAY_SUBPAGE_MORE,UiLayoutContainerControl_AsPageStack(&ui->displayPageStack));

@@ -36,4 +36,14 @@ bool ModelRuntime_RaycastCandidateListNearest
           ModelRuntimeNode *excludedNode,WorldRuntimeContext *worldRuntime,Q12 *outNearestDistanceQ12,
           ModelRuntimeNode **outNearestModelNode);
 
+/* open-thandor v18g (ki.ini "eigenbeschuss"): the same ray test, but a candidate (the root model node of an army)
+   for which skipCandidate returns true is passed by, as if it were ray transparent. skipCandidate == nullptr is the
+   original test. Used by the shots' hit rays (world/shots/flight.cpp). */
+typedef bool (*ModelRaycastSkipCandidate)(ModelRuntimeNode *candidateNode,void *context);
+bool ModelRuntime_RaycastCandidateListNearestFiltered
+          (AngleTurn32 elevationAngle,AngleTurn32 azimuthAngle,Q12 maximumDistanceQ12,Q12 originZQ12
+          ,Q12 originYQ12,Q12 originXQ12,WorldOwnerRuntimeClassId requiredOwnerId,
+          ModelRuntimeNode *excludedNode,WorldRuntimeContext *worldRuntime,Q12 *outNearestDistanceQ12,
+          ModelRuntimeNode **outNearestModelNode,ModelRaycastSkipCandidate skipCandidate,void *skipContext);
+
 #endif /* THANDOR_WORLD_MODEL_PICKING_H */

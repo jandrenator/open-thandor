@@ -8,10 +8,13 @@
 /* The pathing scratch grid: allocation for a field grid, terrain and runtime classification of its cells,
    occupancy propagation, flood fills and the primary/secondary copy and swap. */
 
+#include <thandor/core/memory/allocator.h>
 #include <thandor/world/pathing/scratch_grid.h>
 #include <string.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/debug/hooks.h>
+#include <thandor/gameplay/ai/improved.h>
+#include <thandor/world/pathing/own_search.h>
 #include <cassert>
 #include <vector>
 
@@ -387,6 +390,8 @@ void GridScratch_RebuildTerrainAndRuntimeClassificationMasks(WorldRuntimeContext
       cellsRemaining--;
     } while (cellsRemaining != 0);
   }
+  /* v17v: the areas of ground of the own search are counted anew when next needed */
+  OwnSearch_TerrainChanged();
 }
 
 /* Sizes the pathing scratch grids for a field grid (4x4 scratch cells per field cell, 8-byte GridScratchCell
@@ -419,12 +424,32 @@ bool GridScratch_AllocateForFieldGrid(FieldGridAsset *fieldGrid,uint32_t *outErr
     if (allocError == 0) {
       g_GridScratchSecondary = newSecondaryScratchBuffer;
       g_MemoryApi.free(previousSecondaryScratchBuffer);
-      allocError = g_MemoryApi.alloc(GRID_PATH_COST_QUEUE_BYTES,&newAuxiliaryBuffer);
+      /* open-thandor repair: the cost queue grows with the map (see GRID_PATH_COST_QUEUE_MIN_ENTRY_FACTOR);
+         without the repairs it keeps the original's six passes exactly */
+      uint32_t queueBytes = (uint32_t)GRID_PATH_COST_QUEUE_BYTES;
+      if (AiImproved_RepairsActive()) {
+        const uint64_t cells = (uint64_t)g_GridScratchWidth * g_GridScratchHeight;
+        uint64_t wantedEntries = cells * GRID_PATH_COST_QUEUE_MIN_ENTRY_FACTOR;
+        /* whole passes, at least the original's six */
+        uint64_t passes = (wantedEntries + GRID_PATH_COST_QUEUE_PASS_ENTRIES - 1) / GRID_PATH_COST_QUEUE_PASS_ENTRIES;
+        if (passes < (uint64_t)GRID_PATH_PROPAGATION_PASSES) passes = GRID_PATH_PROPAGATION_PASSES;
+        const uint64_t maxPasses = g_ArenaPayloadBytes > (uint32_t)ARENA_HEAP_PAYLOAD_BYTES ?
+                                   (uint64_t)GRID_PATH_COST_QUEUE_MAX_PASSES_LARGE_ARENA :
+                                   (uint64_t)GRID_PATH_COST_QUEUE_MAX_PASSES;
+        if (passes > maxPasses) passes = maxPasses;
+        queueBytes = (uint32_t)(passes * GRID_PATH_COST_QUEUE_PASS_ENTRIES * sizeof(GridScratchCell *));
+      }
+      allocError = g_MemoryApi.alloc(queueBytes,&newAuxiliaryBuffer);
       previousCostQueueBuffer = g_GridPathCostQueueBegin;
       if (allocError == 0) {
-        g_GridPathCostQueueEnd = reinterpret_cast<GridScratchCell **>(static_cast<uint8_t *>(newAuxiliaryBuffer) + GRID_PATH_COST_QUEUE_BYTES);
+        g_GridPathCostQueueEnd = reinterpret_cast<GridScratchCell **>(static_cast<uint8_t *>(newAuxiliaryBuffer) + queueBytes);
         g_GridPathCostQueueBegin = static_cast<GridScratchCell **>(newAuxiliaryBuffer);
         g_MemoryApi.free(previousCostQueueBuffer);
+        if (queueBytes != (uint32_t)GRID_PATH_COST_QUEUE_BYTES) {
+          Thandor_Log("Wegfindung: Warteschlange %u Eintraege (%u Durchlaeufe) fuer %ux%u Rasterzellen",
+                      (unsigned)(queueBytes / sizeof(GridScratchCell *)),
+                      (unsigned)GridPathCost_PropagationPasses(),g_GridScratchWidth,g_GridScratchHeight);
+        }
         return true;
       }
     }

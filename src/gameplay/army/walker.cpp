@@ -6,6 +6,7 @@
  */
 
 #include <thandor/gameplay/army/walker.h>
+#include <thandor/gameplay/army/evade.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/debug/hooks.h>
 
@@ -674,6 +675,9 @@ void ArmyArticulatedRuntime_UpdateLeftTerrainContact(AngleTurn32 headingAngle16,
                (armyRuntime->modelNodeRuntime->worldTransform).translation.y,
                (armyRuntime->modelNodeRuntime->worldTransform).translation.x,
                blockingModelRuntime,worldRuntime);
+    /* open-thandor: ask a standing own or allied vehicle to make way (gameplay/army/evade.h) */
+    ArmyEvade_RequestStepAsideForMovementTarget
+              (ModelView_Cast<ModelRuntimeSlot>(armyRuntime),blockingModelRuntime,worldRuntime);
   }
   /* blocked or no ground at the target */
   ArticulatedContact_PlaceLeftFootBesideRightFoot(headingAngle16,armyRuntime,worldRuntime);
@@ -819,6 +823,9 @@ void ArmyArticulatedRuntime_UpdateRightTerrainContact(AngleTurn32 headingAngle16
                (armyRuntime->modelNodeRuntime->worldTransform).translation.y,
                (armyRuntime->modelNodeRuntime->worldTransform).translation.x,
                blockingModelRuntime,worldRuntime);
+    /* open-thandor: ask a standing own or allied vehicle to make way (gameplay/army/evade.h) */
+    ArmyEvade_RequestStepAsideForMovementTarget
+              (ModelView_Cast<ModelRuntimeSlot>(armyRuntime),blockingModelRuntime,worldRuntime);
   }
   /* blocked or no ground at the target */
   ArticulatedContact_PlaceRightFootBesideLeftFoot(headingAngle16,armyRuntime,worldRuntime);

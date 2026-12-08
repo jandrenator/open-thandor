@@ -9,6 +9,8 @@
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/debug/hooks.h>
+#include <thandor/gameplay/sandbox/sandbox.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Module data. */
 
@@ -84,7 +86,10 @@ static void InGameFactionEconomy_PayCollectedRegion(bool payTritium)
   for (remainingEntries = g_TerrainRegionCollectionStoredCount; remainingEntries != 0; remainingEntries--) {
     factionIndex = entry[0] >> RESOURCE_EXTRACTION_FACTION_SHIFT & RESOURCE_EXTRACTION_FACTION_MASK;
     factionRecord = &g_GameFactionRuntimeImage.records[factionIndex];
-    extractionRate = cellsPerEntry * 2 * (entry[0] >> RESOURCE_EXTRACTION_SHARE_SHIFT) *
+    /* v18n "ausgleich": a human faction's upgraded mine or pump brings more (gameplay/ai/improved.h) */
+    extractionRate = cellsPerEntry * 2 *
+                     AiImproved_HumanExtractionShare((int)factionIndex,entry[0] >> RESOURCE_EXTRACTION_SHARE_SHIFT,
+                                                     payTritium) *
                      factionRecord->terrainContributionScaleQ8 >> 15;
     modelOffset = entry[1];
     tickContribution = extractionRate * g_InGameSimulationStepTicks;
@@ -147,6 +152,10 @@ static void InGameFactionEconomy_CapStocksAtStorageLimits()
   GameFactionRuntimeRecord *factionRecord;
   int factionIndex;
 
+  /* open-thandor: mod sandkasten "rohstoffe_unendlich": no storage cap (gameplay/sandbox) */
+  if (Sandbox_InfiniteResources()) {
+    return;
+  }
   for (factionIndex = 0; factionIndex < 8; factionIndex++) {
     factionRecord = &g_GameFactionRuntimeImage.records[factionIndex];
     if (factionRecord->xeniteStorageLimitQ4 < factionRecord->xeniteCurrentQ4) {
@@ -295,6 +304,10 @@ static void InGameFactionEconomy_AllocateFactionEnergy
   if ((int)factionRecord->energyGenerationCapacityQ4 < (int)supply) {
     supply = factionRecord->energyGenerationCapacityQ4;
   }
+  /* open-thandor: mod sandkasten "energie_unendlich": the supply covers every demand */
+  if (Sandbox_InfiniteEnergy()) {
+    supply = Sandbox_EnergySupplyQ4();
+  }
   factionRecord->suppliedEnergyDemandQ4 = factionRecord->suppliedEnergyDemandQ4 + armyAssetDemand;
   remainingEnergy = supply - armyAssetDemand;
   if (supply < armyAssetDemand) {
@@ -317,7 +330,7 @@ static void InGameFactionEconomy_AllocateFactionEnergy
   /* energy above the baseline supply is Tritium burnt */
   suppliedDemand = factionRecord->suppliedEnergyDemandQ4;
   tritiumBurnEnergy = suppliedDemand - factionRecord->baselineEnergySupplyQ4;
-  if (suppliedDemand < factionRecord->baselineEnergySupplyQ4) {
+  if (suppliedDemand < factionRecord->baselineEnergySupplyQ4 || Sandbox_InfiniteEnergy()) {
     tritiumBurnEnergy = 0;
   }
   if (factionRecord->unpoweredEnergyDemandQ4 == 0) {
@@ -325,6 +338,14 @@ static void InGameFactionEconomy_AllocateFactionEnergy
   }
   else if ((g_InGameRuntimeRoot->worldRuntime).activeFactionRuntimeIndex == factionIndex) {
     InGameFactionEconomy_NotifyLocalEnergyShortage(factionRecord,suppliedDemand);
+  }
+  /* v17n (ki.ini tritium_tempofix): the burn is (energy >> 4) x the game speed, the supply above counted the stock
+     once; from speed 2 on the burn could exceed the stock, the unsigned stock wrapped to about 268 million and the
+     next economy step capped it at the storage limit, a full store. With the fix the burn stops at the stock. */
+  const uint32_t tritiumBurnQ4 = (uint32_t)(tritiumBurnEnergy >> 4) * (uint32_t)g_InGameSimulationStepTicks;
+  if (AiImproved_TritiumTempoFixActive() && tritiumBurnQ4 > factionRecord->tritiumCurrentQ4) {
+    factionRecord->tritiumCurrentQ4 = 0;
+    return;
   }
   factionRecord->tritiumCurrentQ4 =
        factionRecord->tritiumCurrentQ4 - (tritiumBurnEnergy >> 4) * g_InGameSimulationStepTicks;

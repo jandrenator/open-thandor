@@ -82,4 +82,17 @@ MissionObjective MissionObjective_Build(const InGameLevelConditionStorage *level
    kind, or the values need the running world and there is none (g_InGameRuntimeRoot is nullptr). */
 bool MissionObjective_FormatProgress(const MissionObjective *objective,uint16_t *out,size_t capacity);
 
+/* open-thandor v18 (ki.ini "gegenseite", enemy_side.h): the objective of a local faction the level script has no
+   victory trigger for - the player leads a faction of the opposing side, and wins when the factions the mission is
+   written for lose. Built from the active end triggers of the other factions that are their defeat (movie variant
+   0): one faction's triggers are alternatives ("A oder B", further ones "(+n weitere)"); several factions that each
+   end without any unit give "Alle Gegner vernichten" with their units counted together. Always GENERATED (the
+   hand-written short objectives are Ares' view); source NONE when there is no such trigger. Read-only as
+   MissionObjective_Build. v18c: extraOpponentMask (bit i = faction i) names further factions the player has to
+   defeat as well (EnemySide_OpponentsBeyondMission): with them the line is "Alle Gegner vernichten" (all mission
+   triggers are "no units left", their units counted with the others') or "<the mission's condition> und Alle
+   Gegner vernichten". */
+MissionObjective MissionObjective_BuildOpposing(const InGameLevelConditionStorage *levelConditionStorage,
+                                                uint32_t localFaction,uint32_t extraOpponentMask = 0);
+
 #endif /* THANDOR_GAMEPLAY_SESSION_MISSION_OBJECTIVE_H */

@@ -8,6 +8,8 @@
 #include <thandor/gameplay/ai/combat.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/map_sites.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Module data. */
 
@@ -44,6 +46,10 @@ static AiCommandGenerationRightShiftBits g_AiCombatTargetSelectedCommandGenerati
 
 static AiCommandGenerationRightShiftBits g_AiCombatTargetCurrentCommandGenerationRightShiftBits = 0;
 
+/* v17l: the army whose own target search runs (AiCombatTarget_SelectBestCandidate); the bomb aiming of aircraft
+   uses the same score and stays as it is */
+static ArmyRuntimeSlot *g_AiCombatTargetChoiceSource = nullptr;
+
 /* Source class count AiCombatTarget_SelectBestCandidate reports for a zero class counter sum, in place of the
    original's positive stack leftover (see the quirk there). */
 static constexpr int AI_SOURCE_CLASS_COUNT_ZERO_SUM_LEFTOVER = 1;
@@ -63,6 +69,24 @@ void AiCombatDecision_UpdateTargetAssignment(WorldRuntimeContext *worldRuntime,A
   ArmyCommandGeneration candidateCommandGenerationBase;
   AiCommandGenerationRightShiftBits selectedCommandGenerationRightShiftBits;
 
+  /* Improved AI: a retreating unit does not look for a new fight. */
+  if (AiImproved_IsActive() && AiImproved_UnitRetreating(armyRuntime)) {
+    return;
+  }
+  /* v17l (ki.ini zielwahl): an automatic target it cannot hurt in reach is given up */
+  AiImproved_TargetChoiceCheckProgress(armyRuntime);
+  /* v18n (ki.ini beschuss): artillery takes a seen hostile tower in reach first, unless ordered elsewhere */
+  {
+    ArmyRuntimeSlot *bombardTarget = AiImproved_BombardTarget(armyRuntime);
+    if (bombardTarget != nullptr && bombardTarget != armyRuntime->commandTargetArmyRuntime &&
+        (!Any(armyRuntime->commandModeFlags & (ARMY_COMMAND_MODE_TARGET_ARMY | ARMY_COMMAND_MODE_TARGET_POSITION)) ||
+         Any(armyRuntime->commandModeFlags & ARMY_COMMAND_MODE_AI_COMBAT_TARGET))) {
+      ArmyRuntime_ResolveCommandTarget(bombardTarget,armyRuntime);
+      armyRuntime->commandModeFlags = armyRuntime->commandModeFlags | ARMY_COMMAND_MODE_AI_COMBAT_TARGET;
+      armyRuntime->commandGeneration = g_AiCommandGenerationCandidateBase;
+      return;
+    }
+  }
   if (!Any(armyRuntime->commandModeFlags & ARMY_COMMAND_MODE_INTERRUPTED) &&
      (((int)armyRuntime->commandGeneration < 1 ||
       (!Any(armyRuntime->commandModeFlags &
@@ -74,7 +98,9 @@ void AiCombatDecision_UpdateTargetAssignment(WorldRuntimeContext *worldRuntime,A
          g_AiCombatTargetSelectedCommandGenerationRightShiftBits;
     candidateCommandGenerationBase = g_AiCommandGenerationCandidateBase;
     if (selectedTargetArmyRuntime == armyRuntime->commandTargetArmyRuntime) {
-      armyRuntime->commandGeneration = g_AiCommandGenerationRetainedTarget;
+      /* v17l (ki.ini zielwahl): an unarmed target is held only briefly, so an armed one is seen soon */
+      armyRuntime->commandGeneration =
+           AiImproved_TargetChoiceHoldTicks(selectedTargetArmyRuntime,g_AiCommandGenerationRetainedTarget);
     }
     /* signed test of the returned sum: count > 0 */
     else if ((selectedTargetArmyRuntime == nullptr) && (0 < sourceClassCount)) {
@@ -86,6 +112,7 @@ void AiCombatDecision_UpdateTargetAssignment(WorldRuntimeContext *worldRuntime,A
     else {
       ArmyRuntime_ResolveCommandTarget(selectedTargetArmyRuntime,armyRuntime);
       armyRuntime->commandModeFlags = armyRuntime->commandModeFlags | ARMY_COMMAND_MODE_AI_COMBAT_TARGET;
+      AiImproved_TargetChoiceNoteAutoTarget(armyRuntime,selectedTargetArmyRuntime);
       /* shift 2 (a quarter of the time) when the target's class counter for this army's class is zero,
          see AiCombatTarget_EvaluateCandidateScore */
       armyRuntime->commandGeneration =
@@ -100,6 +127,16 @@ static bool AiCombat_PointsToModelRuntimeSlot(const ModelRuntimeSlot *pointer)
 {
   const uintptr_t distance = reinterpret_cast<uintptr_t>(pointer) - reinterpret_cast<uintptr_t>(g_ModelRuntimeSlots);
   return distance % sizeof(ModelRuntimeSlot) == 0 && distance / sizeof(ModelRuntimeSlot) < MODEL_RUNTIME_SLOT_COUNT;
+}
+
+
+/* open-thandor (KI v17 on 1.0.8): the checks of AiUnitGroup_SelectBestTargetModel for the repaired choice of the
+   improved AI - a candidate of the current pool with a definition and a root node (a live model). */
+static bool AiUnitGroup_CandidateIsLive(const ModelRuntimeSlot *candidate)
+{
+  return candidate != nullptr && AiCombat_PointsToModelRuntimeSlot(candidate) &&
+         candidate->definitionOrSavedId.runtimeDefinition != nullptr &&
+         candidate->rootModelNodeOrSavedOffset.modelNode != nullptr;
 }
 
 
@@ -204,28 +241,125 @@ void AiUnitGroup_AssignCollectedEntitiesToBestTarget()
   ModelRuntimeSlot *bestTargetModelRuntime;
   GameEntityRuntime *targetRuntime;
   ArmyRuntimeSlot *collectedArmy;
+  /* the repaired choice of the improved AI below */
+  uint32_t targetCandidateIndex;
+  ModelRuntimeSlot *candidateTargetModelRuntime;
+  uint32_t candidateClassScore;
 
   if (g_AiCollectedEntityCount < 2) {
+    /* Improved AI: a single idle unit takes position at the edge of the base */
+    AiImproved_PositionIdleDefenders(g_AiWorkspace14CollectedArmies,g_AiCollectedEntityCount);
     return;
   }
   collectedCount = g_AiCollectedEntityCount;
   collectedArmies = g_AiWorkspace14CollectedArmies;
   accumulatedScaleRatio = 0;
+  const uint32_t attackStrength = AiImproved_IsActive() ?
+       AiImproved_GroupAttackStrength(collectedArmies[0]->factionIndex,g_AiWorkspace01Count) :
+       (uint32_t)AI_UNIT_GROUP_ATTACK_STRENGTH;
   for (collectedIndex = 0; collectedIndex < collectedCount; collectedIndex++) {
     collectedConditionRatioQ12 =
          ModelRuntime_QueryHierarchyConditionRatioQ12(reinterpret_cast<RuntimeModelFactionPrefix *>(collectedArmies[collectedIndex])); /* the army slot header as the hierarchy metric view */
     accumulatedScaleRatio =
          accumulatedScaleRatio + (uint32_t)(collectedConditionRatioQ12 << 8) / (uint32_t)Q12_ONE;
-    if (accumulatedScaleRatio >= AI_UNIT_GROUP_ATTACK_STRENGTH) {
+    if (accumulatedScaleRatio >= attackStrength) {
       break;
     }
   }
   if (collectedIndex == collectedCount) {
+    /* Improved AI: too weak for an attack: the idle units take position at the edge of the base */
+    AiImproved_PositionIdleDefenders(collectedArmies,collectedCount);
     return;
   }
   assignedCommandGeneration = g_AiCommandGenerationCandidateBase;
 
   /* the group is strong enough: pick the target */
+  const FactionRuntimeIndex groupFactionIndex = collectedArmies[0]->factionIndex;
+  if (AiImproved_IsActive()) {
+    /* Improved AI: defence mode. A scouted hostile army about to overrun the base keeps the units at home. */
+    if (AiImproved_DefenceMode(groupFactionIndex)) {
+      AiImproved_PositionIdleDefenders(collectedArmies,collectedCount);
+      return;
+    }
+    /* Improved AI: near, weakly defended targets first; workspace 03 read with its real stride. A target the group
+       has no way to (path check) marks its area unreachable, and the next best one is tried, up to three. */
+    for (int attempt = 0;; attempt++) {
+      bestTargetModelRuntime = AiImproved_SelectGroupTarget(groupFactionIndex,collectedArmies,collectedCount,
+                                                            g_AiCombatTargetClassBaseScores);
+      if ((bestTargetModelRuntime == nullptr) ||
+          AiImproved_GroupCanReachTarget(groupFactionIndex,collectedArmies,collectedCount,bestTargetModelRuntime)) {
+        break;
+      }
+      if (attempt == 2) {
+        bestTargetModelRuntime = nullptr;
+        break;
+      }
+    }
+    if (bestTargetModelRuntime == nullptr) {
+      /* no target allowed (grace period) or none to damage: the idle units take position */
+      AiImproved_PositionIdleDefenders(collectedArmies,collectedCount);
+      return;
+    }
+    goto send_group;
+  }
+  /* Repairs / grace period (original AI): the same class choice without the targets the faction gave up or may
+     not attack yet, and (repairs) without targets none of the group's units can damage and with workspace 03 read
+     with its real 8-byte stride. */
+  if (AiImproved_RepairsActive() || AiImproved_GraceActive(groupFactionIndex)) {
+    const bool repairGroupChoice = AiImproved_RepairsActive();
+    /* repairs: a target without a way to it (path check) is marked unreachable and the choice repeated, up to
+       three times */
+    for (int attempt = 0; attempt < 3; attempt++) {
+      bestScore = 0;
+      bestTargetModelRuntime = nullptr;
+      if (g_AiWorkspace07Count != 0) {
+        for (targetCandidateIndex = 0; targetCandidateIndex < g_AiWorkspace07Count; targetCandidateIndex++) {
+          candidateTargetModelRuntime = g_AiWorkspace07Targets[targetCandidateIndex].modelRuntime;
+          if (!AiUnitGroup_CandidateIsLive(candidateTargetModelRuntime) ||
+              !AiImproved_GroupTargetAllowed(groupFactionIndex,candidateTargetModelRuntime) ||
+              (repairGroupChoice &&
+               AiImproved_CountGroupUnitsDamaging(collectedArmies,collectedCount,candidateTargetModelRuntime) == 0)) {
+            continue;
+          }
+          candidateClassScore = g_AiCombatTargetClassBaseScores
+                                  [candidateTargetModelRuntime->definitionOrSavedId.runtimeDefinition->runtimeClassId];
+          /* ties go to the later candidate, as in the original */
+          if (bestScore <= candidateClassScore) {
+            bestScore = candidateClassScore;
+            bestTargetModelRuntime = candidateTargetModelRuntime;
+          }
+        }
+      }
+      else {
+        const bool readRealStride = repairGroupChoice;
+        for (targetCandidateIndex = 0; targetCandidateIndex < g_AiWorkspace03Count; targetCandidateIndex++) {
+          candidateTargetModelRuntime = readRealStride ?
+              g_AiWorkspace03UnseenHostiles[targetCandidateIndex].modelRuntime.get() :
+              reinterpret_cast<AiTargetWorkspaceEntry *>(g_AiWorkspace03UnseenHostiles)[targetCandidateIndex].modelRuntime.get(); /* the quirk's stride */
+          if (!AiUnitGroup_CandidateIsLive(candidateTargetModelRuntime) ||
+              !AiImproved_GroupTargetAllowed(groupFactionIndex,candidateTargetModelRuntime) ||
+              (repairGroupChoice &&
+               AiImproved_CountGroupUnitsDamaging(collectedArmies,collectedCount,candidateTargetModelRuntime) == 0)) {
+            continue;
+          }
+          candidateClassScore = g_AiCombatTargetClassBaseScores
+                                  [candidateTargetModelRuntime->definitionOrSavedId.runtimeDefinition->runtimeClassId];
+          if (bestScore <= candidateClassScore) {
+            bestScore = candidateClassScore;
+            bestTargetModelRuntime = candidateTargetModelRuntime;
+          }
+        }
+      }
+      if ((bestScore == 0) || (bestTargetModelRuntime == nullptr)) {
+        return;
+      }
+      if (!repairGroupChoice ||
+          AiImproved_GroupCanReachTarget(groupFactionIndex,collectedArmies,collectedCount,bestTargetModelRuntime)) {
+        goto send_group;
+      }
+    }
+    return;
+  }
   targetCandidateCount = g_AiWorkspace07Count;
   targetCandidateRecords = g_AiWorkspace07Targets;
   if (g_AiWorkspace07Count == 0) {
@@ -264,7 +398,10 @@ void AiUnitGroup_AssignCollectedEntitiesToBestTarget()
   }
 
   /* send every collected army against the target model's owning army */
-  targetRuntime = AiUnitGroup_TargetArmyOf(bestTargetModelRuntime,bestScore);
+send_group:
+  /* the improved choice (goto above) comes without a class score, so its target is taken directly */
+  targetRuntime = (bestTargetModelRuntime != nullptr) ?
+                  bestTargetModelRuntime->ownerArmyRuntimeOrSavedOffset.entityRuntime : nullptr;
   /* Not in the original: a slot with a definition always has an owner; checked anyway, as the target is
      followed below. */
   if (targetRuntime == nullptr) {
@@ -272,8 +409,48 @@ void AiUnitGroup_AssignCollectedEntitiesToBestTarget()
   }
   collectedCount = g_AiCollectedEntityCount;
   collectedArmies = g_AiWorkspace14CollectedArmies;
+  if (AiImproved_IsActive()) {
+    /* Improved AI: the group leaves in waves, light units first (AiImproved_SortGroupLightFirst) */
+    AiImproved_SortGroupLightFirst(collectedArmies,collectedCount);
+  }
+  /* v17n (ki.ini wege_teilen): the group spreads over up to three routes of the map file's route network */
+  AiMapRouteVia splitRoutes[2];
+  const int splitRouteCount = AiImproved_SplitRoutesActive() ?
+       AiImproved_PlanSplitRoutes(groupFactionIndex,collectedArmies,collectedCount,bestTargetModelRuntime,splitRoutes) :
+       0;
   for (collectedIndex = 0; collectedIndex < collectedCount; collectedIndex++) {
     collectedArmy = collectedArmies[collectedIndex];
+    const uint32_t waveDelay = AiImproved_IsActive() ? AiImproved_AttackWaveDelay(collectedIndex,collectedCount) : 0;
+    const int splitRoute = splitRouteCount > 0 ? (int)(collectedIndex % (uint32_t)(splitRouteCount + 1)) : 0;
+    if (splitRoute > 0 &&
+        AiImproved_QueueGroupOrderVia(collectedArmy,targetRuntime,bestTargetModelRuntime,waveDelay,
+                                      &splitRoutes[splitRoute - 1])) {
+      /* a detour: joins the group now, drives through its route's points when its wave leaves, then attacks */
+      collectedArmy->assignedTargetArmyRuntime = Thandor_PointerToU32(targetRuntime);
+      collectedArmy->commandModeFlags = collectedArmy->commandModeFlags | ARMY_COMMAND_MODE_INTERRUPTED;
+      collectedArmy->aiUnitFlags = collectedArmy->aiUnitFlags | AI_UNIT_STATE94_GROUP_ASSIGNED;
+      collectedArmy->aiUnitState = 8;
+      collectedArmy->commandGeneration = assignedCommandGeneration;
+      continue;
+    }
+    if (waveDelay != 0 && AiImproved_QueueGroupOrder(collectedArmy,targetRuntime,bestTargetModelRuntime,waveDelay)) {
+      /* a later wave: joins the group now, its route is planned when its wave leaves */
+      collectedArmy->assignedTargetArmyRuntime = Thandor_PointerToU32(targetRuntime);
+      collectedArmy->commandModeFlags = collectedArmy->commandModeFlags | ARMY_COMMAND_MODE_INTERRUPTED;
+      collectedArmy->aiUnitFlags = collectedArmy->aiUnitFlags | AI_UNIT_STATE94_GROUP_ASSIGNED;
+      collectedArmy->aiUnitState = 8;
+      collectedArmy->commandGeneration = assignedCommandGeneration;
+      continue;
+    }
+    if (AiImproved_RepairsActive()) {
+      /* Repairs: the route to the target is only planned without ARMY_MOVEMENT_ROUTED and with the retry countdown
+         run out (ArmyRuntime_StartMoveCommandWithFallbackWaypoints). A unit that last made a routed move (rally
+         point, guard post) still has the flag, which the original clears only after this call, so such a unit
+         got the attack order without a route and stood still. Cleared first, as the player's orders do
+         (the selection commands). */
+      collectedArmy->movementStateFlags = collectedArmy->movementStateFlags & ~ARMY_MOVEMENT_ROUTED;
+      reinterpret_cast<ArmyMovementRuntime *>(collectedArmy)->retryCountdown = 0; /* the army slot as its movement view, as in units.cpp */
+    }
     ArmyRuntime_ResolveCommandTargetAndRoute(targetRuntime,collectedArmy);
     collectedArmy->assignedTargetArmyRuntime = Thandor_PointerToU32(targetRuntime); /* 32-bit format field: ArmyRuntimeSlot.assignedTargetArmyRuntime */
     collectedArmy->commandModeFlags = collectedArmy->commandModeFlags | ARMY_COMMAND_MODE_INTERRUPTED;
@@ -281,6 +458,9 @@ void AiUnitGroup_AssignCollectedEntitiesToBestTarget()
     collectedArmy->movementStateFlags = collectedArmy->movementStateFlags & ~ARMY_MOVEMENT_ROUTED;
     collectedArmy->aiUnitState = 8;
     collectedArmy->commandGeneration = assignedCommandGeneration;
+  }
+  if (AiImproved_AnyActive()) {
+    AiImproved_OnGroupAttack(groupFactionIndex,collectedArmies,collectedCount,bestTargetModelRuntime);
   }
 }
 
@@ -338,6 +518,9 @@ ArmyRuntimeSlot *AiCombatTarget_SelectBestCandidate
      else), any positive constant gives the same decisions and stays positive on 64-bit. */
   returnedSourceClassCount = AI_SOURCE_CLASS_COUNT_ZERO_SUM_LEFTOVER;
   if (sourceClassCount != 0) {
+    /* Repairs / grace period: the AI factions' units skip given-up targets, leave walls for last and, during the
+       grace period, the human players' buildings outside their own base. */
+    const bool adjustScores = AiImproved_AdjustsTargetsOf(sourceArmyRuntime);
     sourceModelNode = sourceArmyRuntime->modelNodeRuntime;
     searchRadiusQ12 = sourceArmyRuntime->weaponRangeQ12 + 4 * Q12_ONE;
     sourceDepthMask1 =
@@ -349,6 +532,7 @@ ArmyRuntimeSlot *AiCombatTarget_SelectBestCandidate
     sourceFactionIndex = sourceArmyRuntime->factionIndex;
     currentBestScore = 0;
     returnedSourceClassCount = sourceClassCount;
+    g_AiCombatTargetChoiceSource = AiImproved_TargetChoiceActive() ? sourceArmyRuntime : nullptr;
     for (; ownerNodeCursor != nullptr; ownerNodeCursor = ownerNodeCursor->nextNode) {
       if (ownerNodeCursor->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
         continue;
@@ -383,10 +567,24 @@ ArmyRuntimeSlot *AiCombatTarget_SelectBestCandidate
       if ((candidateArmyRuntime->terrainOccupancyMask0 & 2 << ((char)sourceFactionIndex * 2 & 31U)) == 0) {
         continue;
       }
+      /* v17i: towers take units and armed buildings, no other building, on their own (ki.ini) */
+      if (AiImproved_TowerSkipsTarget(sourceArmyRuntime,candidateArmyRuntime)) {
+        continue;
+      }
+      /* v18c: the player on the opposing side does not shoot at buildings in a grace period on its own */
+      if (AiImproved_GraceShieldsBuilding((FactionRuntimeIndex)sourceArmyRuntime->factionIndex,candidateArmyRuntime)) {
+        continue;
+      }
       candidateScore =
            AiCombatTarget_EvaluateCandidateScore
                      (currentBestScore,sourceClassCount,sourceDepthMask0,sourceDepthMask1,
                       candidateArmyRuntime,sourceArmyRuntime);
+      if (adjustScores) {
+        const uint32_t adjustedScore = AiImproved_AdjustTargetScore
+                           (sourceArmyRuntime,candidateArmyRuntime,(uint32_t)candidateScore);
+        /* v17l: the target choice tiers reach 2^30, the AI's x4 must not wrap into the negative */
+        candidateScore = (AiCandidateScore32)(adjustedScore > (uint32_t)INT32_MAX ? (uint32_t)INT32_MAX : adjustedScore);
+      }
       if (currentBestScore < candidateScore) {
         g_AiCombatTargetSelectedCommandGenerationRightShiftBits =
              g_AiCombatTargetCurrentCommandGenerationRightShiftBits;
@@ -395,6 +593,7 @@ ArmyRuntimeSlot *AiCombatTarget_SelectBestCandidate
       }
     }
   }
+  g_AiCombatTargetChoiceSource = nullptr;
   *outSourceClassCount = returnedSourceClassCount;
   return bestCandidateArmyRuntime;
 }
@@ -516,6 +715,11 @@ AiCandidateScore32 AiCombatTarget_EvaluateCandidateScore
             (int64_t)Q12_ONE);
   if (candidateCounterForSourceClass == 0) {
     candidateScore = candidateScore >> 2;
+  }
+  /* v17l (ki.ini zielwahl): armed targets and the attacker first, before the comparison with the best so far */
+  if (sourceArmyRuntime == g_AiCombatTargetChoiceSource) {
+    candidateScore = (uint32_t)AiImproved_TargetChoiceScore(sourceArmyRuntime,candidateArmyRuntime,
+                                                            (int32_t)candidateScore);
   }
   if (currentBestScore >= (int)candidateScore) {
     return candidateScore;

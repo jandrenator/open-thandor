@@ -10,6 +10,8 @@
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/debug/hooks.h>
+#include <thandor/gameplay/session/enemy_side.h>
+#include <thandor/ui/ingame/damage_flap.h>
 #include <thandor/gameplay/replay/runtime.h>
 #include <thandor/ui/ingame/key_bindings_overlay.h>
 
@@ -123,6 +125,9 @@ static bool InGameRuntime_RunSession(LevelAssetRuntimePrefix *levelAsset,
       /* FrontendSession_PeriodicTick keeps running under the in-game tick lock while the end movie plays */
       UiRuntime_SetSynchronizationHooks
                 (FrontendSession_PeriodicTick,&g_InGameStateTickSpinLock);
+      /* open-thandor v18 (ki.ini "gegenseite"): remembered while the world still stands - no campaign film, no
+         campaign progress, and afterwards back to the mission choice */
+      EnemySide_NoteSessionEndedWithMovie();
       Frontend_PlaySelectedEndMovie();
       OldUnitRuntime_RebuildScenarioReplayTables();
       /* open-thandor: a win marks the level done in the campaign progress file and keeps the carry-over tables
@@ -228,6 +233,7 @@ void InGameRuntime_ShutdownAndReleaseResources()
       UiRootStack_Pop(&inGameRoot->rootUi);
     }
     ObjectiveOverlay_DetachFromRoot(inGameRoot); /* open-thandor: the overlay node is not part of the freed root */
+    DamageFlap_DetachFromRoot(inGameRoot); /* open-thandor v18b: nor the damage flap's node */
     g_MemoryApi.free(inGameRoot);
     g_InGameRuntimeRoot = nullptr;
   }
@@ -394,6 +400,8 @@ bool InGameSession_CreateRoot(SelectionInfoEntitySlots *localPlayerInfoSlots,InG
   UiRootStack_Push(&g_InGameUiRootCallbacks,&inGameRoot->rootUi);
   /* open-thandor: the objective overlay node, linked after the push relocated and laid out the tree */
   ObjectiveOverlay_AttachToRoot(inGameRoot);
+  /* open-thandor v18b (ki.ini "schadensklappe"): the damage flap's node, linked into the side panel the same way */
+  DamageFlap_AttachToRoot(inGameRoot);
   *outRoot = inGameRoot;
   return true;
 }

@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/ai/technology.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 
 static UQ8 AiTechnologyCompatibility_ComputeAverageRuntimeRelationScaleQ8
               (ModelDefinitionRecordPrefix *candidateDefinition);
@@ -41,7 +42,12 @@ static AiTechnologyCandidateScore AiTechnologyScore_ComputeRuntimeClassCompatibl
         runtimeClassId != MODEL_RUNTIME_CLASS_17_DEPLOYING_GLIDER &&
         runtimeClassId != MODEL_RUNTIME_CLASS_19_WATER_SURFACE) {
       /* Original quirk: the original returns the definition pointer here, so every other class "scores"
-         with its record address (on x64 its low 32 bits). */
+         with its record address (on x64 its low 32 bits). The AI repairs and the improved AI give it a real score
+         instead. */
+      if (AiImproved_RepairsActive() || AiImproved_IsActive()) {
+        return static_cast<AiTechnologyCandidateScore>(
+             AiImproved_OtherTechnologyScore(technologyAsset->records[technologyId].baseCandidateScore));
+      }
       return static_cast<AiTechnologyCandidateScore>(reinterpret_cast<intptr_t>(candidateDefinition));
     }
     relationScaleQ8 = AiTechnologyCompatibility_ComputeAverageRuntimeRelationScaleQ8(candidateDefinition);
@@ -185,6 +191,10 @@ static AiTechnologyCandidateScore AiTechnologyScore_ComputeFactionScaledCandidat
     if ((technologyId == TEC_210_IMPROVE_XENITE_MINE_1) ||
        (technologyId == TEC_211_IMPROVE_XENITE_MINE_2)) {
       return g_TechnologyAsset->records[technologyId].baseCandidateScore;
+    }
+    /* open-thandor v18n pumpe_zuerst: Energy short for want of Tritium, the pump improvements come first */
+    if (AiImproved_PumpUpgradeWanted(factionIndex)) {
+      return g_TechnologyAsset->records[technologyId].baseCandidateScore * 4;
     }
     totalEnergyDemandQ4 =
          g_GameFactionRuntimeImage.records[factionIndex].suppliedEnergyDemandQ4 +
