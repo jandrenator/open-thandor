@@ -60,7 +60,9 @@ Alles hier ist in der Cloud für Windows gebaut, aber **nicht im Spiel getestet*
 
 ## 18o
 
-18o ist übernommen (Git-Bündel aus Jans Übergabe vom 02.12.2026): `zweite_basis` (Pionier zur freien Quelle am alten HQ-Platz einer besiegten Partei, dann HQ dort) und `tropfenform_ausfahren` (stehende Einheiten fahren aus dem Fünfeck vor dem Fabriktor), beide in der Gruppe Basisbau ab Stufe 2, dazu die erweiterte Aufzeichnung. Beides fehlt in der Rust-Fassung.
+18o ist übernommen (Git-Bündel aus Jans Übergabe vom 02.12.2026): `zweite_basis` (Pionier zur freien Quelle am alten HQ-Platz einer besiegten Partei, dann HQ dort) und `tropfenform_ausfahren` (stehende Einheiten fahren aus dem Fünfeck vor dem Fabriktor), beide in der Gruppe Basisbau ab Stufe 2, dazu die erweiterte Aufzeichnung.
+
+Seit 08.12.2026 sind `tropfenform` (aus 18n), `tropfenform_ausfahren` und `zweite_basis` auch in der Rust-Fassung (Commit b81818cf auf `jdnr-mods`, Paket `jdnr-fuer-ed-2026-12-08`, Seite „Computergegner“, Gruppe „Basisbau“, ab Stufe 2). Die erweiterte Aufzeichnung war dort schon drin.
 
 ## Reihenfolge
 
