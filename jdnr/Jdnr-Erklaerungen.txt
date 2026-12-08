@@ -462,6 +462,15 @@ Datei mods\gefecht.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       Einheiten und bewaffnete Gebaeude (Tuerme) als Ziel, keine Minen, Lager oder anderen Gebaeude. Auf ein
       Gebaeude schiessen sie, wenn du es ihnen befiehlst. aus = wie im Original. Nur im Einzelspiel.
 
+  Gruppe "Buendnisse halten"   [gruppe_buendnis, ab Werk an]
+    Wann ein Treffer Krieg bedeutet.
+
+    Buendnis halten   [buendnis_halten, ab Werk an]
+      Buendnis halten (aus Open Thandor Rust): an = ein Treffer bricht nie ein Buendnis. Mit einer anderen
+      Partei gibt es Krieg nur, wenn du (oder die KI) sie ausdruecklich angreifst, nicht durch einen
+      verirrten Schuss. Im Original erklaert schon ein Treffer den Krieg. Gilt fuer alle Parteien, auch die KI.
+      Nur im Einzelspiel.
+
 
 5. Spielhilfen
 --------------

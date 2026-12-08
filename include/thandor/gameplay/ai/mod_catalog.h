@@ -299,6 +299,11 @@ inline const ModSetting s_gefecht_zielwahl[] = {
      "Tuerme nur auf Einheiten: an = Geschuetztuerme (deine und die der KI) suchen sich von selbst nur\nEinheiten und bewaffnete Gebaeude (Tuerme) als Ziel, keine Minen, Lager oder anderen Gebaeude. Auf ein\nGebaeude schiessen sie, wenn du es ihnen befiehlst. aus = wie im Original. Nur im Einzelspiel."},
 };
 
+inline const ModSetting s_gefecht_buendnis[] = {
+    {"buendnis_halten","B\xfc""ndnis halten",ModKind::Switch,nullptr,"an","aus",
+     "Buendnis halten (aus Open Thandor Rust): an = ein Treffer bricht nie ein Buendnis. Mit einer anderen\nPartei gibt es Krieg nur, wenn du (oder die KI) sie ausdruecklich angreifst, nicht durch einen\nverirrten Schuss. Im Original erklaert schon ein Treffer den Krieg. Gilt fuer alle Parteien, auch die KI.\nNur im Einzelspiel."},
+};
+
 inline const ModSetting s_spielhilfen_bauen[] = {
     {"dicht_bauen","Deine Geb\xe4ude dicht bauen",ModKind::Switch,nullptr,"an","aus",
      "Dicht bauen (nur deine Gebaeude): an = deine Gebaeude, Tuerme und Mauern duerfen beim Bauen naeher\nan andere Gebaeude (3/4 des Abstands), sodass sie sich beruehren. Durchfahren koennen Einheiten dort\nnicht, sie fahren wie vorher drumherum. Die KI baut weiter mit dem alten Abstand. aus = wie im\nOriginal. Deine hohe Mauer laesst sich immer, auch mit aus, wie die anderen Mauern Stueck an Stueck\nbauen."},
@@ -355,6 +360,7 @@ inline const ModGroup s_wegfindung_groups[] = {
 inline const ModGroup s_gefecht_groups[] = {
     {"eigenbeschuss","Kein Eigenbeschuss","Schuesse treffen keine eigenen Einheiten. Gruppe aus = wie im Original.",true,s_gefecht_eigenbeschuss,1},
     {"zielwahl","Zielwahl","Welche Ziele Einheiten und Tuerme sich von selbst suchen.",true,s_gefecht_zielwahl,2},
+    {"buendnis","B\xfc""ndnisse halten","Wann ein Treffer Krieg bedeutet.",true,s_gefecht_buendnis,1},
 };
 
 inline const ModGroup s_spielhilfen_groups[] = {
@@ -394,7 +400,7 @@ inline const ModEntry MODS[] = {
     {"wegfindung",nullptr,"Wegfindung und Fahrt","Eigene Wegfindung und Fahrt (seit 17t). Gilt fuer alle Fahrzeuge, deine und die der KI, auf jeder Stufe,\nnur im Einzelspiel und nie mit \"Original Thandor\". Jeder Teil laesst sich einzeln abschalten.",
      true,true,s_wegfindung_lead,1,s_wegfindung_groups,4},
     {"gefecht",nullptr,"Gefecht","Gefecht (seit 18k, frueher die Mods Kein Eigenbeschuss und Spielregeln): wie Einheiten und Tuerme\nkaempfen. Gilt fuer alle Parteien, auch die KI, nur im Einzelspiel.",
-     true,true,nullptr,0,s_gefecht_groups,2},
+     true,true,nullptr,0,s_gefecht_groups,3},
     {"spielhilfen",nullptr,"Spielhilfen","Spielhilfen (seit 18k, frueher die Mods Bauhilfen, Schadensklappe, Zielplatz, Friedensvertrag und\nGegenseite, dazu Golrathen aus den Spielregeln). Nur im Einzelspiel.",
      true,true,nullptr,0,s_spielhilfen_groups,3},
     {"sandkasten",nullptr,"Sandkasten","Sandkasten (seit 18l eine Mod, vorher ein eigenes Testpaket mit sandkasten.ini): freies Bauen, z. B. um\nBasen von Hand zu bauen und zu zeigen, wie die KI sie bauen koennte. aktiv = an: jedes Spiel allein gegen den\nComputer ist ein Sandkasten; aktiv = aus (ab Werk): normales Spiel. Nie im Netzwerk, nie mit \"Original Thandor\".\nStrg+Alt+P: du spielst die naechste Partei (B springt zu ihrem Hauptquartier). Strg+Alt+L: ab da spielt die\nKI weiter (Frieden und unendliche Rohstoffe enden, Forschung bleibt). Strg+Alt+K oder Speichern im Spielmenue:\nKartenabbild (sandkasten_<karte>_<n>.txt und .bmp im Ordner kartenabbilder). Ein Sandkasten-Spiel laesst sich\nnicht speichern, und eine gewonnene Mission bekommt keinen Haken auf der Kampagnenkarte.",

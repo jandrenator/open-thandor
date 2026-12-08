@@ -112,6 +112,11 @@ bool AiImproved_ReverseActive();
    each other in a narrow section, the one behind waits instead of side-stepping, and a re-plan does not at once go
    round a member of the own column (Lines_SameMarch). Single player only, never with "Original Thandor". */
 bool AiImproved_ColumnActive();
+/* Taken over from Open Thandor Rust (gefecht.ini "buendnis_halten", default on): a hit on an allied party (relation
+   state 8 and up) never starts a war; with any other party only when the shooter was ordered to attack that party, not
+   from a stray shot (ShotRuntime_ApplyArmyHitRelationAndNotifications). Single player only, never with "Original
+   Thandor". */
+bool AiImproved_KeepAllianceActive();
 /* v17u: the own core of driving (gameplay/army/drive_own.h), ki.ini "kurven", "warten", "ankommen", "gleiter";
    single player only, never with "Original Thandor", every level */
 bool AiImproved_CurvesActive();

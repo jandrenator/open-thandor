@@ -184,6 +184,8 @@ struct AiImprovedSettings {
   bool arrive;              /* ankommen: next to a target friendlies occupy the unit has arrived */
   bool glider;              /* gleiter: a glider keeps its speed at a route point when the direction stays */
   bool spacing;         /* v17j: keep a gap to the unit ahead in narrow places (ArmyEvade_HoldForUnitAhead) */
+  bool keepAlliance;    /* buendnis_halten (from Open Thandor Rust, 6.12.2026): a hit starts no war between allies,
+                           with any other party only an explicit attack on it (ShotRuntime_ApplyArmyHit...) */
   bool towersOnlyUnits; /* v17i: towers pick units and armed buildings on their own, no other building
                            (AiImproved_TowerSkipsTarget) */
   bool wallsOpen;       /* v17m: walls lower for allied units too; a unit whose march ends at a wall that does not
@@ -281,6 +283,7 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     true,                       /* arrive */
     true,                       /* glider */
     false,                      /* spacing: off by default, did not help in the Sumpfland test of 19.11.2026 */
+    true,                       /* keepAlliance */
     true,                       /* towersOnlyUnits */
     true,                       /* wallsOpen */
     true,                       /* tritiumTempoFix */
@@ -658,6 +661,9 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"zielwahl") || !strcmp(key,"target_choice")) {
     if (AiImproved_ParseBool(value,&flag)) settings->targetChoice = flag;
+  }
+  else if (!strcmp(key,"buendnis_halten")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->keepAlliance = flag;
   }
   else if (!strcmp(key,"tuerme_nur_einheiten") || !strcmp(key,"towers_only_units")) {
     if (AiImproved_ParseBool(value,&flag)) settings->towersOnlyUnits = flag;
@@ -1508,6 +1514,7 @@ void AiImproved_LoadSettings()
     settings.record = false;
     settings.waves = false;
     settings.tightBuilding = false;
+    settings.keepAlliance = false;
     settings.towersOnlyUnits = false;
     settings.targetChoice = false;
     settings.wallsOpen = false;
@@ -11158,6 +11165,12 @@ bool AiImproved_GraceShieldsBuilding(FactionRuntimeIndex sourceFactionIndex,cons
   }
   const ModelDefinition *definition = AiImproved_RootDefinition(targetArmyRuntime);
   return definition != nullptr && definition->accelerationPerTick == 0 && AiImproved_GraceActive(targetFaction);
+}
+
+bool AiImproved_KeepAllianceActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().keepAlliance && AiImproved_SinglePlayer() &&
+         !OriginalMode_IsOn();
 }
 
 bool AiImproved_TowerSkipsTarget(const ArmyRuntimeSlot *sourceArmyRuntime,const ArmyRuntimeSlot *candidateArmyRuntime)

@@ -30,7 +30,7 @@ Viele Rust-Commits sind selbst Übernahmen aus 1.0.8 Jdnr. Sie sind hier schon d
 | W1 | **Kolonne**: Fahrzeuge eines Marschbefehls halten sich nicht für Gegenverkehr; der Hintere wartet; vor Engstellen kein Warten auf die eigene Kolonne | 0051 | mittel | wegfindung.ini `kolonne`, ab Werk an |
 | W2 | Kolonne: kein langer Umweg um eigene Fahrzeuge | 0052 | klein | gehört zu `kolonne` |
 | W3 | **Linien**: eine Gruppe fährt versetzt an mehreren Punkten auf die Linie statt alle am selben | 0037 | klein | gehört zu `linien` |
-| K1 | **Bündnis halten**: ein Treffer bricht kein Bündnis; Krieg mit Freunden nur bei ausdrücklichem Angriff (in 18n nicht gefunden, erst prüfen) | 0027 | klein | gefecht.ini `buendnis_halten` |
+| K1 | **Bündnis halten**: ein Treffer bricht kein Bündnis; Krieg mit Freunden nur bei ausdrücklichem Angriff (in 18n/18o nicht vorhanden) | 0027 | klein | gefecht.ini `buendnis_halten` |
 | W4 | **Zurücksetzen**: mit dem Heck voraus höchstens 2 s am Stück, danach 2 s nur vorwärts | 0025 | klein (erst messen, ob 1.0.8 Jdnr länger rückwärts fährt) | gehört zu `zuruecksetzen` |
 | B1 | **Punkte-Anzeige** in kleinem Fenster, helle Schrift mit Kontur, wächst mit der Oberfläche | 0057 | klein | spielhilfen.ini `punkte_fenster`, ab Werk an |
 | B2 | **Maus im Fenster halten** in der Schlacht (Rand-Schieben bei mehreren Monitoren), frei bei Menü, Pause, Alt-Tab | 0060 | klein | spielhilfen.ini `maus_im_fenster`, ab Werk an |
@@ -54,6 +54,7 @@ Alles hier ist in der Cloud für Windows gebaut, aber **nicht im Spiel getestet*
 | W2 | gebaut, vereinfacht | 1.0.8 kennt keine ganze Route zum Vergleichen (der Planer liefert nur den nächsten Wegpunkt). Statt „Umweg höchstens 1,5-mal so lang“ wartet der Hintere 3 s statt 1,5 s auf die eigene Kolonne, bevor er neu plant. |
 | W3 | gebaut | Gleich wie Rust: 2 bis 4 Schritte zu 4,5 Feldern hinter dem nächsten Linienpunkt auffahren (die Linien von 1.0.8 Jdnr kommen aus `ki-plaetze`, die von Rust aus der Karte). |
 | W4 | gebaut | Gilt für beide Arten des Zurücksetzens (festgesessen und Platz machen). Nach 2 s fährt ein Fahrzeug auf einer Linie wieder zu seinem Linienpunkt, sonst plant das Spiel neu. Wie lange 1.0.8 Jdnr bisher rückwärts fuhr, ist nicht gemessen. |
+| K1 | gebaut | In 18n/18o nicht vorhanden, darum neu: neue Gruppe „Bündnisse halten“ in gefecht.ini. Ein Treffer bei einem Verbündeten (Beziehung 8 und höher) bricht kein Bündnis; mit jeder anderen Partei gibt es Krieg nur nach ausdrücklichem Angriffsbefehl auf sie. |
 
 ## 18o
 

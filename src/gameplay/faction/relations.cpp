@@ -986,7 +986,14 @@ void ShotRuntime_ApplyArmyHitRelationAndNotifications(ModelRuntimeSlot *targetMo
           /* open-thandor: a human hit on an AI building ends that AI's grace period */
           AiImproved_OnHostileHit(targetModelRuntime,shooterArmy);
         }
-        else if ((!Any(shooterArmy->commandModeFlags & ARMY_COMMAND_MODE_TARGET_ARMY) ||
+        else if (!(AiImproved_KeepAllianceActive() &&
+                   (7 < GameFactionRuntime_GetPackedStateNibble(targetFactionIndex,shooterFactionIndex) ||
+                    !(Any(shooterArmy->commandModeFlags & ARMY_COMMAND_MODE_TARGET_ARMY) &&
+                      shooterArmy->commandTargetArmyRuntime != nullptr &&
+                      targetFactionIndex == shooterArmy->commandTargetArmyRuntime->factionIndex))) &&
+                 /* open-thandor Jdnr (gefecht.ini "buendnis_halten"): no war with an ally over a hit, with any other
+                    party only after an explicit attack on it */
+                 (!Any(shooterArmy->commandModeFlags & ARMY_COMMAND_MODE_TARGET_ARMY) ||
                   (shooterArmy->commandTargetArmyRuntime != nullptr &&
                    targetFactionIndex == shooterArmy->commandTargetArmyRuntime->factionIndex)) &&
                  99 < (int)((g_GameFactionRuntimeImage.tail.simulationTick * 2 -
