@@ -52,6 +52,8 @@ Alles hier ist in der Cloud für Windows gebaut, aber **nicht im Spiel getestet*
 |---|---|---|
 | W1 | gebaut | `Lines_SameMarch` (lines.cpp): Ziel = Endziel der Linienfahrt, sonst Bewegungsziel; Ziele ≤ 12 Felder, gleiche Richtung. Wirkt in Engstellen (`hintereinander`), beim Zurücksetzen und beim Warten (`warten`, drive_own.cpp). Crankerers Wegfindung bleibt unverändert. |
 | W2 | gebaut, vereinfacht | 1.0.8 kennt keine ganze Route zum Vergleichen (der Planer liefert nur den nächsten Wegpunkt). Statt „Umweg höchstens 1,5-mal so lang“ wartet der Hintere 3 s statt 1,5 s auf die eigene Kolonne, bevor er neu plant. |
+| W3 | gebaut | Gleich wie Rust: 2 bis 4 Schritte zu 4,5 Feldern hinter dem nächsten Linienpunkt auffahren (die Linien von 1.0.8 Jdnr kommen aus `ki-plaetze`, die von Rust aus der Karte). |
+| W4 | gebaut | Gilt für beide Arten des Zurücksetzens (festgesessen und Platz machen). Nach 2 s fährt ein Fahrzeug auf einer Linie wieder zu seinem Linienpunkt, sonst plant das Spiel neu. Wie lange 1.0.8 Jdnr bisher rückwärts fuhr, ist nicht gemessen. |
 
 ## 18o
 
