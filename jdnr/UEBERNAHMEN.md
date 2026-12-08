@@ -1,6 +1,6 @@
 # Übernahmen aus Open Thandor Rust (Jdnr) nach Open Thandor 1.0.8 Jdnr
 
-Grundlage: Paket `jdnr-fuer-ed-2026-12-07` (72 Commits auf Eds open-thandor-rust, Stand 07.12.2026) und dieser Zweig (`jdnr`, Stand 18n).
+Grundlage: Paket `jdnr-fuer-ed-2026-12-07` (72 Commits auf Eds open-thandor-rust, Stand 07.12.2026) und dieser Zweig (`main`, Stand 18o).
 Viele Rust-Commits sind selbst Übernahmen aus 1.0.8 Jdnr. Sie sind hier schon da.
 
 ## Schon in 1.0.8 Jdnr (Ursprung der Rust-Fassung)
@@ -55,7 +55,7 @@ Alles hier ist in der Cloud für Windows gebaut, aber **nicht im Spiel getestet*
 
 ## 18o
 
-Die Quelle von 18o gibt es nicht mehr; Grundlage ist 18n, alles Neuere kommt aus der Rust-Fassung. Laut Abgleich vom 04.12.2026 kam in 18o nur der Schalter `tropfenform_ausfahren` dazu (neben `tropfenform`); was er genau tut, ist nicht beschrieben. Er fehlt auch in der Rust-Fassung.
+18o ist übernommen (Git-Bündel aus Jans Übergabe vom 02.12.2026): `zweite_basis` (Pionier zur freien Quelle am alten HQ-Platz einer besiegten Partei, dann HQ dort) und `tropfenform_ausfahren` (stehende Einheiten fahren aus dem Fünfeck vor dem Fabriktor), beide in der Gruppe Basisbau ab Stufe 2, dazu die erweiterte Aufzeichnung. Beides fehlt in der Rust-Fassung.
 
 ## Reihenfolge
 

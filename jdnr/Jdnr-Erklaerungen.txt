@@ -38,7 +38,9 @@ Datei mods\jdnr.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
     Deine Befehle aufzeichnen   [aufzeichnung, ab Werk aus]
       Aufzeichnung: an = deine eigenen Befehle (Fahren, Angreifen, Bauen, Kaufen, Forschen, Diplomatie)
       kommen in eine eigene Datei im Ordner protokolle (Name des Protokolls mit _spieler), dazu alle
-      5 Minuten dein Stand. Nur fuer die Auswertung, das Spiel aendert sich dadurch nicht. an oder aus.
+      5 Minuten dein Stand. Seit 18o auch jedes neue Fahrzeug und Gebaeude ("Neu:"), jedes verlorene
+      ("Verloren:", mit der Partei, die es zerstoert hat), was du beim Gegner zerstoerst ("Zerstoert:") und alle
+      5 Minuten die Bilanz. Nur fuer die Auswertung, das Spiel aendert sich dadurch nicht. an oder aus.
 
     Wege-Protokoll   [wege_protokoll: aus|blockiert|alle, ab Werk aus]
       Wege-Protokoll: schreibt in die Protokolldatei, was die Wegsuche gemacht hat.
@@ -256,6 +258,19 @@ Gespeichert in thandor.ini, Abschnitt [ki]. Nur in der eigenen Ausgabe (nicht in
       Darin kein Gebaeude, kein Wasser, kein Steilhang (mehr als 0,45 Hoehe je Feld), alles befahrbar. Passt
       das nicht, dreht die KI das Tor oder sucht einen anderen Platz; erst nach 3 Minuten nimmt sie den letzten
       Ausweg. Kommt zu "Tore nicht zum Hang" dazu. Ab Stufe 2.
+
+    Einheiten fahren aus der Tropfenform   [tropfenform_ausfahren, ab Werk an]
+      Aus der Tropfenform fahren (seit 18o, nur mit tropfenform = an): steht eine Einheit der KI still im
+      Fuenfeck vor einem Fabriktor (nicht in einer Angriffsgruppe, kein Pionier, kein Flugzeug), faehrt sie
+      heraus: auf einen eigenen Platz im Sammelplatz, wenn es einen gibt, sonst 2 Felder hinter die Spitze
+      des Fuenfecks. Jede Einheit hoechstens alle 20 Sekunden. Ab Stufe 2.
+
+    Zweite Basis nach einem Sieg   [zweite_basis, ab Werk an]
+      Zweite Basis (seit 18o): ist eine Partei aus dem Spiel, gruendet die KI dort, wo deren HQ stand, eine
+      zweite Basis: zuerst faehrt der Pionier zu einer freien Quelle im Umkreis von 14 Feldern (mit Mine oder
+      Pumpe daneben), dann baut sie dort ein HQ, sobald das Lager seinen Preis hat. Nicht, wo eine andere
+      Partei schon ein HQ oder eine Pionierbasis hat, und nicht im Land einer anderen Partei. Weitere Gebaeude
+      baut die KI wie bisher bei der Hauptbasis. Ab Stufe 2.
 
     Kaufliste jedes Mal neu   [kaufliste, ab Werk an]
       Kaufliste: die KI plant ihre Einkaeufe in jedem Durchgang neu. Im Original behielt sie nach einem

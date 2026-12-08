@@ -1,0 +1,1609 @@
+Open Thandor - Testversion 18o (eigene Ausgabe), 02.12.2026
+===========================================================
+
+Enthaelt alles aus 18n-eigen. Neu: die zwei Teile, die in 18n noch
+fehlten: die zweite Basis nach einem Sieg und Einheiten, die von selbst
+aus der Tropfenform vor dem Fabriktor fahren.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + Jdnr 18o"
+(mit deiner KI "+ KI", mit Sandkasten "+ Sandkasten").
+
+WICHTIG: Gebaut und ausserhalb des Spiels geprueft, im Spiel NICHT
+getestet.
+
+
+NEU IN 18o
+----------
+Beide Schalter stehen unter Optionen -> Jdnr -> Computergegner, Gruppe
+Basisbau. Ab Werk an, ab Stufe 2, nur im Einzelspiel.
+
+BQ. Zweite Basis nach einem Sieg (Gruppe Basisbau, "zweite_basis")
+   - Ist eine Partei aus dem Spiel, ist ihr Land frei. Die KI gruendet
+     dort, wo deren Haupt-HQ stand, eine zweite Basis.
+   - Zuerst faehrt ihr Pionier zu einer freien Quelle im Umkreis von
+     14 Feldern um den alten HQ-Platz, auch wenn das weit weg ist, und
+     setzt Mine oder Pumpe daneben (Geleitschutz faehrt mit).
+   - Steht dort ein Gebaeude der KI, baut sie ein HQ dazu, sobald 2500
+     Xenit im Lager sind, so nah am alten HQ-Platz wie moeglich.
+   - Nicht, wo eine andere Partei schon ein HQ oder eine Pionierbasis
+     hat, nicht im Land einer anderen Partei. Gibt es mehrere freie
+     Plaetze, nimmt sie den naechsten zur eigenen Basis.
+   - Weitere Gebaeude baut die KI wie bisher bei der Hauptbasis.
+   - Protokoll: "zweite Basis bei x/y (wo Partei n ihr HQ hatte): ..."
+
+BR. Aus der Tropfenform fahren (Gruppe Basisbau, "tropfenform_ausfahren")
+   - Steht eine Einheit der KI still im Fuenfeck vor einem Fabriktor
+     (nicht in einer Angriffsgruppe, kein Pionier, kein Flugzeug), faehrt
+     sie heraus: auf einen eigenen Platz im Sammelplatz, wenn es einen
+     gibt, sonst 2 Felder hinter die Spitze des Fuenfecks.
+   - Jede Einheit hoechstens alle 20 Sekunden. Nur mit tropfenform = an.
+   - Protokoll (hoechstens einmal je Minute): "Einheit n stand vor dem
+     Fabriktor bei x/y, faehrt nach x/y".
+
+Gebaut mit GCC 13 (statt GCC 15).
+
+
+NEU IN 18n
+----------
+Die neuen Schalter stehen unter Optionen -> Jdnr -> Computergegner, der
+Ausgleich unter Spielhilfen. Alle gelten nur im Einzelspiel; Stufe 0
+bleibt Original.
+
+BE. Foerderung der KI je Stufe (Gruppe Waffen und Technik, "foerderung")
+   - Minen und Pumpen der KI foerdern mehr Xenit und Tritium:
+     Stufe 1 x1,25 / 2 x1,5 / 3 x2 / 4 x2,5 / 5 x3 / 6 x4 / 7 x6.
+   - Ab Werk "stufe" (diese Werte). Du kannst auch eine feste Zahl
+     waehlen (1 bis 10), die dann fuer jede Stufe ab 1 gilt; 1 = Original.
+   - Deine eigene Foerderung aendert sich dadurch nicht.
+   - Vorher: Stufe 2 bis 7 80, 100, 130, 160, 180, 200 %, Stufe 1 nichts.
+
+BF. Ausgleich (Mod Spielhilfen, Gruppe Bauen und Foerdern, "ausgleich")
+   - Jede der zwei Verbesserungen deiner Xenit-Mine und deiner
+     Tritiumpumpe bringt mehr als im Original, je nach KI-Stufe:
+     Stufe 1-2 je +35 %, 3-4 je +50 %, 5-6 je +75 %, 7 je +100 %.
+   - Nur fuer dich, nicht fuer die KI, und nur mit den Computergegnern
+     dieser Ausgabe ab Stufe 1. Ab Werk an.
+
+BG. Turmlimit und Energie fuer Tuerme (Gruppe Basisbau, "turmlimit")
+   - Die Turmzahl der Stufe (Stufe 2-7: 5, 7, 9, 11, 13, 15) gilt fuer
+     die Basis. Minen und Pumpen ausserhalb der Basis bekommen je 1 Turm,
+     wo dort schon gekaempft wurde bis zu 3, zusammen hoechstens noch
+     einmal die Turmzahl der Stufe.
+   - Alle Tuerme zusammen nie mehr als das Dreifache der Stufenzahl,
+     auch im Alarm (vorher gab es im Alarm keine Grenze).
+   - Radarturm und Laserspulen zaehlen extra.
+   - Vor jedem Turm prueft die KI, ob seine Energie noch reicht (die Zahl,
+     die das Spiel beim Bauen zeigt, 2 bis 11). Sonst wartet der Turm, und
+     fehlen Kraftwerke, kommt zuerst ein Kraftwerk.
+
+BH. Pumpe verbessern zuerst (Gruppe Waffen und Technik, "pumpe_zuerst")
+   - Fehlt Energie, weil das Tritium nicht reicht, erforscht die KI zuerst
+     "Tritiumpumpe verbessern 1", dann "2". Nur wenn schon eine Pumpe
+     steht.
+
+BI. Wache statt Turm (Gruppe Basisbau, "wachen_statt_tuerme")
+   - Wartet ein Turm auf Energie oder findet er keinen Bauplatz, stellt die
+     KI eine freie bewaffnete Einheit als Wache dorthin (an die ferne Mine
+     oder Pumpe, sonst etwa 10 Felder vor die Basis Richtung Gegner).
+   - Sie bleibt, bis der Turm gebaut werden kann (hoechstens 3 Minuten
+     nach dem letzten Warten). Immer nur eine Wache je Partei.
+
+BK. Eine Hauptfabrik (Gruppe Waffen und Technik, "eine_hauptfabrik")
+   - Die KI baut nur eine Art schwerer Fabrik, passend zum Gesehenen:
+     Panzer schlagen Walker, Walker schlagen Gleiter, Gleiter schlagen
+     Panzer; nichts gesehen = Panzerfabrik.
+   - Eine zweite schwere Fabrik (dieselbe oder eine andere Art) nur, wenn
+     die Energie reicht. Die zweite ist die Art, die gegen das Gesehene
+     besser ist, sonst die, die den Schwachpunkt der Hauptfabrik deckt.
+     Eine alte Hauptfabrik dieser Art bleibt beim Wechsel als zweite stehen.
+   - Wechsel erst nach 20 Minuten und 10 Einheiten, und nur wenn die KI in
+     den letzten 10 Minuten weniger zerstoert hat, als ihre Einheiten
+     gekostet haben. Die alte Fabrik wird abgerissen, sobald die neue steht
+     und 1500 Xenit da sind.
+   - Leichte Waffenfabrik, Hafen und Flughafen bleiben wie bisher. Schwere
+     Fabriken anderer Art, die schon beim Start stehen, bleiben auch.
+
+BL. Neue Einheiten zum Sammelplatz (Gruppe Basisbau,
+    "sammelpunkt_einheiten")
+   - Jede neue Kampfeinheit der KI faehrt einmal auf den Sammelplatz vor
+     dem HQ (jede auf einen eigenen Platz), statt vor dem Fabriktor zu
+     stehen. Nur mit sammelplatz = an.
+
+BM. Geleitschutz fuer den Pionier (Gruppe Angriff, "geleitschutz")
+   - Faehrt der Pionier los, begleiten ihn Stufe + 2 Einheiten (Stufe 2: 4,
+     Stufe 7: 9): freie bewaffnete Einheiten aus der Naehe. Fehlen welche,
+     kauft die KI sie: Stufe 2-3 Dachs oder Wolf, 4-5 Panther, Hornisse
+     oder Orang, 6-7 Gorilla, Hummel oder Goliath (wenn erforscht, sonst
+     die naechst schwaecheren).
+   - 2 Felder vor ihm Richtung Ziel, nie mehr als 5 Felder weg. Am neuen
+     Platz Wache, bis ein Turm steht (hoechstens 5 Minuten).
+
+BN. Beschuss bekannter Stellungen (Gruppe Angriff, "beschuss")
+   - Haubitze, Moerser und Artillerie der KI nehmen einen gesehenen Turm in
+     ihrer Reichweite zuerst als Ziel. Nicht auf deine Gebaeude waehrend
+     der Schonfrist.
+
+BO. Konter nach Verlusten (Gruppe Angriff, "konter_verluste")
+   - Verliert die KI eine Einheit, waehlt sie ihre Waffen staerker gegen
+     die Art, die sie zerstoert hat (bisher nur gegen das, was sie sieht).
+
+BP. Tropfenform vor dem Fabriktor (Gruppe Basisbau, "tropfenform")
+   - Vor jedem Fabriktor bleibt ein Fuenfeck frei: so breit wie die Fabrik
+     plus 2 Felder je Seite, 1 Feld gerade, dann spitz bis 8 Felder vor
+     dem Tor. Kein Gebaeude, kein Wasser, kein Steilhang darin.
+   - Sonst dreht die KI das Tor oder sucht einen anderen Platz; nach
+     3 Minuten nimmt sie den letzten Ausweg.
+
+BJ. Gruppen ausblenden (aus 18m)
+   - Steht in einer Mod-Datei "gruppe_<name> = weg", ist die Gruppe aus
+     und im Menue nicht mehr zu sehen.
+
+NOCH NICHT DRIN (in 18o nachgeholt, siehe oben):
+   - Zweite Basis nach einem Sieg
+   - Bei der Tropfenform fahren parkende Einheiten noch nicht von selbst
+     aus dem Fuenfeck; die KI baut nur nicht hinein.
+
+
+NEU IN 18l
+----------
+BB. Sandkasten als Mod (mods\sandkasten.ini)
+   - Kein eigenes Paket und keine sandkasten.ini mehr: der Sandkasten ist
+     in jeder thandor.exe drin und eine Mod wie die anderen.
+   - Optionen -> Jdnr -> Sandkasten: "Mod aktiv" = an heisst, jedes Spiel
+     allein gegen den Computer ist ein Sandkasten. Ab Werk aus.
+   - Gruppen: Forschung und Vorrat (alles erforscht, Xenit/Tritium und
+     Energie unendlich), Gegner (KI baut nicht, Frieden), Sicht (alles
+     sehen). Tasten wie bisher: Strg+Alt+P naechste Partei, Strg+Alt+L KI
+     spielt weiter, Strg+Alt+K Kartenabbild.
+   - Im Hauptmenue steht dann "+ Sandkasten".
+
+BC. Keine ki.ini mehr
+   - Die Werte der Computergegner stehen jetzt in der thandor.ini des
+     Spiels (Abschnitt [ki]). Du stellst sie nur noch im Spiel ein:
+     Optionen -> Jdnr -> Computergegner, die Stufe auch mit dem Regler.
+   - Das Setup bringt noch eine ki.ini mit: beim ersten Start uebernimmt
+     das Spiel sie und loescht die Datei. Deine alte ki.ini wird so
+     uebernommen und bleibt als ki.ini.alt liegen.
+   - Computergegner im Setup abgewaehlt: das Setup schreibt in die
+     thandor.ini "installiert = aus", dann spielt die Original-KI.
+
+BD. Jdnr-Erklaerungen.txt
+   - Neben dem Spiel: was jeder Schalter tut, nach Mods und Gruppen
+     sortiert, mit dem Namen in der Datei und dem Wert ab Werk.
+
+Bitte beim Testen darauf achten:
+   1. Nach dem ersten Start: ki.ini weg (ki.ini.alt da), in der
+      thandor.ini ein Abschnitt [ki] mit "installiert = an" und deinen
+      Werten (z. B. stufe)? Hauptmenue "+ KI"?
+   2. Optionen -> Jdnr -> Computergegner: Werte aendern, Spiel beenden,
+      neu starten - sind die Werte noch da?
+   3. Sandkasten: Mod aktiv an -> Hauptmenue "+ Sandkasten", Mission
+      starten: alles erforscht, Rohstoffe unendlich, KI baut nicht.
+      Mod aus -> normales Spiel.
+
+
+Open Thandor - Testversion 18k (eigene Ausgabe), 30.11.2026
+===========================================================
+
+Enthaelt alles aus 18j-eigen. Neu: weniger Mods, die Schalter in
+Gruppen, Forschung nur unter Verbuendeten, neutraler Name.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + Jdnr 18k",
+mit deiner KI (ki.ini da) "Open Thandor 1.0.8 + Jdnr 18k + KI".
+
+WICHTIG: Gebaut und ausserhalb des Spiels geprueft (Tests fuer Mods,
+Gruppen und Umzug), im Spiel NICHT getestet.
+
+
+NEU IN 18k
+----------
+AV. Vier Mods statt neun, mit Gruppen
+   - mods\jdnr.ini        Hauptmod: Fehlerbehebungen, Protokolle
+   - mods\wegfindung.ini  Wegfindung und Fahrt: Auswahl Crankerer oder
+                          Jandrenator, Gruppen Wegsuche, Fahren,
+                          Platz machen, Versuche (ab Werk aus)
+   - mods\gefecht.ini     Gefecht: Kein Eigenbeschuss, Zielwahl
+   - mods\spielhilfen.ini Spielhilfen: Bauen, Anzeigen und Bedienung
+                          (Schadensklappe, Zielplatz, Friedensvertrag,
+                          Golrathen), Gegenseite (ab Werk aus)
+   - Jede Gruppe hat einen Schalter (in der Datei gruppe_... = an/aus).
+     Gruppe aus = alles darin wie im Original.
+   - Optionen -> Jdnr: Uebersicht -> Mod -> Gruppe. Auf der Seite einer
+     Mod: Klick auf den Namen einer Gruppe = einzeln einstellen, Klick
+     auf an/aus = ganze Gruppe. "Zurueck" geht eine Ebene hoch.
+     "Standardwerte" gilt fuer die Seite, auf der du gerade bist.
+
+AW. KI-Module stecken jetzt in der ki.ini
+   - Als Gruppen der Computergegner: Angriff, Waffen und Technik,
+     Basisbau, Land und Karte. Ohne ki.ini gibt es sie nicht (die
+     GitHub-Mods brauchen sie nicht).
+   - "Geteilte Wege" (Versuch) ist von der Wegfindung zur KI gewandert,
+     "Mauern oeffnen sich fuer Verbuendete" von den Spielregeln zur
+     Wegfindung (Platz machen), "Golrathen waehlbar" zu den Spielhilfen.
+
+AX. Eigenbeschuss neu beschriftet
+   - Gruppe "Kein Eigenbeschuss" an: "Schuesse fliegen durch" = eigene
+     (deine Einheiten) oder verbuendete (auch die der Verbuendeten).
+     Gruppe aus = wie im Original. Bisher hiess "aus", dass Schuesse
+     durchfliegen - das war verdreht.
+
+AY. Forschung teilen nur unter Verbuendeten
+   - Bisher ab "befreundet". Jetzt erst ab "verbuendet", dann bekommt
+     jede Partei alles, was die andere hat, auch ohne Gegenleistung
+     (vier Forschungen je Richtung und Durchlauf, also nach wenigen
+     Sekunden alles). Im Original wird unter Verbuendeten nur Stueck
+     gegen Stueck getauscht.
+
+AZ. Umzug deiner Einstellungen (einmal, beim ersten Start)
+   - Die Werte aus den alten Mod-Dateien (ki-module, schadensklappe,
+     friedensvertrag, zielplatz, eigenbeschuss, gegenseite, bauen,
+     spielregeln) kommen in die neuen Dateien. Was du in 18j nicht
+     hattest, ist danach aus. Die alten Dateien bleiben als *.ini.alt.
+   - Auch jdnr.ini, wegfindung.ini und ki.ini bekommen die Gruppen;
+     ihre alten Fassungen bleiben als *.ini.alt.
+
+BA. Kleinigkeiten
+   - Aufzeichnung deiner Befehle ist ab Werk aus (nur neue Dateien;
+     deine bisherige Einstellung bleibt).
+   - Protokoll: die erste Zeile nennt auch die Gruppen, die aus sind,
+     die naechste alle Werte, die vom Standard abweichen.
+
+Bitte beim Testen darauf achten:
+   1. Steht im Hauptmenue "Jdnr 18k" (mit ki.ini "+ KI")?
+   2. Optionen -> Jdnr: Uebersicht mit 3 Mods; je Mod die Gruppen;
+      je Gruppe die Einzelschalter; Zurueck geht eine Ebene hoch.
+   3. Nach dem ersten Start: liegen mods\gefecht.ini und
+      mods\spielhilfen.ini da, die alten als .alt? Stimmen die Werte?
+   4. Computergegner: unten die vier Gruppen der KI.
+
+
+Open Thandor - Testversion 18j (eigene Ausgabe), 30.11.2026
+===========================================================
+
+Enthaelt alles aus 18i-eigen. 18j behebt die zwei Fehler aus dem
+Testlauf vom 30.11. (claude/testlauf-18i-ergebnis.md).
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + KI 18j-eigen".
+
+Die Mod-Dateien (Ordner mods) und die ki.ini sind gleich wie in 18i.
+
+
+NEU IN 18j
+----------
+AT. Titel ueber dem Stufen-Regler
+   - Statt eines leeren Kaestchens steht jetzt "Computergegner: Stufe 3 -
+     normal". Ursache: das Feld las den Text als Nummer eines
+     Spieltextes, nicht als Text (fehlende Markierung UI_LABEL_TEXT_IS_STREAM).
+     Mit dem Software-Renderer hatte das nichts zu tun.
+
+AU. Knopf "Jdnr" ohne Hauptmod
+   - Fehlt mods\jdnr.ini, ist der Knopf jetzt ganz weg (bisher grau).
+
+Bitte beim Testen darauf achten:
+   1. Missionsbeschreibung: ist der Titel "Computergegner: Stufe n - Name"
+      lesbar und aendert er sich beim Verschieben?
+   2. Ohne jdnr.ini: kein Knopf "Jdnr" in den Optionen?
+
+
+Open Thandor - Testversion 18i (eigene Ausgabe), 30.11.2026
+===========================================================
+
+Enthaelt alles aus 18h-eigen. Neu: die Hauptmod "Jdnr", Crankerers
+Wegfindung wieder waehlbar, Protokolle mit den aktiven Mods.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + KI 18i-eigen".
+
+WICHTIG: Gebaut und ausserhalb des Spiels geprueft, im Spiel NICHT
+getestet (Wine laeuft in meiner Umgebung nicht, die Spieldaten fehlen).
+
+
+NEU IN 18i
+----------
+AP. Hauptmod Jdnr (mods\jdnr.ini)
+   - Ohne sie laeuft alles wie Open Thandor 1.0.8: keine Mod, keine
+     KI-Ausgabe, kein Knopf. Uebergangsweise, bis Open Thandor selbst
+     Mods einbinden kann.
+   - Mit ihr steht in den Optionen unter "Tastatur" der Knopf "Jdnr"
+     (bisher "Mods"). Der Knopf "KI & Mods ..." auf der Seite Erweitert
+     ist weg, dort ist wieder Crankerers Haekchen "Verbesserte Wegfindung".
+   - Sie enthaelt die Behebung von Mauer- und Tritium-Tempofehler (die
+     Mod "Fehlerbehebungen" gibt es nicht mehr) und die Protokolle:
+     protokoll, aufzeichnung, wege_protokoll.
+   - Am Anfang jedes Spiels steht im Protokoll, welche Mods da und an
+     sind, z. B. "Mods: jdnr an, ki-module an, wegfindung an
+     (jandrenator), schadensklappe an, ..., gegenseite aus".
+
+AQ. Computergegner als eigener Teil
+   - Die ki.ini ist die KI. Fehlt sie (oder die Hauptmod), spielt die
+     Original-KI. Im Setup kannst du sie abwaehlen; sie wird dann zu
+     ki.ini.aus und kommt beim naechsten Anwaehlen zurueck.
+
+AR. Wegfindung: Crankerer oder deine
+   - In der Mod "Wegfindung und Fahrt" steht oben "Welche Wegfindung":
+     crankerer = die verbesserte Wegfindung aus Open Thandor 1.0.8,
+     jandrenator = deine (ab Werk). Bei crankerer ruhen deine Schalter.
+   - Ist die Mod aus oder fehlt sie, gilt Crankerers Haekchen auf der
+     Seite Erweitert wie in 1.0.8. Solange die Mod waehlt, ist das
+     Haekchen grau und zeigt ihre Wahl.
+   - Netzwerkspiele: wie in 1.0.8 (beide muessen Open Thandor haben).
+
+AS. Alle Mods in einer Zip
+   - Jdnr-Mods-18i.zip: der Ordner mods mit allen 10 Dateien zum
+     Hineinkopieren (Hauptmod plus 9 Mods). Spaeter einzeln.
+
+Bitte beim Testen darauf achten:
+   1. Ohne mods\jdnr.ini: kein Knopf Jdnr, alles wie 1.0.8?
+   2. Mit ihr: Knopf da, Protokoll nennt die aktiven Mods?
+   3. Wegfindung crankerer: fahren die Einheiten wie in 1.0.8?
+   4. Deine Werte aus 18h (protokoll, aufzeichnung) in jdnr.ini?
+
+
+Open Thandor - Testversion 18h (eigene Ausgabe), 30.11.2026
+===========================================================
+
+Enthaelt alles aus 18g-eigen. Neu: die Mods, der Knopf "Mods" in den
+Optionen und der Regler fuer die KI-Stufe.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + KI 18h-eigen".
+
+WICHTIG: Gebaut und ausserhalb des Spiels geprueft, im Spiel NICHT
+getestet (Wine laeuft in meiner Umgebung nicht, die Spieldaten fehlen).
+
+
+NEU IN 18h
+----------
+AM. Mods
+   - Die ki.ini hat nur noch die Computergegner: stufe, reparaturen,
+     schonfrist_minuten, zuschauen, zuschauen_alles, zusammenschluss,
+     forschung_teilen, protokoll, aufzeichnung.
+   - Alles andere ist eine Mod mit eigener Datei im Ordner mods:
+       ki-module.ini        KI-Module (Flugzeuge, Huegelketten, Energie ...)
+       wegfindung.ini       Wegfindung und Fahrt
+       schadensklappe.ini   Schadensklappe
+       friedensvertrag.ini  Friedensvertrag
+       zielplatz.ini        Zielplatz
+       eigenbeschuss.ini    Kein Eigenbeschuss
+       gegenseite.ini       Gegenseite (ab Werk aus)
+       bauen.ini            Bauhilfen (dicht bauen, Bauabstand ...)
+       spielregeln.ini      Spielregeln (Zielwahl, Golrathen ...)
+       fehlerbehebungen.ini Mauer- und Tritium-Tempofehler
+   - Fehlt die Datei, gibt es die Mod nicht: alles wie im Original.
+     Liegt sie da, steht die Mod im Spiel, und "aktiv = an/aus" in der
+     Datei schaltet sie.
+   - Das Setup hat eine Seite mit Haekchen: du waehlst, welche Mods
+     installiert werden. Abgewaehlte werden entfernt.
+   - Deine alte ki.ini: beim ersten Start verteilt das Spiel ihre Werte
+     auf die installierten Mods und schreibt eine kurze neue ki.ini. Die
+     alte bleibt als ki.ini.alt liegen.
+
+AN. Knopf "Mods" in den Optionen
+   - Unter "Tastatur" (die Knoepfe sind dafuer etwas nach oben
+     gerutscht). Der Knopf auf der Seite Erweitert heisst jetzt
+     "KI & Mods ...", er oeffnet dieselbe Seite.
+   - Die Seite zeigt "Computergegner (ki.ini) ..." und jede installierte
+     Mod. Klick auf den Namen: ihre Einstellungen. Klick auf an/aus
+     rechts: Mod an oder aus. "Zurueck" fuehrt wieder zur Uebersicht.
+
+AO. Regler fuer die Stufe
+   - In der Missionsbeschreibung stellt der Regler "Computergegner" jetzt
+     die Stufe ein: 8 Stellungen von Original bis Hoelle. Darueber steht
+     z. B. "Computergegner: Stufe 3 - normal". Wird sofort in die ki.ini
+     geschrieben.
+   - Auch in jeder Kampagnen-Mission sichtbar, nicht nur in der ersten.
+   - Im Netzwerk und mit "Original Thandor" ist es wieder der Regler des
+     Originals (80 bis 120 %).
+
+Bitte beim Testen darauf achten:
+   1. Steht der Knopf "Mods" richtig unter "Tastatur", und oeffnet er die
+      Seite?
+   2. Wurden deine alten ki.ini-Werte richtig in die Mods uebernommen?
+   3. Mod abschalten (an/aus oder Datei loeschen): ist sie im Spiel weg?
+   4. Regler in der Missionsbeschreibung: passt die Stufe zur ki.ini?
+
+
+Open Thandor - Testversion 18g (eigene Ausgabe), 30.11.2026
+===========================================================
+
+Enthaelt alles aus 18f-eigen. Neu ist ein Schalter gegen Eigenbeschuss.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + KI 18g-eigen".
+
+WICHTIG: Gebaut und ausserhalb des Spiels geprueft, im Spiel NICHT
+getestet (Wine laeuft in meiner Umgebung nicht, die Spieldaten fehlen).
+
+
+NEU IN 18g
+----------
+AL. Eigenbeschuss abschaltbar (ki.ini "eigenbeschuss")
+   - Warum es im Original passiert: Ein Schuss trifft das erste Modell
+     auf seinem Weg, egal wem es gehoert. Die Zielpruefung der Einheiten
+     laesst aber eigene Einheiten als "frei" durch - sie schiessen also
+     durch die eigenen Reihen, und der Schuss bleibt im Vordermann
+     stecken. Das kommt aus dem Original, nicht aus dem KI-Patch.
+   - eigenbeschuss = aus (neu, Standard): Schuesse fliegen durch eigene
+     Einheiten und Gebaeude hindurch und treffen, was dahinter steht.
+   - eigenbeschuss = verbuendete: zusaetzlich durch Einheiten von
+     Parteien, die der Schuetze als befreundet oder verbuendet fuehrt.
+   - eigenbeschuss = an: wie im Original.
+   - Gilt fuer alle Parteien, auch fuer die KI.
+   - Immer getroffen werden: das Ziel, das du einer Einheit befohlen hast
+     (auch eine eigene), und Reparaturstrahlen.
+   - Auch im Einstellungsfenster der KI waehlbar (an | aus | verbuendete).
+   - Nur im Einzelspiel; im Originalmodus und im Netzwerk wie im Original.
+
+Bitte beim Testen darauf achten:
+   1. Zerschiessen sich eigene Einheiten in engen Gruppen nicht mehr?
+   2. Treffen Panzer/Tuerme hinter den eigenen Reihen jetzt den Gegner?
+   3. Kannst du eine eigene Einheit/ein eigenes Gebaeude noch gezielt
+      angreifen, wenn du es befiehlst?
+
+
+Open Thandor - Testversion 18f (eigene Ausgabe), 28.11.2026
+===========================================================
+
+Enthaelt alles aus 18e-eigen. Neu ist nur das Zeichen fuer den
+Friedensvertrag im Diplomatie-Menue.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + KI 18f-eigen".
+
+WICHTIG: Gebaut und ausserhalb des Spiels geprueft, im Spiel NICHT
+getestet (Wine laeuft in meiner Umgebung nicht, die Spieldaten fehlen).
+
+
+NEU IN 18f
+----------
+AK. Friedensvertrag-Zeichen: zwei Dreiecke
+   - Statt der Sanduhr aus 18e: zwei Dreiecke, Spitze an Spitze
+     uebereinander, im Ton der gekreuzten Schwerter daneben (dein Bild).
+   - Wie die Klingen schattiert: links vom Grat hell (fast weiss),
+     rechts dunkelgrau, die Raender etwas dunkler, kein schwarzer Umriss.
+   - Rechtsklick darauf beendet die Schonfrist der Partei wie bisher.
+
+Bitte beim Testen darauf achten:
+   1. Passt das Zeichen neben den Schwertern?
+   2. Ist es so gross wie die anderen Zeichen (es bekommt automatisch
+      die Groesse des Beziehungssymbols)?
+
+
+Open Thandor - Testversion 18e (eigene Ausgabe), 28.11.2026
+===========================================================
+
+Enthaelt alles aus 18d-eigen. Neu: graue Sanduhr, Countdown mit F, und die
+Huegelketten-Regel strenger.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + KI 18e-eigen".
+
+WICHTIG: Gebaut und ausserhalb des Spiels geprueft, im Spiel NICHT
+getestet (Wine laeuft in meiner Umgebung nicht, die Spieldaten fehlen).
+
+
+NEU IN 18e
+----------
+AH. Friedensvertrag: nur noch die Sanduhr
+   - Das gruene Schild ist weg. Im Diplomatie-Menue steht nur eine
+     graue Sanduhr mit dunklem Rand, wie die anderen Symbole dort.
+   - Rechtsklick auf die Sanduhr beendet die Schonfrist der Partei wie
+     in 18d.
+
+AI. Schonfrist-Countdown wieder mit F
+   - "F" direkt vor der Zeit, ohne Leerzeichen: "F2:04" (ab 10 Minuten
+     Stunden:Minuten), "F9:59" (darunter Minuten:Sekunden).
+   - Farbwechsel weiter alle 10 Sekunden.
+
+AJ. Huegelketten strenger (ki.ini: huegelketten = an)
+   Aus deinem Protokoll vom 27.11. (Massiver Angriff, Stufe 4, du als
+   Partei 5):
+   - Partei 2 hatte bei 50/-20 eine Pionierbasis und baute davon aus
+     zwei Mauerreihen bei 46/-15 und 49/-16, direkt vor deiner Basis
+     (die Panzersperren dort sechsmal neu). Grund: die Pionierbasis war
+     naeher als dein HQ und bekam das Land.
+     Jetzt: Zuerst bekommt jedes Start-HQ sein Land (bis zur
+     Huegelkette, auf offenem Boden bis zur Mitte). Pionierbasen und
+     weitere HQs bekommen nur noch Land, das kein Start-HQ erreicht.
+   - Partei 4 verlor in Minute 55 ihr HQ, hatte aber noch 20 Gebaeude
+     und 26 Einheiten. Partei 3 bekam sofort ihr ganzes Land, setzte ein
+     zweites HQ bei 27/-19 und baute Kraftwerke, Laserspulen und Mauern
+     bei 21-32/-25..-31 hinter die Huegelkette.
+     Jetzt: Eine Partei ohne HQ behaelt ihr Land, solange sie noch im
+     Spiel ist. Erst wenn sie ganz besiegt ist, wird es frei.
+   - Mauerreihen und Tuerme aus der Kartendatei kommen nicht mehr ins
+     Land einer anderen Partei. Eine schon geplante Reihe dort bekommt
+     keine weiteren Stuecke.
+   - Im Protokoll steht bei so einer Partei "(HQ verloren)".
+
+Bitte beim Testen darauf achten:
+   1. Passt die Sanduhr zu den anderen Symbolen?
+   2. Passt "F2:04" in den Kasten?
+   3. Massiver Angriff: baut die KI noch vor deiner Basis (Mauern,
+      Tuerme)? Baut sie genug in ihrem eigenen Land?
+   4. Faellt ein HQ einer Partei, bleibt ihr Land frei von den anderen?
+
+
+Open Thandor - Testversion 18d (eigene Ausgabe), 28.11.2026
+===========================================================
+
+Enthaelt alles aus 18c-eigen. Neu: der Friedensvertrag im Diplomatie-Menue
+und der Schonfrist-Countdown wieder als Uhr.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + KI 18d-eigen".
+
+WICHTIG: Gebaut und ausserhalb des Spiels geprueft, im Spiel NICHT
+getestet (Wine laeuft in meiner Umgebung nicht, die Spieldaten fehlen).
+
+Wer seine ki.ini behaelt: der neue Schalter "friedensvertrag" fehlt dort
+und gilt als "an".
+
+
+NEU IN 18d
+----------
+AF. Schonfrist-Countdown
+   - Ohne das "F" davor: nur noch die Uhr, so passt sie wieder in den
+     Kasten. Ab 10 Minuten Stunden:Minuten (" 2:04"), darunter
+     Minuten:Sekunden (" 9:59").
+   - Die Farbe wechselt alle 10 Sekunden (bisher alle 2) zur naechsten
+     Partei, die noch Schonfrist hat. Gruen, wenn es keine Parteifarbe gibt.
+
+AG. Friedensvertrag im Diplomatie-Menue (ki.ini: friedensvertrag = an,
+    ab Werk an; Seite KI-Einstellungen, Block "Computergegner":
+    "Friedensvertrag im Diplomatie-Menue (Rechtsklick beendet)")
+   - Jede Computerpartei, deren Schonfrist noch laeuft, hat im
+     Diplomatie-Menue statt des Beziehungssymbols ein eigenes Symbol:
+     ein gruenes Schild (ihre Gebaeude sind geschuetzt) mit einer
+     Sanduhr (die Zeit laeuft). Daneben steht in Gruen
+     "Friedensvertrag 1:45 h" bzw. "Friedensvertrag 9:59 min".
+   - Rechtsklick auf das Schild beendet den Vertrag: nur die Schonfrist
+     dieser einen Partei ist vorbei, die anderen behalten ihre. Es kommt
+     die Meldung "Friedensvertrag mit Partei ... beendet".
+   - Linksklick aendert die Beziehung wie bisher. Legt die Karte die
+     Beziehungen fest, kommt nur ein Hinweis.
+   - Endet die Schonfrist anders (Zeit um, Treffer auf ein Gebaeude,
+     bewaffnet in der Basis, Strg+Alt+S), verschwindet das Schild von
+     selbst und das normale Beziehungssymbol ist wieder da.
+   - Gilt nicht fuer Parteien, die du als befreundet oder verbuendet
+     fuehrst: dort bleibt das normale Symbol.
+   - Gibt es in einer Mission sonst kein Diplomatie-Menue (Beziehungen
+     von der Karte festgelegt), erscheint es, solange ein Vertrag
+     laeuft, und zeigt nur die Vertraege.
+
+Bitte beim Testen darauf achten:
+   1. Passt der Countdown jetzt in den Kasten? Wechselt die Farbe alle
+      10 Sekunden?
+   2. Ist das Schild im Diplomatie-Menue gut zu erkennen und passt es in
+      die Zeile? Ist die Restzeit daneben lesbar?
+   3. Rechtsklick auf das Schild: Meldung, Schild weg, greift die Partei
+      danach an?
+
+
+Open Thandor - Testversion 18c (eigene Ausgabe), 28.11.2026
+===========================================================
+
+Enthaelt alles aus 18b-eigen. Neu: zwei Regeln fuer die Gegenseite und der
+Zielplatz fuer die Wegfindung.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + KI 18c-eigen".
+
+WICHTIG: Gebaut und ausserhalb des Spiels geprueft, im Spiel NICHT
+getestet (Wine laeuft in meiner Umgebung nicht, die Spieldaten fehlen).
+
+Wer seine ki.ini behaelt: der neue Schalter "zielplatz" fehlt dort und
+gilt als "an".
+
+
+NEU IN 18c
+----------
+AC. Gegenseite: Schonfrist schuetzt Gebaeude
+   - Waehrend die Schonfrist einer Partei laeuft, kannst du ihre Gebaeude
+     nicht beschaedigen (auch Mauern und Tuerme), nur ihre Fahrzeuge. Das
+     gilt fuer alle Parteien, in Trommelfeuer also fuer alle vier.
+   - Deine Einheiten schiessen von sich aus nicht auf diese Gebaeude.
+     Befiehlst du es, machen die Treffer keinen Schaden und beenden die
+     Schonfrist nicht.
+   - Die Schadensklappe zeigt bei so einem Gebaeude "Schonfrist
+     geschuetzt".
+   - Endet die Schonfrist einer Partei (Zeit abgelaufen, oder du faehrst
+     bewaffnet in ihre Basis), sind ihre Gebaeude angreifbar.
+
+AD. Gegenseite: Sieg erst, wenn alle Gegner besiegt sind
+   - Bisher hast du gewonnen, sobald Ares verloren hat. Jetzt musst du
+     auch alle anderen Gegner besiegen: jede Partei, die noch Einheiten
+     oder Gebaeude hat und nicht mit dir befreundet oder verbuendet ist.
+   - Ist Ares besiegt und es stehen noch andere, kommt die Meldung
+     "Noch uebrig: Partei ..." und es geht weiter.
+   - Die Zielanzeige oben zeigt dann "Alle Gegner vernichten".
+   - Verlieren wie bisher: Ares erreicht sein Ziel, oder du hast nichts
+     mehr.
+
+AE. Zielplatz (ki.ini: zielplatz = an, ab Werk an; Seite KI-Einstellungen,
+    Block "Wegfindung und Fahrt": "Zielplatz: Markierung am Ziel, eigener
+    Platz je Einheit")
+   - Die Markierung einer ausgewaehlten Einheit steht jetzt da, wo sie am
+     Ende ankommen soll. Bisher stand sie am Wegpunkt, den die Wegfindung
+     gerade ansteuert, und wanderte auf langen Wegen Stueck fuer Stueck
+     mit.
+   - Jede Einheit einer Gruppe bekommt ihren eigenen Platz am Ziel, auch
+     wenn "aufstellung" aus ist. Bei einer Gruppe siehst du darum mehrere
+     Markierungen nebeneinander.
+   - Die Wegfindung selbst bleibt wie in 18b, nur das Ziel jeder Einheit
+     ist fest.
+
+Bitte beim Testen darauf achten:
+   1. Gegenseite in der Schonfrist: bleiben die Gebaeude heil, gehen
+      Fahrzeuge kaputt?
+   2. Trommelfeuer: geht es nach Ares' Niederlage weiter, bis alle weg
+      sind? Kommt dann der Siegfilm?
+   3. Steht die Markierung beim Fahren still am Ziel?
+
+
+Aus Testversion 18b
+-------------------
+Open Thandor - Testversion 18b (eigene Ausgabe), 28.11.2026
+===========================================================
+
+Enthaelt alles aus 18a-eigen. Neu: die Schadensklappe. Die graue Platte
+unter dem THANDOR-Logo faehrt beim Zielen nach unten und zeigt den Schaden
+gegen das Ziel.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + KI 18b-eigen", im
+Protokoll die Zeile "KI-Patch 18b-eigen".
+
+WICHTIG: Auch diese Version konnte ich nur bauen und die Rechnung
+ausserhalb des Spiels pruefen. Im Spiel selbst ist sie NICHT getestet
+(Wine laeuft in meiner Umgebung nicht, die Spieldaten fehlen). Wo die
+Klappe sitzt, habe ich an einem Bild des Spiels (1280x720) ausgemessen,
+nicht im Spiel gesehen. Sitzt sie bei dir schief oder sieht sie falsch
+aus: mit "schadensklappe = aus" ist sie weg, und ein Bild davon hilft mir.
+
+Einbauen: OpenThandor-KI-18b-eigen-Setup.exe starten (wie bisher). Wer
+seine ki.ini behaelt: der neue Schalter fehlt dort und gilt als "an".
+
+
+NEU IN 18b
+----------
+AB. Schadensklappe (ki.ini: schadensklappe = an / aus, ab Werk an;
+    Seite KI-Einstellungen: "Klappe unter dem Logo: Schaden gegen das Ziel")
+
+   So geht es:
+   - Eigene Einheiten auswaehlen und mit dem Mauszeiger auf einen Gegner
+     gehen, bis der Zeiger zum Zielkreuz wird.
+   - Nach etwa 0,2 Sekunden faehrt die graue Platte unter dem
+     THANDOR-Logo nach unten. Das dauert eine Viertelsekunde, in jedem
+     Spieltempo gleich und auch bei Pause.
+   - Dahinter steht, nur als Text:
+        Name des Ziels
+        Panzerung   wie im Einheitenfeld
+        Schaden     eine Salve aller ausgewaehlten Einheiten gegen
+                    genau dieses Ziel
+        pro Sek.    ihr Schaden pro Sekunde
+        Dauer       etwa so lange, bis die Panzerung weg ist
+   - Kann keine deiner Waffen dem Ziel schaden, steht dort
+     "kein Schaden".
+   - Reparaturfahrzeug auf einer eigenen beschaedigten Einheit: statt
+     Schaden steht "Reparatur", die Dauer gilt bis zur vollen Panzerung.
+   - Geht der Zeiger weg, faehrt die Platte nach einer halben Sekunde
+     wieder hoch. Kurz ueber eine Einheit fahren oeffnet sie nicht.
+
+   Woher die Zahlen kommen: aus denselben Werten, mit denen das Spiel
+   rechnet (Schaden der Waffe gegen die Klasse des Ziels, Nachladezeit,
+   Schuesse je Salve, Panzerung). Auf Stufe 6 und 7 ist die staerkere
+   Panzerung der Computerparteien eingerechnet.
+
+   "Dauer" ist eine Schaetzung. Sie rechnet, als waeren alle
+   ausgewaehlten Einheiten in Reichweite und als traefe jeder Schuss.
+   Das Original teilt ausserdem jeden Treffer: eine Haelfte bekommt das
+   getroffene Teil (zum Beispiel die Waffe), die andere das Fahrgestell.
+   Im Spiel kann es darum etwas schneller gehen als angezeigt.
+
+   Grenzen:
+   - Die Platte gibt es nur, wenn das Fenster hoeher als 600 Zeilen ist.
+     Bei 800x600 und kleiner gibt es keine Klappe. Bei UI-Groesse 2
+     braucht es mehr als 1200 Zeilen (zum Beispiel 2560x1440), bei
+     UI-Groesse 3 mehr als 1800.
+   - Nur Text, kein Bild. Scharf wird er mit der hochaufgeloesten
+     Schrift von 1.0.8 (Grafikkarten-Zeichner, UI-Groesse 2 oder 3).
+   - Nur im Einzelspiel, nie mit "Original Thandor", nicht im
+     Karteneditor. Mit ausgeblendeter Seitenleiste ist auch sie weg.
+   - Nur eine Anzeige: am Spiel aendert sie nichts.
+   - Kein Geraeusch beim Aufgehen.
+
+Bitte beim Testen darauf achten:
+   1. Sitzt die dunkle Flaeche genau zwischen den beiden Gitterschienen,
+      direkt unter dem Logo?
+   2. Faehrt die Platte mit ihrem Griff nach unten? Oder waechst nur die
+      dunkle Flaeche ueber die stehende Platte?
+   3. Passt der Text hinein (Name oben, Zahlen rechts)?
+   4. Stimmt die Panzerung mit dem Einheitenfeld ueberein?
+   5. Geht sie wieder sauber zu, ohne Reste?
+
+
+Aus Testversion 18a
+-------------------
+Open Thandor - Testversion 18a (eigene Ausgabe), 28.11.2026
+===========================================================
+
+Enthaelt alles aus 17w-eigen. Neu: die Gegenseite. Du spielst eine
+Kampagnen-Mission nicht als Ares, sondern als sein Gegner.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + KI 18a-eigen", im
+Protokoll die Zeile "KI-Patch 18a-eigen".
+
+WICHTIG: Auch diese Version konnte ich nur bauen und die Parteiwahl
+ausserhalb des Spiels pruefen. Im Spiel selbst ist sie NICHT getestet
+(Wine laeuft in meiner Umgebung nicht, die Spieldaten fehlen). Die
+Gegenseite ist ab Werk AUS. Solange du sie nicht einschaltest, verhaelt
+sich 18a wie 17w.
+
+Einbauen: OpenThandor-KI-18a-eigen-Setup.exe starten (wie bei 17w). Wer
+seine ki.ini behaelt: der neue Schalter fehlt dort und gilt als "aus";
+die Seite KI-Einstellungen schreibt ihn beim ersten Umstellen hinein.
+
+
+NEU IN 18a
+----------
+AA. Gegenseite (ki.ini: gegenseite = aus / auto / 2 bis 7)
+
+   Einschalten: Optionen, Erweitert, KI-Einstellungen, Zeile
+   "Kampagne: Gegenseite spielen (Partei)" auf "auto" stellen. Dann wie
+   sonst: Kampagne, Mission auf der Kampagnenkarte waehlen, starten.
+
+   Was dann passiert:
+   - Du bekommst eine Partei der Gegner statt Ares. "auto" nimmt die
+     Gegnerpartei mit den meisten Einheiten und Gebaeuden beim Start.
+     Mit 2 bis 7 legst du die Partei fest (gibt es sie in der Mission
+     nicht, hat sie nichts oder gehoert sie zu Ares, gilt auto).
+   - Ares spielt der Computer, mit der Stufe aus der ki.ini ("stufe").
+     Ein Verbuendeter von Ares und weitere Gegner ebenso.
+   - Die Kamera springt auf dein Hauptquartier, oben erscheint die
+     Meldung "Gegenseite: du spielst Partei ...".
+   - Hat deine Partei im Level keine Startrohstoffe (weil sie nur fuer
+     den Computer gedacht war), bekommt sie die von Ares. Das steht dann
+     in der Meldung.
+
+   Sieg und Niederlage (am Level wird nichts geaendert):
+   - Du GEWINNST, wenn Ares seine Mission verliert. Es gilt genau die
+     Niederlage-Bedingung, die das Level fuer Ares hat: zum Beispiel keine
+     Einheiten mehr, kein Hauptquartier mehr, oder die Zeit laeuft fuer
+     Ares ab. In einer Mission mit Countdown gewinnst du also auch, wenn
+     du nur lange genug durchhaeltst.
+   - Du VERLIERST, wenn Ares sein Missionsziel erreicht, oder wenn deine
+     Partei keine Einheit und kein Gebaeude mehr hat.
+   - Hat Ares einen Partner mit eigener Bedingung (Kampagnen Luke und
+     Nimm 2), muessen beide am Ende sein.
+   - Die Zielanzeige von 1.0.8 (oben im Spiel) zeigt dein Ziel, zum
+     Beispiel "Gegner ... vernichten" mit der Zahl seiner Einheiten.
+
+   Nach der Mission:
+   - Es laeuft der allgemeine Sieg- oder Niederlage-Film, nicht der
+     Kampagnenfilm von Ares.
+   - Die Mission bekommt keinen Haken auf der Kampagnenkarte, und es
+     werden keine Einheiten in die naechste Mission mitgenommen.
+   - Danach bist du wieder in der Missionswahl.
+   - Speichern und Laden geht, der Spielstand merkt sich deine Partei.
+
+   Was noch NICHT dabei ist:
+   - Das Briefing und die Missionshilfe (F1) zeigen weiter den Text fuer
+     Ares.
+   - Kein eigener Knopf auf der Kampagnenseite, nur der Schalter.
+   - Keine Punkte oder Wertung (wie besprochen spaeter).
+   - Die Schonfrist schuetzt wie sonst dich: Ares greift in dieser Zeit
+     nicht an. Die umgekehrte Schonfrist (du laesst Ares am Anfang in
+     Ruhe) gehoert zur Wertung und kommt mit ihr.
+
+   Gilt nur im Einzelspiel und nie mit "Original Thandor". Auf
+   Einzelkarten aendert sich nichts (dort waehlst du die Partei ja
+   selbst).
+
+   Im Protokoll (thandor.log) stehen Zeilen, die mit "Gegenseite:"
+   anfangen: welche Parteien das Level hat, welche gewaehlt wurde und
+   wie die Mission ausging.
+
+Bitte beim Testen darauf achten:
+   1. Startet die Mission mit der Gegnerpartei (Gebaeude anwaehlbar,
+      Baumenue da, Rohstoffe da)?
+   2. Baut der Computer als Ares und greift er an?
+   3. Kommt der Siegfilm, wenn Ares verloren hat, und der
+      Niederlage-Film, wenn Ares sein Ziel erreicht?
+   4. Bist du danach in der Missionswahl, ohne Haken an der Mission?
+   5. Stimmt die Zielanzeige oben?
+
+
+Aus Testversion 17w
+-------------------
+Open Thandor - Testversion 17w (eigene Ausgabe), 27.11.2026
+===========================================================
+
+Enthaelt alles aus 17v-eigen. Neu: die Vorausschau mit mehreren
+Wegpunkten und das Ausweichen zwischen fahrenden Einheiten.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + KI 17w-eigen", im
+Protokoll die Zeile "KI-Patch 17w-eigen".
+
+WICHTIG: Auch diese Version konnte ich nur bauen und ausserhalb des
+Spiels pruefen. Im Spiel selbst ist sie NICHT getestet (Wine laeuft in
+meiner Umgebung nicht). Bitte zuerst eine kurze Partie spielen. Beide
+neuen Teile lassen sich einzeln abschalten (Optionen, Erweitert,
+KI-Einstellungen oder ki.ini).
+
+Einbauen: OpenThandor-KI-17w-eigen-Setup.exe starten (wie bei 17v). Wer
+seine ki.ini behaelt: die zwei neuen Schalter fehlen dort und gelten
+dann als "an".
+
+
+NEU IN 17w
+----------
+Y. Vorausschau (ki.ini: vorausschau = an)
+   Bisher plante jede Einheit an jedem Wegpunkt neu, und in einer Gruppe
+   liegen diese Punkte oft nur 1 bis 2 Felder auseinander (andere
+   Einheiten verdecken die Sicht). Jetzt merkt sich eine Planung bis zu 4
+   weitere Wegpunkte aus demselben Kostenfeld. Die Einheit nimmt den
+   naechsten Punkt schon gut ein Feld vor dem jetzigen, ohne anzuhalten
+   und ohne neue Planung, wenn die Strecke dorthin in diesem Moment frei
+   ist. Ist sie zu, faehrt sie zum Punkt und plant dort wie bisher.
+   Ausserdem verworfen wird die Kette bei jedem neuen Befehl, wenn eine
+   andere Einheit den Wegpunkt verschoben hat, nach einem Zusammenstoss
+   und nach 12 Sekunden. Die letzten 4 Felder vor dem Ziel plant das Spiel
+   immer neu (in 17u hatten laengere Wegstuecke am Ziel geschadet).
+   Gemessen ausserhalb des Spiels (65er-Karte, je 30 Fahrten): 13 bis 43 %
+   weniger Planungen; die Punkte sind fast immer genau die, die eine neue
+   Planung auch gefunden haette (sonst ein gleich teurer anderer Weg).
+
+Z. Fahrend ausweichen (ki.ini: ausweichen_fahrend = an)
+   Bisher merkten zwei Fahrzeuge einander erst beim Zusammenstoss (dann
+   Halt und neue Planung). Jetzt schaut jedes fahrende Rad-, Ketten- und
+   Wasserfahrzeug 1,5 Sekunden voraus. Wuerde es eine andere Einheit
+   beruehren, lenkt es bis zu 60 Grad zur Seite oder faehrt langsamer
+   (fast bis zum Stand, aber ohne anzuhalten). Fahren beide, weicht jede
+   zur Haelfte aus, im Gegenverkehr nach rechts. Eine Richtung, in der
+   ein Feld weiter Gelaende, ein Gebaeude oder eine stehende Einheit im
+   Weg ist, nimmt es nicht. Vorbild ist RVO (van den Berg u. a. 2008,
+   Grundlage von RVO2), der Code ist neu. Gilt ab 1 Feld vor dem
+   Wegpunkt; die letzten 3 Felder vor dem Ziel bleiben wie bisher.
+   Gemessen in einer kleinen Simulation ohne Spiel (8 Faelle: Gegenverkehr,
+   Kreuzung, zwei Kolonnen frontal, Ueberholen, stehende Einheit im Weg,
+   zwei Gruppen kreuzen sich, Kolonne): ohne Ausweichen blieben 7 von 8
+   Faellen stecken, mit Ausweichen kamen alle an. Beruehrt haben sich die
+   Einheiten nur in einem Fall, 5 Takte lang (eine Viertelsekunde).
+
+Protokoll alle 5 Minuten (mit protokoll = an): "Vorausschau: ..." und
+"Ausweichen fahrend: ...".
+
+Noch offen: Laufmaschinen und Gleiter weichen nicht selbst aus (sie
+werden aber umfahren).
+
+
+Aus Testversion 17v
+-------------------
+Open Thandor - Testversion 17v (eigene Ausgabe), 26.11.2026
+===========================================================
+
+Enthaelt alles aus 17u-eigen. Neu: die gezielte Wegsuche A*, das Erkennen
+unerreichbarer Ziele, strengere Bauplaetze der KI (Fabriktor nicht zum
+Hang, nichts einbauen) und zwei Kleinigkeiten.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + KI 17v-eigen", im
+Protokoll die Zeile "KI-Patch 17v-eigen".
+
+WICHTIG: Diese Version konnte ich nur bauen und die Wegsuche ausserhalb des
+Spiels pruefen. Im Spiel selbst ist sie NICHT getestet (Wine lief in der
+Sitzung nicht, die Spieldaten fehlten). Bitte zuerst eine kurze Partie
+spielen. Jeder neue Teil laesst sich einzeln abschalten (Optionen,
+Erweitert, KI-Einstellungen oder ki.ini).
+
+Einbauen: OpenThandor-KI-17v-eigen-Setup.exe starten (wie bei 17u). Wer
+seine ki.ini behaelt: die drei neuen Schalter fehlen dort und gelten
+dann als "an".
+
+
+NEU IN 17v
+----------
+U. Gezielte Wegsuche (ki.ini: astar = an)
+   Das Original verteilt bei jeder Planung die Wegkosten vom Ziel aus
+   blind in alle Richtungen und merkt erst nach je 65.536 Schritten, ob
+   die Einheit erreicht ist. A* sucht gezielt in Richtung der Einheit und
+   hoert auf, sobald sie erreicht ist. Die Wege sind dieselben, nur viel
+   schneller gefunden. Vorbild ist MicroPather (A*, zlib-Lizenz), der Code
+   ist fuer Thandors Sechseck-Raster neu geschrieben.
+   Gemessen ausserhalb des Spiels (131er-Karte, 160 Planungen auf vier
+   Gelaendearten): in allen Faellen genau die gleichen Wegkosten wie das
+   Original, 3- bis 6-mal schneller (0,8-1,2 ms statt 2,4-4,8 ms), 12- bis
+   17-mal weniger durchsuchte Zellen. Auf einer 1027er-Karte bis 7-mal
+   schneller.
+
+V. Unerreichbare Ziele sofort erkennen (ki.ini: regionen = an)
+   Jede zusammenhaengende Flaeche befahrbaren Gelaendes bekommt eine
+   Nummer (getrennt fuer Fahrzeuge, Laeufer, Schiffe). Liegt das Ziel in
+   einer anderen Flaeche als die Einheit (Plateau ohne Rampe, hinter
+   Klippen, ueber Wasser), faehrt die Einheit gleich zum naechsten
+   erreichbaren Platz, statt die ganze Karte abzusuchen oder gegen den
+   Hang zu fahren. Gebaeude und Einheiten zaehlen dabei nicht, nur das
+   Gelaende. Idee aus Warzone 2100 und 0 A.D., kein Code von dort.
+   Im Wege-Protokoll (wege_protokoll = blockiert): "Ziel ... liegt in
+   anderem Gelaende ..., faehrt zum naechsten erreichbaren Platz".
+
+W. Bauplatz streng (ki.ini: bauplatz_streng = an, nur KI, ab Stufe 1)
+   - Fabriktor: der Boden vor dem Tor zaehlt jetzt auch dann als zu, wenn
+     er abfaellt (bisher nur bergauf) oder eine steile Stufe hat (mehr als
+     0,45 Einheiten zwischen zwei Punkten, wie bei den Huegelketten).
+   - Bisher durfte der letzte Ausweg ein Tor nehmen, vor dem nur der
+     Torpunkt selbst frei war. Jetzt muessen es mindestens 2 Einheiten
+     freier, ebener Boden sein.
+   - Auch in den spaeten Bauschritten wird kein Gebaeude mehr direkt neben
+     geparkte eigene Einheiten gesetzt (bisher nur in den ersten beiden).
+   - Erst wenn ein Gebaeude so 3 Minuten (Fabriken) bzw. 1 Minute (andere)
+     keinen Platz findet, nimmt die KI den alten letzten Ausweg.
+
+X. Kleinigkeiten
+   - Die KI kauft fuer die Grundarmee und bei vollem Xenitlager keine
+     Fahrgestelle ohne Waffe mehr (Rueckmeldung von Captain Germany: 19
+     von 86 Einheiten waren unbewaffnet).
+   - Die Laserspule (ARM 345) heisst im Spielerprotokoll "Laserspule"
+     statt "?".
+
+Protokoll alle 5 Minuten: "Wegsuche: n Plaene mit A* (im Mittel z Zellen
+...); n Ziele in anderem Gelaende sofort ersetzt".
+
+Noch nicht dabei (naechste Schritte): Vorausschau mit mehreren
+Routenpunkten aus dem A*-Weg, Ausweichen zwischen fahrenden Einheiten nach
+RVO2 (Apache-2.0-Lizenz).
+
+
+Aus Testversion 17u
+-------------------
+Open Thandor - Testversion 17u (eigene Ausgabe), 25.11.2026
+===========================================================
+
+Enthaelt alles aus 17t-eigen. Neu: eigene Teile tief im Fahrkern des
+Spiels (Punkte Q bis T unten) und alle Schalter der ki.ini im
+Optionsmenue (Punkt P). Die verbesserte Wegfindung von 1.0.8
+(Crankerer) bleibt aus, nichts davon ist uebernommen. Der Sandkasten
+ist nicht eingebaut, dafuer gibt es das eigene Sandkasten-Paket.
+
+Im Hauptmenue steht unten rechts "Open Thandor 1.0.8 + KI 17u-eigen", im
+Protokoll die Zeile "KI-Patch 17u-eigen".
+
+
+EINBAUEN
+--------
+Voraussetzung: Open Thandor 1.0.8 ist installiert (mit den PCK-Dateien
+des Spiels). Dieses Paket enthaelt keine PCK-Dateien.
+
+Am einfachsten: OpenThandor-KI-17u-eigen-Setup.exe starten und den
+Thandor-Ordner waehlen. Das Setup sichert thandor.exe, thandor.sym und
+SDL3.dll vorher; eine vorhandene ki.ini bleibt. Oder von Hand:
+
+1. Den Inhalt des Pakets direkt in den Spielordner entpacken, also dorthin,
+   wo thandor.exe und die PCK-Dateien liegen. Nicht in einen Unterordner.
+   Gefragt wird, ob Dateien ersetzt werden sollen: ja.
+2. ki_plaetze.exe muss neben thandor.exe liegen. Der Ordner ki-plaetze
+   wird ersetzt (daraus kommt Eds Wegenetz jeder Karte).
+3. Die ki.ini im Paket ersetzt deine alte ki.ini. Sie steht auf
+   stufe = 0, also der Original-KI. Wer seine ki.ini behalten will,
+   behaelt sie einfach: fehlende Zeilen gelten als "an", und die neuen
+   Schalter stellst du jetzt auch im Spiel ein (Punkt P).
+
+Alles Neue gilt nur im Spiel allein, Netzwerkspiele bleiben wie das
+Original. Stufe 0 ist die Original-KI. Die Spielregeln (Zielwahl, Mauern,
+Tritium, Ausweichen, die eigene Wegfindung und Fahrt) haengen nicht an
+der Stufe: sie gelten auch auf Stufe 0, solange sie an sind. Der
+Schalter "Original Thandor" schaltet alles ab.
+
+
+NEU IN 17u (eigene Ausgabe)
+---------------------------
+Dein Auftrag: "greife gleich im Kern des Spiels ein, moeglichst tief",
+eigener Code statt der Wegfindung von Crankerer, erst nur im Spiel
+allein, und die Schalter der ki.ini direkt in die Optionen.
+
+Woran ich mich gehalten habe: an die Ursachen, die der Plan von 1.0.8
+gemessen hat (stehen bleiben - drehen - fahren - stehen bleiben), und an
+dieselbe Messarena (eine Gruppe von 10 Fahrzeugen, ein Fahrbefehl, mit
+und ohne Engstelle). Den Code habe ich selbst geschrieben.
+
+P. KI-Einstellungen im Optionsmenue
+   Optionen -> Erweitert: Wo frueher das graue Haekchen "Verbesserte
+   Wegfindung" stand, steht jetzt "KI-Einstellungen ...". Die Seite
+   zeigt 50 Schalter der ki.ini in vier Gruppen: Computergegner,
+   Wegfindung und Fahrt, Spielregeln, Module.
+   Klick auf eine Zeile: naechster Wert. Rechtsklick: Wert davor.
+   Die ki.ini wird sofort geschrieben, nur diese eine Zeile, die
+   Kommentare bleiben. "Standard" setzt alle Werte zurueck, "Zurueck"
+   (oder Esc) fuehrt zu den Optionen. Die Werte gelten ab dem
+   naechsten Spiel. Mit "Original Thandor" lassen sie sich weiter
+   aendern, gelten aber erst, wenn der Schalter aus ist.
+
+Q. Kurven (ki.ini: kurven = an)
+   Im Original bleibt ein Fahrzeug stehen und dreht sich auf der
+   Stelle, sobald es mehr als 45 Grad vom Weg abweicht. Nahe an JEDEM
+   Wegpunkt schon ab 1,4 Grad. Weil die Wegpunkte in einer Gruppe nur
+   ein bis zwei Felder auseinander liegen, war fast jeder neue
+   Wegpunkt ein Halt.
+   Jetzt faehrt es beim Drehen weiter: bis 45 Grad mit voller
+   Geschwindigkeit, bis 60 Grad langsamer. Erst darueber dreht es im
+   Stand. Es faehrt nie so schnell, dass es um den Wegpunkt
+   herumkreisen muesste. Genau ausgerichtet wird es nur am Ziel.
+   Gilt fuer Raeder, Ketten und Schiffe, nicht fuer Laufmaschinen.
+
+R. Warten (warten = an)
+   Im Original fuehrt jeder Zusammenstoss sofort zu einem neuen Weg,
+   oder die Einheit wartet volle 3,2 Sekunden. Jetzt wartet ein
+   Fahrzeug, das auf eine eigene oder verbuendete Einheit auffaehrt,
+   ohne neuen Weg und faehrt weiter, sobald frei ist:
+   - hinter einer, die in dieselbe Richtung faehrt: bis 1,5 Sekunden,
+   - vor einer, die quer faehrt: bis 0,75 Sekunden,
+   - vor einer stehenden: bis 1 Sekunde (die wird gebeten, Platz zu
+     machen).
+   Danach sucht es sofort einen neuen Weg. Im Gegenverkehr weicht eine
+   der beiden zur Seite aus, zwischen dir und der KI immer die Einheit
+   der KI; die andere wartet so lange.
+   Damit kommt auch zurueck, was in der eigenen Ausgabe fehlte: In 17s
+   hing "Verbuendete weichen aus" (Warten hinter dem Verbuendeten,
+   Ausweichen im Gegenverkehr) an der Wegfindung von 1.0.8 und wirkte
+   in 17s-eigen und 17t-eigen nur noch zum Teil. Das Liesmich von 17t
+   sagte "enthaelt alles aus 17s", das stimmte so nicht.
+
+S. Ankommen (ankommen = an)
+   Im Original faehrt eine Einheit immer wieder zum Ziel, wenn dort
+   schon andere stehen. Beim Punktbefehl kamen in der Messung nur 4
+   von 10 Panzern an, der Rest plante endlos neu. Jetzt gilt eine
+   Einheit bis 3 Felder vor dem Ziel als angekommen, wenn dort eine
+   eigene oder verbuendete Einheit steht, oder wenn sie dort dreimal
+   neu plant, ohne naeher zu kommen.
+
+T. Gleiter (gleiter = an)
+   Im Original bremst ein Gleiter an jedem Wegpunkt auf 0 und faehrt
+   neu an. Jetzt behaelt er sein Tempo, wenn die neue Richtung um
+   hoechstens 20 Grad abweicht, darueber anteilig, ab 90 Grad wie
+   bisher.
+
+Ausprobiert und verworfen: lange Wegstuecke (der Weg sieht andere
+Einheiten nicht mehr als Hindernis). Das halbierte die Zahl der
+Neuplanungen, aber beim Punktbefehl kamen nur noch 3 bis 6 von 10 an.
+Weitere Kurven (bis 100 Grad, dafuer langsamer) machten die Wege laenger
+als die gesparte Drehzeit.
+
+GETESTET 17u (unter Wine)
+1. Wegfindungs-Arena (dieselbe wie im Plan von 1.0.8, Stufe egal, nur
+   deine Einheiten): 10 Fahrzeuge bekommen einen Fahrbefehl. Original =
+   Schalter "Original Thandor"; die Zahlen des Originals stimmen genau
+   mit denen im Plan von 1.0.8 ueberein.
+
+                               Original            17u
+   Engstelle, Panzer           74,6 s / 99,0 s     68,5 s / 88,5 s
+     davon im Stand gedreht    14,1 s je Einheit   7,4 s
+   Engstelle, Punktbefehl      4 von 10 kommen an  10 von 10
+   Gleiter an der Engstelle    29,6 s / 36,9 s     26,3 s / 31,5 s
+   freies Feld, Panzer         55,1 s / 65,9 s     55,6 s / 68,6 s
+   Gegenverkehr, Panzer        46,7 s / 58,3 s     48,9 s / 62,2 s
+   Jeeps an der Engstelle      38,8 s / 47,3 s     42,0 s / 52,4 s
+   Laufmaschinen               52,5 s / 62,1 s     gleich
+   (mittlere / letzte Ankunft)
+
+   Also: an der Engstelle und beim Punktbefehl deutlich besser, Gleiter
+   schneller, freies Feld gleich. Gegenverkehr und Jeeps etwas
+   langsamer: Jeeps drehen im Stand so schnell, dass ihnen die Kurve
+   nichts bringt und der laengere Bogen Zeit kostet.
+
+2. Im Spiel (Stufe 5, alle Parteien KI, je 60 Minuten), die vier neuen
+   Schalter an gegen aus (alles andere an, wie 17t):
+
+                               an          aus
+   Massiver Angriff (2 Laeufe, Startwerte 1001 und 2002)
+     festgefahren Minute 30-60 8 %         8 %
+     "steht fest" je 100       105         107
+     Angriffe                  48          31
+   Deja Vu (ein Lauf)
+     festgefahren Minute 30-60 19 %        50 %
+     "steht fest" je 100       204         332
+
+   Auf Massiver Angriff kein Unterschied beim Festfahren, aber mehr
+   Angriffe. Auf Deja Vu (die Engstelle von Partei 3) deutlich weniger
+   festgefahren, in einem einzelnen Lauf. Die Streuung einzelner Laeufe
+   ist gross.
+
+3. Die Seite KI-Einstellungen: im Spiel geoeffnet (Bildschirmfotos),
+   zwei Werte per Klick und Rechtsklick geaendert, die ki.ini hatte
+   danach genau diese zwei Zeilen geaendert, die Kommentare standen
+   noch.
+
+Nicht getestet: mit dir als Mensch im Spiel (alle Laeufe KI gegen KI
+bzw. Testbefehle), und das Setup selbst unter Windows.
+
+
+
+NEU IN 17t (eigene Ausgabe)
+---------------------------
+Dein Auftrag: "die Wegfindung neu komplett, Eds Wegfindung nutzen,
+einmal verteilen auf verschiedene Linien, wo es nur wenige gibt, Pflicht
+hintereinander zu fahren", dazu der in 17s ausgelassene Punkt und
+Einheiten, die zuruecksetzen.
+
+Grundlage: In der eigenen Ausgabe ist die verbesserte Wegfindung von
+1.0.8 fest aus, das Haekchen in der Lobby ist immer ausgegraut. Den Weg
+von Feld zu Feld plant weiter das Original. Neu ist alles darueber:
+welche Linie eine Einheit nimmt, wer vor einer Engstelle wartet, wer
+Platz macht und wer zuruecksetzt.
+
+Die vier Teile gelten fuer alle Bodenfahrzeuge (Raeder, Ketten, Laeufer),
+fuer deine und die der KI, auf jeder Stufe. Jeder Teil hat einen eigenen
+Schalter in der ki.ini (Abschnitt "Eigene Wegfindung").
+
+L. Linien (ki.ini: linien = an)
+   Eine Fahrt ab 12 Feldern laeuft ueber Eds Wegenetz der Karte (die
+   Datei im Ordner ki-plaetze: Wege, Umwege und Quellwege). Das Spiel
+   sucht im Netz bis zu drei Linien zum Ziel, die sich moeglichst wenig
+   teilen. Jede darf hoechstens ein gutes Drittel plus 6 Felder laenger
+   sein als die kuerzeste.
+   Wer im selben Moment zum selben Ziel losfaehrt, wird einmal auf diese
+   Linien verteilt und behaelt seine Linie bis zum Ziel. Das ist deine
+   Auswahl oder eine Gruppe der KI; deren Wellen duerfen bis 15 Sekunden
+   auseinander liegen.
+   Die Einheit faehrt von Punkt zu Punkt (etwa alle 10 Felder, an jeder
+   scharfen Kurve und an jeder Engstelle). Dazwischen sucht das Original
+   den Weg, so verteilen sich die Einheiten im Gelaende. Liegt das Ziel
+   auf freier Flaeche geradeaus, nimmt sie eine Linie nur, wenn die kaum
+   laenger ist. Ohne Kartendatei faehrt alles wie bisher.
+
+M. Hintereinander (hintereinander = an)
+   Beim Laden der Karte misst das Spiel an jedem Punkt des Wegenetzes,
+   wie viel Platz das Gelaende quer zur Linie laesst. Wo es weniger als
+   gut 3 Felder sind, auf mindestens 3 Feldern Laenge, ist eine
+   Engstelle.
+   Darin faehrt immer nur eine Richtung (deine Einheiten, die der KI und
+   die der Verbuendeten). Die Einheiten fahren einzeln hinein, die
+   naechste erst, wenn die vorige gut anderthalb Felder drin ist. Wer bei
+   Gegenverkehr kommt, wartet davor, hoechstens 12 Sekunden.
+   Wie bei einer Bruecke mit einer Spur: Wartet eine Seite 3 Sekunden,
+   laesst die Engstelle von der anderen Seite niemanden mehr hinein,
+   bis sie frei ist. Feinde zaehlen nicht mit.
+
+N. Nicht wegschieben (nicht_wegschieben = an)
+   Der Punkt aus 17s: Im Original schickt der Fahrplan einer Einheit
+   andere weg, die ihr im Weg stehen, auch Verteidiger an ihrem Posten.
+   Jetzt bleibt eine stehende Einheit stehen. Wer wirklich im Weg steht,
+   macht nach Punkt O Platz. Fahrende Einheiten lenkt der Fahrplan
+   weiter wie im Original um. Sie auf ihrer Linie zu lassen, brachte im
+   Test mehr Zusammenstoesse.
+
+O. Zuruecksetzen (zuruecksetzen = an)
+   Wer im Weg steht und Platz machen soll, faehrt zuerst entlang seiner
+   eigenen Richtung weg. Schaut er dem anderen entgegen, faehrt er
+   rueckwaerts, ohne sich umzudrehen. Wer keinen eigenen Befehl hatte,
+   faehrt danach auf seinen Platz zurueck. Dieser Teil braucht
+   ausweichen = an.
+   Wer selbst 4 Sekunden festsitzt, weil der andere nicht weicht, setzt
+   2,5 Felder zurueck und versucht es neu. Das gilt bei Gegenverkehr,
+   vor einer festgefahrenen Einheit, vor einem Feind oder an einem
+   Gebaeude. Hinter einer Einheit, die in dieselbe Richtung faehrt,
+   wartet er.
+   Stehen sich zwei gegenueber, setzt nur einer zurueck. In einer
+   Engstelle ist es der, der gegen die Richtung kam, sonst die Einheit
+   der KI vor deiner, sonst die mit der hoeheren Nummer.
+
+Nicht gespeichert: Nach dem Laden eines Spielstands fahren die Einheiten
+bis zu ihrem naechsten Befehl wie im Original.
+
+GETESTET 17t (unter Wine, Stufe 5, alle Parteien KI, je 60 Minuten)
+- Massiver Angriff, zwei Laeufe je Einstellung (Startwerte 1001 und
+  2002). Festgefahren = faehrt, kaempft nicht und steht seit 15
+  Sekunden; "steht fest" = Meldungen der KI je 100 Einheiten:
+
+                      festgefahren         "steht fest"   Angriffe
+                      Minute 30-60
+    alles an          13 % und  8 %        170 und  85    16 und 11
+    ohne Linien        9 % und 20 %         92 und 257    18 und 33
+    alles aus         24 % und 14 %        220 und 167    24 und 15
+
+  Zusammen: alles an 11 %, ohne Linien 16 %, alles aus 19 %. Mit allem
+  an standen also am wenigsten Einheiten fest. Aber: Mit Linien gab
+  es weniger Angriffe (27 gegen 39 mit allem aus und 51 ohne Linien)
+  und etwas weniger Einheiten. Warum, habe ich nicht untersucht. Die
+  Streuung zwischen einzelnen Laeufen ist gross (ohne Linien 9 % und
+  20 %).
+- Deja Vu (Kampagne Luke, Karte 2), ein Lauf je Einstellung: kein
+  klarer Unterschied. Festgefahren Minute 30-60: 36 % mit allem an,
+  40 % mit allem aus; "steht fest" 334 und 286. Dort stehen wie schon
+  in 17g und 17s 30 bis 50 Einheiten von Partei 3 fest.
+- Erste Fassung mit Linienpunkten alle 2,5 bis 4 Felder: In drei
+  Laeufen ueber 80 bis 100 Minuten standen mit Linien spaet 25 bis
+  35 % fest, ohne 17 bis 24 %. Darum sind die Punkte jetzt nur alle
+  10 Felder, und dazwischen verteilt das Original die Einheiten.
+- Nicht wegschieben: Ohne die Regel schickten die Fahrplaene je Lauf
+  990 bis 1180 stehende Einheiten weg, darunter 230 bis 320
+  Verteidiger. Mit der Regel 280 bis 300, keine Verteidiger (das sind
+  Einheiten, die gerade aus der Fabrik fahren; die sind ausgenommen).
+- Hintereinander: je Lauf 3200 bis 4000-mal eine Einheit in eine
+  Engstelle eingelassen, 1000 bis 1300-mal gewartet, 12 bis 20-mal
+  nach den 12 Sekunden trotzdem eingelassen. Massiver Angriff hat 23
+  Engstellen (die laengste 12,9 Felder).
+- Zuruecksetzen: je Lauf 530 bis 990-mal im Weg Platz gemacht (davon
+  290 bis 630 rueckwaerts), 120 bis 150-mal selbst zurueckgesetzt.
+- Linien: je Lauf rund 590 Fahrten ueber das Netz, 60 bis 70 Gruppen
+  auf 170 bis 200 Linien verteilt.
+- Nicht getestet: mit dir als Mensch im Spiel (alle Laeufe: KI gegen
+  KI). Wie es sich anfuehlt, wenn deine Gruppe auf Linien verteilt
+  wird, musst du sagen.
+- Schalter "Original Thandor" (4 Minuten): Stufe 0, Ausweichen aus,
+  kein Wegenetz geladen, keine Meldung der vier Teile.
+- Weiterhin keine Behebung: Die Einheiten fahren Feld fuer Feld mit
+  der Wegplanung des Originals. Wo die nicht weiterkommt, hilft auch
+  die Linie nicht.
+
+
+
+NEU IN 17s
+----------
+Grundlage sind die zwei Analysen vom 2.11. (Original-KI, Original-
+Wegfindung). Nichts davon ist von Crankerer uebernommen. Jeder Punkt hat
+einen eigenen Schalter in der ki.ini und laesst sich einzeln abschalten.
+
+F. Verbuendete weichen einander aus (ki.ini: ausweichen_verbuendete = an,
+   nur mit ausweichen = an)
+   Die verbesserte Wegfindung von 1.0.8 laesst Einheiten nur innerhalb
+   einer Partei ausweichen. Jetzt gilt das auch zwischen befreundeten
+   und verbuendeten Parteien: Eine Einheit wartet kurz hinter der
+   Einheit des Verbuendeten und plant dann um sie herum. Im
+   Gegenverkehr weicht eine nach rechts aus, zwischen dir und der KI
+   immer die Einheit der KI. Eine stehende Einheit der verbuendeten KI
+   macht auch dann Platz, wenn sie ein eigenes Ziel hat. Deine Einheiten
+   mit Befehl bleiben stehen.
+   Das ist die Aufgabe "Einheiten der verbuendeten KI blockieren die
+   Ausfahrt" und "Einheit gegen Einheit" aus der Checkliste.
+
+G. Nur Gesehenes (ki.ini, Modul: nur_gesehenes = an)
+   Die Analyse hatte recht: Auch unsere Stufen 1 bis 7 kannten an fuenf
+   Stellen Gegner, die die KI nie gesehen hat (Ziel der Angriffsgruppe,
+   Ziel einzelner Einheiten, Turmrichtung, Sperrzonen fuer Pionier und
+   fuer Minen/Pumpen). Das widersprach deiner Regel "die KI reagiert
+   nur auf das, was sie gesehen hat". Mit dem Modul sind alle fuenf
+   Stellen abgeschaltet. Eine Gruppe ohne gesehenen Gegner bleibt als
+   Verteidigung zu Hause, bis die Einheiten der KI den Gegner gefunden
+   haben.
+
+H. Kaufliste (ki.ini, Modul: kaufliste = an)
+   Das Original behielt nach einem Durchgang ohne Kauf nur seine drei
+   obersten Wuensche und sah nichts anderes mehr, bis einer davon
+   gekauft war. Eine verlorene Mine, der Pionier oder ein Kraftwerk
+   mussten so lange warten. Jetzt plant die KI ihre Einkaeufe in jedem
+   Durchgang neu.
+
+I. Alarm sofort (ki.ini, Modul: alarm_sofort = an)
+   Im Original kam eine fahrende Einheit erst nach bis zu 25,6 Sekunden
+   wieder an die Reihe. Beginnt jetzt ein Alarm, teilt die KI ihre
+   fahrenden Bodeneinheiten sofort neu ein.
+
+J. Ausfahrt der Basis repariert (gehoert zur Ausfahrt-Regel aus 17d,
+   kein eigener Schalter)
+   Fehler: Ein grosser Teil der Basis galt als offen, auch wenn ihn
+   eigene Gebaeude komplett eingeschlossen hatten. Auf Massiver Angriff
+   baute Partei 5 so in Minute 2 einen Tank in ihre einzige Ausfahrt.
+   Bis zu 49 Einheiten standen spaeter in der Basis fest. Die Rettung
+   riss in Minute 52 einen Turm ab, der gar nicht im Weg stand, erst in
+   Minute 74 den Tank und danach noch zwei Kraftwerke. Das fiel erst
+   mit der neuen Kaufliste auf, weil die KI dann in anderer Reihenfolge
+   baut.
+   Jetzt gilt: Was eigene Gebaeude vom Rand abschneiden, ist
+   eingeschlossen, egal wie gross es ist. Die KI baut so ein Gebaeude
+   nicht mehr. Ein Platz, den die Rettung freigemacht hat, bleibt frei
+   (vorher baute die KI dort nach einer Minute wieder einen Turm).
+
+K. Fabriktor (gilt mit ausweichen = an)
+   Fehler aus dem Spielkern: Eine neue Einheit nimmt keine Befehle an,
+   bis sie ganz aus der Fabrik heraus ist. Blieb sie im Tor stehen,
+   bewegte sie nichts mehr. Die Fabrik wartete dann endlos und baute
+   nichts mehr. Warum sie stehen bleibt, weiss ich nicht sicher: Das
+   Protokoll sagt, die Wegplanung fand vom Platz in der Fabrik keinen
+   Weg zum Torpunkt. Ich vermute eine Einheit, die gerade davor stand.
+   In den alten Protokollen kommt das oft vor: auf Sumpfland (17q) hing
+   es an sechs Stellen, einmal 145 Minuten lang.
+   Jetzt faehrt eine Einheit, die 3 Sekunden im Tor steht, erneut
+   hinaus, abwechselnd zum Torpunkt und anderthalb Felder weiter. Wer
+   vor dem Tor steht, macht Platz. Gilt auch fuer deine Fabriken.
+
+Nicht gebaut in 17s (in 17t dann gebaut, Punkt N): "Fremder Fahrplan
+schreibt meine Route um" (Punkt 4 meiner Liste). Ich habe es nur
+gemessen: In 100 Minuten Massiver Angriff schickten die Fahrplaene
+anderer Einheiten 1400 bis 2300 stehende Einheiten weg, 400 bis 1000
+davon Verteidiger an ihrem Posten.
+
+GETESTET 17s (unter Wine, Stufe 5, alle Parteien KI, je rund 100 min)
+- Massiver Angriff, Partei 5: ohne die Reparatur J und mit neuer
+  Kaufliste 41 bis 49 Einheiten eingeschlossen (zwei Laeufe). Mit J in
+  zwei Laeufen ueber 100 Minuten nie eine.
+- Kaufliste: ohne das Modul 17 und 19 Phasen je Lauf, in denen die KI
+  ihre Liste nicht neu plante, zusammen 18 und 30 Minuten, die
+  laengste 15 Minuten. Mit dem Modul keine.
+- Nur Gesehenes: ohne das Modul nahm die KI je Lauf dreimal ein
+  Gruppenziel aus den ungesehenen Gegnern, mit dem Modul nie. Die
+  Angriffe kamen trotzdem (41 und 60 Angriffe mit allem an, 43 und 34
+  ohne). Der Unterschied liegt in der Streuung einzelner Laeufe.
+- Alarm sofort: 11 bis 14 Alarme je Lauf, 38 bis 111 Einheiten sofort
+  neu eingeteilt.
+- Verbuendete: je Lauf 200 bis 2100-mal hinter einer Einheit des
+  Verbuendeten gewartet, 18 bis 115-mal Gegenverkehr geloest, 40 bis
+  330-mal um sie herum geplant. Je Lauf dreimal machte eine Einheit
+  der verbuendeten KI trotz eigenem Ziel Platz.
+- Fabriktor, Inselkampf (Kampagne Luke, Karte 1): ohne K hing die
+  leichte Fabrik von Partei 1 ab Minute 15, das Xenitlager war ab
+  Minute 20 voll, die Partei hatte noch 1 Einheit. Mit K fuhr die
+  Einheit beim zweiten Versuch hinaus, die Partei baute weiter (5 bis 9
+  Einheiten, 18 Gebaeude). Deja Vu (104 min): fuenf haengende Einheiten
+  geloest.
+- Festgefahrene Einheiten: keine Verbesserung messbar. Minute 0-30,
+  30-60 und 60-80: 2/11/22 % und 3/12/23 % mit allem an, 5/9/20 %
+  ohne. Nach Minute 80: 39 und 31 % mit allem an, 22 % ohne (einzelne
+  Laeufe, die Streuung ist gross).
+- Deja Vu: wie schon in 17g stehen von Minute 30 an 9 bis 33 der rund
+  50 Einheiten von Partei 3 fest. Damals lag das an ihren eigenen
+  Panzersperren (Checkliste), hier nicht neu geprueft.
+- Stufe 0 mit ausweichen = aus: in 7 Minuten keine Meldung der neuen
+  Regeln. Der Schalter "Original Thandor" schaltet sie nach dem Code
+  alle ab (Stufe 0 und ausweichen aus); im Spiel habe ich ihn diesmal
+  nicht eingeschaltet.
+- Nicht getestet: mit dir als Mensch im Spiel (alle Laeufe: KI gegen
+  KI). Die vier Schalter einzeln gab es je nur in einem Lauf oder gar
+  nicht (alarm_sofort und ausweichen_verbuendete nie allein).
+
+NEU IN 17r
+----------
+E. Mauergrenze (ki.ini, Modul: mauergrenze = an, nur mit huegelketten)
+   Die aeussersten eigenen Mauern sind die Grenze der Basis (dein Wunsch).
+   Was das HQ nur ueber die eigenen Mauern hinweg erreicht, ist kein
+   eigenes Land mehr. Dort baut die KI keine Fabriken, Labore, Kraftwerke,
+   Silos oder Tanks. Eine Mauerreihe zaehlt mit den Tuermen an ihren
+   Enden und wird bis 2,5 Einheiten verlaengert, bis sie auf Hang oder
+   Wasser trifft. So schliesst sie die Luecke zwischen Mauerende und Hang.
+   Geprueft an deinen Basen: Auf Sumpfland endet die rote Basis (Partei 1)
+   jetzt an ihren Mauern (1257 statt 3042 Felder, Bild
+   sumpfland-mauergrenze.png), keins
+   deiner Gebaeude liegt dahinter. Auf den anderen neun Karten stehen
+   deine Mauern schon an der Grenze, die das Gelaende vorgibt.
+   Wichtig: Die Regel gilt fuer die Mauern, die die KI selbst baut. Auf
+   Massiver Angriff (Stufe 4) gab das je Partei 50 bis 90 Felder
+   freies Land hinter den Mauern; die KI baute so viel wie in 17q. Auf
+   Sumpfland baut die KI nur wenige Mauern, dort aendert sich kaum etwas.
+
+NEU IN 17q
+----------
+A. Energie (ki.ini, Modul: energie = an)
+   Reicht die Energie nicht und kann kein Kraftwerk dazukommen (kein
+   Tritium, oder das gekaufte Kraftwerk findet 3 Minuten lang keinen
+   Platz), baut die KI keine weitere Fabrik, kein Labor und keinen
+   Flughafen, deren Bedarf nicht mehr in die freie Energie passt. Sie
+   baut also nicht unbedingt alle Fabriken.
+   Bei Energiemangel reisst sie ein Labor ab, in dem nichts mehr zu
+   erforschen ist (eins alle 2 Minuten), und baut so ein Labor nicht
+   wieder auf.
+   Behoben dabei: Fand ein gekauftes Gebaeude keinen Platz (z. B. das
+   Reserve-HQ), bekam kein anderes mehr die weitere Platzsuche. So
+   blieb in 17p ein Kraftwerk der Partei 2 eine Stunde ungebaut.
+
+B. Sammelplatz (ki.ini, Modul: sammelplatz = an)
+   Sobald die schwere Fabrik steht (spaetestens nach 30 Minuten), haelt
+   die KI einen runden Platz (Radius 3 Felder) frei von ihren
+   Gebaeuden: 4 bis 10 Felder vor dem HQ, auf dem Weg hinaus Richtung
+   naechste Basis, ohne Wasser und Quellen und nicht auf den Plaetzen,
+   die sie fuer grosse Gebaeude braucht. Der Platz ist fuer die
+   Einheiten gedacht. Findet eine Fabrik, ein Labor oder der Flughafen 4 Minuten
+   lang keinen Platz und nimmt der Sammelplatz Plaetze fuer grosse
+   Gebaeude weg, gibt die KI ihn auf: Die Fabriken gehen vor. 10 Minuten
+   spaeter waehlt sie einen neuen (hoechstens 3 je HQ).
+   Hinweis: Die KI haelt den Platz nur frei. Ihre Einheiten schickt sie
+   noch nicht gezielt dorthin.
+
+C. Freies Land zwischen den Basen (Teil von huegelketten)
+   Fabriken, Labore, Flughafen und HQ stellt die KI nur ins Kernland:
+   hoechstens 40 % des Weges (ueber den Boden) vom eigenen HQ zur
+   naechsten fremden Basis. Kraftwerke, Silos und Tanks duerfen weiter
+   hinaus, bis zur Landgrenze. Dazwischen bleibt freies Land.
+   Gemessen an deinen Basen: 90 % deiner Gebaeude stehen innerhalb von
+   39 % des Weges, deine Mauern meist bei 29 %.
+
+D. Startplatz ohne HQ (Teil von huegelketten)
+   Faengt eine Partei mit Einheiten und ohne HQ an (Todesstoss: du),
+   bekommt sie Land um ihren Startplatz. Auf Todesstoss ist so die
+   weisse Flaeche dein Land, die braune das der KI, dazwischen freies
+   Land.
+
+GETESTET (unter Wine; wenn nicht anders gesagt: Stufe 4, Partei 1 Mensch
+ohne Befehle, bis 110 min)
+- Massiver Angriff, fremdes Land: ohne die Module stellte Partei 2 26
+  Gebaeude in das Land von Partei 1 und Partei 3 6 in das von Partei 4.
+  Mit 17q: 0 (vier Laeufe). Fabriken, Labore und HQ standen in allen
+  Laeufen im Kernland.
+- Massiver Angriff, Energie: In 17p hatte Partei 2 in 15 von 22
+  Standzeilen zu wenig Energie, Partei 4 in 14. In 17q war die Energie
+  nur noch knapp, wenn Kraftwerke im Kampf zerstoert wurden.
+- Massiver Angriff, Sammelplatz: Das Gelaende ist rau. Ein runder ebener
+  Platz liegt dort fast immer auf der Flaeche, die die Fabriken
+  brauchen. Ohne das Ausweichen hatte Partei 2 bei Minute 65 nur 57
+  statt 67 Gebaeude, ohne Flughafen und zweites HQ. Mit dem Ausweichen
+  steht beides wieder. Die Partei gibt den Platz dafuer meist nach wenigen
+  Minuten auf.
+- Mittelpunkt, Sammelplatz: Partei 2 (bei 51/-11) und Partei 4 (bei
+  44/-40) halten ihren Platz die ganze Zeit frei. Schwere Fabrik und
+  Flughafen stehen trotzdem.
+- Todesstoss: Die KI baut wie ohne die Module (71 Gebaeude), keines in
+  deinem Land. Die Energie reicht immer (8 Kraftwerke). Im Lavaland
+  findet sie keinen ebenen Platz fuer einen Sammelplatz.
+- Kometenhagel, Stufe 7, alle Parteien KI (94 Minuten bis zum
+  Missionsende): Die Energie war nie zu knapp, auch mit zwei schweren
+  Fabriken und zwei Flughaefen bei Partei 1. Die Sammelplaetze von drei
+  Parteien blieben bis zum Ende frei.
+- Sumpfland, Stufe 7, alle Parteien KI (195 Minuten): Die Energie war
+  nur einmal knapp. Einen ebenen Platz fuer einen Sammelplatz fand dort
+  keine Partei.
+- Das Abreissen eines fertigen Labors kam in den Tests nicht vor (der
+  Fall trat nicht ein), nur im Code geprueft.
+- Hinweis: Der Test "Sumpfland" aus 17p und ein erster Energietest
+  "Kometenhagel" liefen in Wahrheit auf der Karte Mittelpunkt (der
+  Kartenname wurde nicht gefunden). Die Ergebnisse oben sind auf den
+  richtigen Karten.
+
+
+AUS 17p: HUEGELKETTEN (ki.ini, Modul: huegelketten = an)
+-----------------------------------------------------------
+0. Die KI baut nicht mehr ueber eine Huegelkette in fremde Basen.
+   Jedes HQ und jede Pionierbasis bekommt das Land, das es ueber den
+   Boden zuerst erreicht, ohne Steilhang und ohne Wasser. Die Grenze
+   zwischen zwei Basen liegt so auf der Huegelkette oder dem Wasser
+   dazwischen, auf offenem Boden in der Mitte. Eine Pionierbasis bekommt
+   nur ihre Umgebung (etwa 11 Felder), nicht die halbe Nachbarbasis.
+   Volles Land hat nur das Start-HQ, ein weiteres HQ bekommt wie eine
+   Pionierbasis nur seine Umgebung (faellt das Start-HQ, uebernimmt das
+   naechstaeltere).
+   Die KI stellt ihre Gebaeude nur noch in ihr eigenes Land. Minen,
+   Pumpen und die Lagerkette zu einer Quelle duerfen weiter hinaus.
+   Gilt ab Stufe 1. "huegelketten = aus" = wie bisher.
+   Im Protokoll steht beim Start "Gebiete nach Gelaende ..." und alle
+   5 Minuten je Partei, wie viele Bauplaetze ausserhalb gesperrt waren.
+   Geprueft an deinen Basen aus dem Sandkasten (10 Karten, 500
+   Gebaeude): 489 liegen im eigenen Land, 5 auf einem Steilhang, 6 im
+   Land einer anderen Partei.
+   Dein Spiel vom 22.11. (Massiver Angriff, Stufe 4): Partei 3 hatte 7
+   Gebaeude in dein Land gestellt; mit der Regel waeren alle 7 gesperrt
+   gewesen.
+   Test Massiver Angriff, Stufe 4, Partei 1 Mensch ohne Befehle, 110
+   Minuten: ohne die Regel stellte Partei 2 10 ihrer 21 Gebaeude hinter
+   die Huegelkette in das Land von Partei 1, bis 4 Felder an deren HQ.
+   Mit der Regel: 0.
+   Findet die KI im eigenen Land keinen grossen Bauplatz in ihrer Liste,
+   sucht sie weiter, aber nur im eigenen Land (sonst fand im Test Partei 2
+   85 Minuten lang keinen Platz fuer den Flughafen).
+   (Der Test "Sumpfland mit und ohne Regel" lief in Wahrheit auf der
+   Karte Mittelpunkt. Auf Sumpfland selbst siehe oben unter 17q.)
+
+
+NEU IN 17n
+----------
+1. Geteilte Wege (ki.ini: wege_teilen, Standard aus)
+   Eine Angriffsgruppe der KI teilt sich auf bis zu drei Wege des
+   Wegenetzes der Karte auf (aus Eds Wegeplanung, Ordner ki-plaetze). Jede
+   zweite bzw. dritte Einheit faehrt erst durch eine andere Gasse und
+   greift dann an. Das gilt fuer Gruppen ab 4 Einheiten und Ziele ab 20
+   Feldern Entfernung.
+   Ergebnis der Tests (Stufe 7, alle Parteien KI): Es blieben nicht weniger
+   Einheiten stecken. Darum steht der Schalter auf aus. Zum Ausprobieren:
+   "wege_teilen = an" in die ki.ini schreiben. Im Protokoll steht dann
+   "Angriffsgruppe (n Einheiten) teilt sich auf 2 Wege" bzw. warum nicht.
+
+2. Eigene Karten aus dem Karten-Editor
+   Liegt im Ordner maps eine Karte (.thmap), zu der es noch keine Datei im
+   Ordner ki-plaetze gibt, rechnet ki_plaetze.exe beim Start der Karte im
+   Hintergrund die Wege, Engstellen, Mauer- und Turmplaetze aus. Das dauert
+   je nach Groesse wenige Sekunden (bei sehr grossen Karten bis etwa eine
+   Minute). Die KI baut so lange wie ohne Datei und nimmt die Wege dann
+   dazu. Wird die Karte im Editor neu gespeichert, wird die Datei beim
+   naechsten Start neu berechnet.
+
+3. Riesige Karten bis 1027 x 1027 Felder
+   Bisher war bei 139 Schluss. Getestet auf 259, 515 und 1027 Feldern: das
+   Gelaende wird gezeichnet, die KI baut, 515 laeuft so schnell wie eine
+   normale Karte, 1027 etwas langsamer. Das Spiel nimmt dafuer beim Start
+   mehr Speicher (640 MB statt 96 MB, bei wenig Speicher weniger).
+   Hinweis: Der Karten-Editor selbst erlaubt bisher nur bis 139. Groessere
+   Karten muessen aus einer neueren Editor-Version kommen.
+
+4. Tritium-Fehler behoben (ki.ini: tritium_tempofix = an)
+   Bei Tempo 2 bis 5 konnte ein fast leeres Tritiumlager auf eine riesige
+   Zahl springen und danach voll sein. Jetzt wird nie mehr Tritium
+   verbrannt, als im Lager ist.
+
+
+4a. Schonfrist-Anzeige passt ins Feld
+   Ab 10 Minuten Restzeit zeigt der Zaehler Stunden:Minuten, z. B.
+   "F 2:04" = noch 2 Stunden 4 Minuten, "F 0:10" = noch 10 Minuten.
+   Darunter Minuten:Sekunden, z. B. "F 9:59". Vorher lief "F 120:00"
+   ueber den Rand.
+
+4c. Boden angleichen (ki.ini: boden_angleichen = an)
+   Gebaeude duerfen auf doppelt so unebenem Boden stehen (bis 1/2 statt
+   1/4 Einheit Hoehenunterschied unter dem Gebaeude). Beim Aufstellen wird
+   der Boden darunter eingeebnet, wie im Original schon bei kleinen
+   Unebenheiten. Steilhaenge bleiben gesperrt. Gilt fuer dich und die KI.
+   Auf Massiver Angriff gibt es so etwa 50 bis 90 % mehr Bauplaetze.
+
+4b. Spezial-Forschungslabor erst spaeter
+   Die KI baut zuerst ein normales Labor wie sonst auch. Das
+   Spezial-Labor kommt erst, wenn ein normales Labor steht und (wenn die
+   Mission sie erlaubt) eine schwere Fabrik. Test Massiver Angriff,
+   Stufe 4: Spezial-Labor nach 27 statt nach 3 Minuten, immer nach dem
+   normalen Labor.
+
+AUS 17m: MAUERN
+---------------
+5. Mauern oeffnen sich fuer Verbuendete (ki.ini: mauern_oeffnen = an)
+   Mauern und Panzersperren senken sich auch fuer Einheiten befreundeter
+   oder verbuendeter Parteien. Kommt eine Einheit an einer Mauer, die sich
+   fuer sie nicht oeffnet, nicht weiter, faehrt sie 3 Felder zurueck, statt
+   den Durchgang zu versperren.
+
+6. Mauer-Tempofehler behoben (ki.ini: mauer_tempofix = an)
+   Wechselt man das Tempo, waehrend sich eine Mauer hebt oder senkt, flog
+   sie bisher endlos nach oben; der Fuss blieb stehen und versperrte den
+   Weg. Jetzt halten Mauern genau am Endpunkt, weggeflogene kommen zurueck.
+
+
+AUS 17l: ZIELWAHL (ki.ini: zielwahl = an)
+-----------------------------------------
+7. Einheiten und Tuerme (deine und die der KI) suchen sich von selbst in
+   dieser Reihenfolge ein Ziel: wer sie in den letzten 10 Sekunden
+   getroffen hat, dann bewaffnete Fahrzeuge und Tuerme, dann unbewaffnete
+   Fahrzeuge, zuletzt Gebaeude. Ein Gebaeude ohne Waffe halten sie nur noch
+   1,6 Sekunden fest, nicht 25. Wer getroffen wird, laesst ein Gebaeude
+   sofort los. Ein Ziel, das eine Einheit in Reichweite 20 Sekunden lang
+   nicht trifft (z. B. zu steil am Hang), gibt sie auf. Deine Befehle
+   gelten wie bisher.
+
+
+AUS 17k: MODULE IN DER KI.INI
+-----------------------------
+8. Teile der KI lassen sich einzeln abschalten (je an/aus, Standard an):
+   flugzeuge, spezial_labor, laserspulen, radar, reparaturfahrzeuge,
+   mauern, tuerme_erneuern, panzerbonus, kartendatei.
+   Beispiel: "flugzeuge = aus" - die KI baut keinen Flughafen und keine
+   Flugzeuge. Hinweis: Schon ab Stufe 1 baut die KI nach den neuen Regeln,
+   nur Stufe 0 baut wie das Original.
+
+
+AUS 17h BIS 17j
+---------------
+9.  Zweite Tritiumpumpe auch hinter Haengen, AR-R-Silo auf normalem
+    Basisplatz, Radarturm (Stufe 3-5 einer, ab 6 zwei).
+10. Nur eine Mine bzw. Pumpe je Quelle (keine zwei Minen auf einer Quelle).
+11. Silos und Tanks 3 Felder weg von Engstellen und Mauern.
+12. Fabriktor: 5 Felder frei und eben davor, nicht mehr zum Hang.
+13. Wegfindung von 1.0.8 (von Crankerer) und unsere zusammen: weniger
+    festgefahrene Einheiten.
+14. Kein Kraftwerk mehr, wenn nur das Tritium fehlt (vorher bis zu 40).
+15. Tuerme suchen sich von selbst nur Einheiten und Tuerme, keine Minen,
+    Lager oder Gebaeude (ki.ini: tuerme_nur_einheiten = an).
+16. Schonfrist-Zaehler wechselt alle 2 Sekunden zur Farbe jeder KI-Partei,
+    die noch Schonfrist hat.
+17. Abstand in Engstellen (ki.ini: abstand) als Versuch, Standard aus.
+
+
+GEMESSEN (unter Wine, alle Parteien KI)
+---------------------------------------
+- Geteilte Wege, Anteil festgefahrener Einheiten (mit / ohne):
+    Sumpfland Lauf 1, Minute 60-80:    12 % / 21 %
+    Sumpfland Lauf 2, Minute 60-80:    19 % / 14 %, ab Minute 80: 27 % / 21 %
+    Massiver Angriff, Minute 30-60:    16 % / 8 %, ab Minute 60 gleich
+  Also keine Besserung, Schalter steht auf aus.
+- Eigene Karte (Asgard als .thmap): KI-Datei nach 8,5 s berechnet.
+- Grosse Karten 259 / 515 / 1027: laufen, KI baut, Gelaende sichtbar.
+- Tritium bei Tempo 5 (Kometenhagel, 38 Minuten): ohne Behebung lief der
+  Vorrat 6-mal ueber. Die Behebung begrenzt den Abzug auf den Vorrat.
+
+
+NOCH OFFEN
+----------
+- Verbuendete blockieren die Ausfahrt: 17s laesst sie ausweichen
+  (Punkt F), bitte im Spiel ansehen.
+- Fahrplaene anderer Einheiten schicken stehende Einheiten weg: in 17t
+  gebaut (Punkt N).
+- Weniger Angriffe mit den Linien (17t): Ursache noch offen.
+- KI kauft manchmal Fahrzeuge ohne Waffe; Turmforschung vor der passenden
+  Waffe (Rueckmeldung Captain Germany) - noch nicht umgebaut.
+- Reparieren eines Gebaeudes ohne Wirkung (zerstoertes Anbauteil) - nur
+  angesehen.
+- Einheit gegen Einheit in engen Gassen: zwischen Verbuendeten jetzt
+  geregelt (Punkt F), innerhalb einer Partei seit 1.0.8.
