@@ -1,3 +1,33 @@
+<h1 align="center">Open Thandor Jdnr</h1>
+
+<p align="center"><b>Jandrenators eigene Fassung von Open Thandor, mit Mods.</b><br>
+<i>Jandrenator's own version of Open Thandor, with mods.</i></p>
+
+Open Thandor Jdnr baut auf **Open Thandor 1.0.8** auf, dem C++-Nachbau von *Thandor: Die Invasion* von idkFoxes,
+Crankerer und den Open-Thandor-Mitwirkenden ([idkFoxes/open-thandor](https://github.com/idkFoxes/open-thandor)).
+Dazu kommt die **Hauptmod Jdnr**: Ist sie aus, spielt sich alles wie Open Thandor 1.0.8. Ist sie an, gibt es in den
+Optionen den Knopf **Jdnr** mit den Mods und den Computergegnern.
+
+| Mod | Inhalt |
+|---|---|
+| Jdnr (Hauptmod) | Fehlerbehebungen, Protokolle |
+| Wegfindung | eigene Wegsuche (A*, Regionen, Vorausschau, Linien), Fahren (Ausweichen, Zurücksetzen, Hintereinander, Ankommen, Mauern öffnen); die Wegfindung von 1.0.8 bleibt wählbar |
+| Gefecht | kein Eigenbeschuss, Zielwahl, Türme nur auf Einheiten |
+| Spielhilfen | Bauen (dicht bauen, Boden angleichen, Baumenü alle), Ausgleich, Schadensklappe, Zielplatz, Friedensvertrag, Gegenseite |
+| Sandkasten | alles erforscht, Vorrat ohne Ende, Partei wechseln, Kartenabbild |
+| Computergegner | Stufe 0 bis 7 (0 = Original) mit Förderung, Schonfrist, Panzerbonus und Bauweise |
+
+- Die Mods liegen als eigene Dateien im Ordner [`jdnr/mods`](jdnr/mods); das Spiel liest sie aus `mods` neben der `thandor.exe`.
+- Beschreibung aller Schalter: [`jdnr/LIESMICH.md`](jdnr/LIESMICH.md), Überblick: [`jdnr/README.md`](jdnr/README.md).
+- Was aus der Rust-Fassung noch dazukommt: [`jdnr/UEBERNAHMEN.md`](jdnr/UEBERNAHMEN.md).
+- Du brauchst die Originalvollversion von Thandor; hier sind keine Spieldaten enthalten.
+- Bauen wie Open Thandor (MinGW-w64 GCC), auch von Linux aus: `tools/build-linux-mingw.sh release`.
+
+---
+
+*Die folgende Beschreibung ist die von Open Thandor 1.0.8, der Grundlage dieser Fassung.*
+*The text below is the README of Open Thandor 1.0.8, the base of this version.*
+
 <p align="center">
   <img src="docs/images/logo.png" width="440" alt="Thandor logo">
 </p>

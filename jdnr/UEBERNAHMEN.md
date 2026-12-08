@@ -8,7 +8,7 @@ Viele Rust-Commits sind selbst Übernahmen aus 1.0.8 Jdnr. Sie sind hier schon d
 | Bereich | Teile |
 |---|---|
 | Wegfindung | zuruecksetzen, hintereinander, ausweichen_fahrend, linien, ankommen, mauern_oeffnen, abstand, vorausschau, astar, regionen |
-| Gefecht | Bündnis halten, kein Eigenbeschuss, Zielwahl, mauer_tempofix, Türme nur auf Einheiten |
+| Gefecht | kein Eigenbeschuss, Zielwahl, Türme nur auf Einheiten; dazu mauer_tempofix in der Hauptmod |
 | Spielhilfen | baumenue_alle, dicht_bauen, boden_angleichen, ausgleich, schadensklappe, zielplatz, friedensvertrag, gegenseite |
 | Sandkasten | alles, auch Strg+Alt+P/L/K |
 | Computergegner | Stufe 0–7, Förderung, Schonfrist, Panzerbonus, Grundarmee, Turmlimit, Flugzeuge, Laserspulen |
@@ -30,6 +30,7 @@ Viele Rust-Commits sind selbst Übernahmen aus 1.0.8 Jdnr. Sie sind hier schon d
 | W1 | **Kolonne**: Fahrzeuge eines Marschbefehls halten sich nicht für Gegenverkehr; der Hintere wartet; vor Engstellen kein Warten auf die eigene Kolonne | 0051 | mittel | wegfindung.ini `kolonne`, ab Werk an |
 | W2 | Kolonne: kein langer Umweg um eigene Fahrzeuge | 0052 | klein | gehört zu `kolonne` |
 | W3 | **Linien**: eine Gruppe fährt versetzt an mehreren Punkten auf die Linie statt alle am selben | 0037 | klein | gehört zu `linien` |
+| K1 | **Bündnis halten**: ein Treffer bricht kein Bündnis; Krieg mit Freunden nur bei ausdrücklichem Angriff (in 18n nicht gefunden, erst prüfen) | 0027 | klein | gefecht.ini `buendnis_halten` |
 | W4 | **Zurücksetzen**: mit dem Heck voraus höchstens 2 s am Stück, danach 2 s nur vorwärts | 0025 | klein (erst messen, ob 1.0.8 Jdnr länger rückwärts fährt) | gehört zu `zuruecksetzen` |
 | B1 | **Punkte-Anzeige** in kleinem Fenster, helle Schrift mit Kontur, wächst mit der Oberfläche | 0057 | klein | spielhilfen.ini `punkte_fenster`, ab Werk an |
 | B2 | **Maus im Fenster halten** in der Schlacht (Rand-Schieben bei mehreren Monitoren), frei bei Menü, Pause, Alt-Tab | 0060 | klein | spielhilfen.ini `maus_im_fenster`, ab Werk an |

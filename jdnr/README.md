@@ -13,9 +13,9 @@ Eigene Fassung von Jandrenator auf Grundlage von **Open Thandor 1.0.8** (Tag `v1
 
 | Stand | Inhalt |
 |---|---|
-| 18n (01.12.2026) | Dieser erste Commit: Patch `open-thandor-ki-v18n-eigen-1.0.8.patch` unverändert auf 1.0.8 angewendet |
+| 18n (01.12.2026) | Patch `open-thandor-ki-v18n-eigen-1.0.8.patch` unverändert auf 1.0.8 angewendet |
 | 18o | folgt |
-| Übernahmen aus der Rust-Fassung | folgen (Neuerungen, die für Open Thandor Rust gebaut wurden) |
+| Übernahmen aus der Rust-Fassung | folgen, siehe [`UEBERNAHMEN.md`](UEBERNAHMEN.md) |
 
 ## Bauen
 
