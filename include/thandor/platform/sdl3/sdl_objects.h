@@ -136,6 +136,8 @@ void HandleFocusLost();
 void HandleWindowDeactivated();
 /* Once per pump: the thandor.log lines for a button held over 30 s and for a full mouse event ring. */
 void UpdateMouseDiagnostics() noexcept;
+/* Jdnr "maus_im_fenster": keeps the pointer inside the window in a windowed battle (once per pump). */
+void UpdateMouseConfinement() noexcept;
 
 } // namespace thandor::sdl3
 

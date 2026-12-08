@@ -874,3 +874,15 @@ bool ObjectiveOverlay_DrawsScoreWindow()
     int32_t textTop = 0;
     return image != nullptr && ScoreWindow_Box(image, &box, &textLeft, &textTop);
 }
+
+bool ObjectiveOverlay_BattleKeepsMouse()
+{
+    InGameUiImage *image = Overlay_Image();
+    if (image == nullptr || s_Overlay.root->activeEndMovieRuntime != nullptr ||
+        Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_PAUSED)) {
+        return false;
+    }
+    uint32_t windowPage =
+        UiPageStack_ActivePageIndex(UiLayoutContainerControl_AsPageStack(&image->gameWindowPageStack));
+    return windowPage < INGAME_WINDOW_PAGE_GAME_MENU || windowPage > INGAME_WINDOW_PAGE_MISSION_HELP;
+}

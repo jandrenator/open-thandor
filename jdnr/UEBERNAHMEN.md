@@ -55,6 +55,8 @@ Alles hier ist in der Cloud für Windows gebaut, aber **nicht im Spiel getestet*
 | W3 | gebaut | Gleich wie Rust: 2 bis 4 Schritte zu 4,5 Feldern hinter dem nächsten Linienpunkt auffahren (die Linien von 1.0.8 Jdnr kommen aus `ki-plaetze`, die von Rust aus der Karte). |
 | W4 | gebaut | Gilt für beide Arten des Zurücksetzens (festgesessen und Platz machen). Nach 2 s fährt ein Fahrzeug auf einer Linie wieder zu seinem Linienpunkt, sonst plant das Spiel neu. Wie lange 1.0.8 Jdnr bisher rückwärts fuhr, ist nicht gemessen. |
 | K1 | gebaut | In 18n/18o nicht vorhanden, darum neu: neue Gruppe „Bündnisse halten“ in gefecht.ini. Ein Treffer bei einem Verbündeten (Beziehung 8 und höher) bricht kein Bündnis; mit jeder anderen Partei gibt es Krieg nur nach ausdrücklichem Angriffsbefehl auf sie. |
+| B1 | gebaut | Das Fenster zeichnet der Ziel-Knoten (objective_overlay.cpp) um den Punkte-Block (Taste O); die Originalzeichnung entfällt dann. Farben 35 % heller, schwarze Kontur. |
+| B2 | gebaut | Nur im Fenstermodus nötig (im Vollbild fängt 1.0.8 die Maus schon). `SDL_SetWindowMouseGrab`, solange das Fenster vorn ist, kein Fenster des Spielmenüs offen, keine Pause, kein Schlussfilm. |
 
 ## 18o
 

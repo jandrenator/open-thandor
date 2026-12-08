@@ -29,6 +29,8 @@
 
 #include <thandor/thandor.h>
 #include <thandor/platform/debug/hooks.h>
+#include <thandor/gameplay/ai/improved.h>
+#include <thandor/ui/ingame/objective_overlay.h>
 
 namespace thandor::sdl3 {
 namespace {
@@ -691,6 +693,34 @@ void UpdateMouseDiagnostics() noexcept
   }
 }
 
+/* Jdnr "maus_im_fenster" (AiImproved_KeepMouseActive, from Open Thandor Rust): in a windowed battle with the focus
+   the pointer is kept inside the window (SDL_SetWindowMouseGrab); released as soon as one condition ends. The full
+   screen modes use the relative mouse and need none. */
+void UpdateMouseConfinement() noexcept
+{
+  static bool s_confined = false;
+  SDL_Window *window = MainWindow();
+  if (window == nullptr) {
+    s_confined = false;
+    return;
+  }
+  const SDL_WindowFlags flags = SDL_GetWindowFlags(window);
+  const bool wanted = AbsoluteMouse() && (flags & SDL_WINDOW_INPUT_FOCUS) != 0 && (flags & SDL_WINDOW_MINIMIZED) == 0 &&
+                      !DebugHook_IgnoreRealMouse() && AiImproved_KeepMouseActive() &&
+                      ObjectiveOverlay_BattleKeepsMouse();
+  if (wanted == s_confined) {
+    return;
+  }
+  if (SDL_SetWindowMouseGrab(window, wanted)) {
+    s_confined = wanted;
+    LogMouseState(wanted ? "pointer kept in the window (maus_im_fenster)" : "pointer free again (maus_im_fenster)");
+  }
+  else {
+    s_confined = wanted; /* no retry every frame */
+    Thandor_Log("warning: SDL_SetWindowMouseGrab failed: %s", SDL_GetError());
+  }
+}
+
 void UpdateMouseMode() noexcept
 {
   if (MainWindow() != nullptr) {
@@ -730,6 +760,7 @@ void SdlInput_Shutdown()
   }
   if (MainWindow() != nullptr) {
     SDL_SetWindowRelativeMouseMode(MainWindow(), false);
+    SDL_SetWindowMouseGrab(MainWindow(), false);
   }
   SDL_ShowCursor();
 }

@@ -195,6 +195,7 @@ void SdlPlatform_PumpEvents()
     Runtime_ShutdownAndExit(nullptr); /* the original's Win32_ShutdownAndExit */
   }
   UpdateMouseDiagnostics();
+  UpdateMouseConfinement();
 }
 
 void SdlPlatform_Quit()

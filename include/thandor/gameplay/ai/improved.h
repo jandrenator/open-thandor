@@ -122,6 +122,11 @@ bool AiImproved_KeepAllianceActive();
    so that dark colours stay readable (hud.cpp, objective_overlay.cpp). Also in network games (display only), never
    with "Original Thandor". */
 bool AiImproved_ScoreWindowActive();
+/* Taken over from Open Thandor Rust (spielhilfen.ini "maus_im_fenster", default on): in a windowed battle the pointer
+   stays inside the game window while it has the focus, so edge scrolling works on every edge even with a second monitor
+   beside it; free in the game menu and its windows, while paused, at the end movie and after Alt-Tab
+   (UpdateMouseConfinement, platform/sdl3/input.cpp). Never with "Original Thandor". */
+bool AiImproved_KeepMouseActive();
 /* v17u: the own core of driving (gameplay/army/drive_own.h), ki.ini "kurven", "warten", "ankommen", "gleiter";
    single player only, never with "Original Thandor", every level */
 bool AiImproved_CurvesActive();
