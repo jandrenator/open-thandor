@@ -11,6 +11,10 @@
 #include <thandor/core/bytes.h>
 #include <thandor/world/pathing/mode.h>
 #include <thandor/world/pathing/improved/arrival.h>
+#include <thandor/gameplay/ai/improved.h>
+#include <thandor/gameplay/army/lines.h>
+#include <thandor/gameplay/army/drive_own.h>
+#include <thandor/gameplay/army/lookahead.h>
 
 /* Module data. */
 
@@ -249,6 +253,8 @@ void ArmyRuntime_StartRoutedMoveCommand(Q12 targetWorldY,Q12 targetWorldX,ArmyMo
       movementRuntime->retryCountdown = ARMY_MOVEMENT_RETRY_TICKS;
       movementRuntime->lastCheckedWorldXQ12 = currentWorldX;
       movementRuntime->lastCheckedWorldYQ12 = currentWorldY;
+      /* open-thandor v17t (ki.ini "linien"): a long trip runs along the lines of the route network */
+      Lines_OnMoveStarted(movementRuntime,targetWorldX,targetWorldY);
     }
     else {
       movementRuntime->movementStateFlags = movementRuntime->movementStateFlags & ~ARMY_MOVEMENT_WAYPOINTS_QUEUED;
@@ -511,6 +517,8 @@ void ArmyRuntime_StartMoveCommandWithFallbackWaypoints
     movementRuntime->retryCountdown = ARMY_MOVEMENT_RETRY_TICKS;
     movementRuntime->lastCheckedWorldXQ12 = currentWorldX;
     movementRuntime->lastCheckedWorldYQ12 = currentWorldY;
+    /* open-thandor v17t (ki.ini "linien"): the march to a target far away runs along the lines too */
+    Lines_OnMoveStarted(movementRuntime,targetWorldX,targetWorldY);
   }
 }
 
@@ -598,6 +606,11 @@ bool ArmyRuntime_UpdateMovementAndWaypoints
   ModelRuntimeNode *modelNode;
 
   modelNode = movementRuntime->modelNodeRuntime;
+  /* open-thandor v17t (ki.ini "linien"): on a line the next route point is taken once the unit is near this one */
+  Lines_UpdateLeg(movementRuntime);
+  /* v17w (ki.ini "vorausschau"): at or near its route point the unit takes the next point of its plan's chain
+     without a stop and without a new plan, when the way there is free */
+  Lookahead_Update(movementRuntime);
   if (!Any(movementRuntime->movementStateFlags & ARMY_MOVEMENT_ROUTE_POINT_REACHED)) {
     if (Any(movementRuntime->movementStateFlags & ARMY_MOVEMENT_ACTIVE)) {
       movementWorldX = movementRuntime->movementWorldXQ12;
@@ -650,6 +663,11 @@ bool ArmyRuntime_UpdateMovementAndWaypoints
         *outWorldXQ12 = movementRuntime->movementWorldXQ12;
         return false;
       }
+      /* v17u (ki.ini "ankommen", drive_own.cpp): instead of this plan - next to a target friendlies occupy, or after
+         several plans there without getting nearer, the unit has arrived */
+      if (!Pathing_Improved() && OwnDrive_TestArrived(movementRuntime,outWorldXQ12,outWorldYQ12)) {
+        return true;
+      }
       movementRuntime->retryCountdown = ARMY_MOVEMENT_RETRY_TICKS;
       movementRuntime->lastCheckedWorldXQ12 = modelWorldX;
       movementRuntime->lastCheckedWorldYQ12 = modelWorldY;
@@ -700,10 +718,58 @@ bool ArmyRuntime_UpdateMovementAndWaypoints
     exceededDistance = distanceX;
   }
   belowThreshold = exceededDistance < ARMY_MOVEMENT_TARGET_RADIUS_Q12;
+  /* open-thandor v17t (ki.ini "linien"): the end of a leg of a line is not the end of the march - the next leg
+     starts instead of the direct move to the final target */
+  if (Lines_ContinueRoute(movementRuntime)) {
+    *outWorldYQ12 = movementRuntime->movementWorldYQ12;
+    *outWorldXQ12 = movementRuntime->movementWorldXQ12;
+    return false;
+  }
   /* open-thandor (pathing P3, improved mode only): instead of another plan towards a target that arrived friendlies
      occupy, the unit has arrived next to them */
   if (Pathing_Improved() && PathingArrival_TestArrived(movementRuntime,true)) {
     return PathingArrival_Finish(movementRuntime,outWorldXQ12,outWorldYQ12);
+  }
+  /* v17u (ki.ini "ankommen", drive_own.cpp) */
+  if (!Pathing_Improved() && OwnDrive_TestArrived(movementRuntime,outWorldXQ12,outWorldYQ12)) {
+    return true;
+  }
+  /* Repairs: a unit that keeps coming back to this point without getting nearer to its target (the target is cut
+     off, the route planning sends it to where it already stands) ends its march here and takes this spot as its
+     place; the original plans the same route again for the rest of the game (AiImproved_MarchMakesNoProgress). */
+  if (AiImproved_MarchMakesNoProgress(movementRuntime,(int)movementRuntime->factionIndex,
+                                      movementRuntime->movementTargetWorldXQ12,movementRuntime->movementTargetWorldYQ12,
+                                      (modelNode->worldTransform).translation.x,
+                                      (modelNode->worldTransform).translation.y)) {
+    currentWorldX = (modelNode->worldTransform).translation.x;
+    currentWorldY = (modelNode->worldTransform).translation.y;
+    /* v17m (ki.ini mauern_oeffnen): stopped by a wall that does not open for it - back off instead of parking in
+       the passage */
+    Q12 backOffX;
+    Q12 backOffY;
+    if (AiImproved_WallBackOff(worldRuntime,(int)movementRuntime->factionIndex,currentWorldX,currentWorldY,
+                               movementRuntime->movementTargetWorldXQ12,movementRuntime->movementTargetWorldYQ12,
+                               &backOffX,&backOffY)) {
+      movementRuntime->movementTargetWorldXQ12 = backOffX;
+      movementRuntime->movementTargetWorldYQ12 = backOffY;
+      ArmyRuntime_StartDirectMoveCommand(backOffY,backOffX,movementRuntime);
+      *outWorldYQ12 = (Q12)distanceY;
+      *outWorldXQ12 = (Q12)distanceX;
+      return false;
+    }
+    movementRuntime->movementStateFlags =
+         movementRuntime->movementStateFlags &
+         ~(ARMY_MOVEMENT_DIRECT | ARMY_MOVEMENT_ORDERED | ARMY_MOVEMENT_TARGET_FOLLOWING | ARMY_MOVEMENT_ROUTE_POINT_REACHED |
+           ARMY_MOVEMENT_WAYPOINTS_QUEUED | ARMY_MOVEMENT_ACTIVE);
+    movementRuntime->movementTargetWorldXQ12 = currentWorldX;
+    movementRuntime->movementTargetWorldYQ12 = currentWorldY;
+    movementRuntime->movementWorldXQ12 = currentWorldX;
+    movementRuntime->movementWorldYQ12 = currentWorldY;
+    (movementRuntime->fallbackPosition).worldXQ12 = currentWorldX;
+    (movementRuntime->fallbackPosition).worldYQ12 = currentWorldY;
+    *outWorldYQ12 = currentWorldY;
+    *outWorldXQ12 = currentWorldX;
+    return true;
   }
   ArmyRuntime_StartDirectMoveCommand
             (movementRuntime->movementTargetWorldYQ12,movementRuntime->movementTargetWorldXQ12,

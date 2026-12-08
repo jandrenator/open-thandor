@@ -8,6 +8,7 @@
 #include <thandor/ui/ingame/build_catalog.h>
 #include <thandor/thandor.h>
 #include <thandor/core/bytes.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Module data. */
 
@@ -176,6 +177,30 @@ void InGameBuildCatalog_RebuildGrid(UiNodeBase *node)
     }
   }
   memset(g_UiCatalogGroup48Records,0,sizeof(g_UiCatalogGroup48Records));
+  /* ki.ini "baumenue_alle = an": every variant stays on offer instead of being replaced by its link. The catalog
+     has 48 places, so the entries the original shows come first: a first pass counts them, and the replaced
+     variants only take the places that are left (in registry order, next to their successors as far as they
+     fit). The option can therefore never push out an entry the original would have shown. */
+  int32_t variantPlaces = 0;
+  if (AiImproved_ShowAllBuildVariants()) {
+    int32_t originalCount = 0;
+    for (registryIndex = 0; registryIndex < ARMY_ASSET_REGISTRY_SLOT_COUNT; registryIndex++) {
+      catalogRecord = ModelView_Cast<UiCommandRuntimeRecordPrefix>(g_ArmyAssetRecordRegistry[registryIndex]);
+      if (catalogRecord != nullptr &&
+          (catalogRecord->assetFlags14 & BUILD_CATALOG_ASSET_FLAG_BUILDABLE) != 0 &&
+          !ModelDefinitionHierarchy_AllTechnologyUnlockedForFaction
+               (factionIndex,(ModelDefinitionHierarchyNodeAddress32)catalogRecord) &&
+          (catalogRecord->assetFlags14 & BUILD_CATALOG_ASSET_CAPABILITY_MASK) != 0 &&
+          catalogRecord->textureSource != nullptr &&
+          (catalogRecord->assetFlags14 & capabilityFlags) != 0 &&
+          (!FactionRuntime_IsArmyAssetNotPending(factionIndex,ModelView_Cast<ArmyAssetRecordPrefix>(catalogRecord)) ||
+           !ArmyAssetRecord_HasFactionUnlockedLinkedDefinition
+                (factionIndex,capabilityFlags,ModelView_Cast<ArmyAssetRecordPrefix>(catalogRecord)))) {
+        originalCount++;
+      }
+    }
+    variantPlaces = BUILD_CATALOG_ENTRY_COUNT - originalCount;
+  }
   itemCount = 0;
   for (registryIndex = 0; registryIndex < ARMY_ASSET_REGISTRY_SLOT_COUNT; registryIndex++) {
     catalogRecord = ModelView_Cast<UiCommandRuntimeRecordPrefix>(g_ArmyAssetRecordRegistry[registryIndex]);
@@ -186,10 +211,21 @@ void InGameBuildCatalog_RebuildGrid(UiNodeBase *node)
         (catalogRecord->assetFlags14 & BUILD_CATALOG_ASSET_CAPABILITY_MASK) != 0 &&
         catalogRecord->textureSource != nullptr &&
         itemCount < BUILD_CATALOG_ENTRY_COUNT &&
-        (catalogRecord->assetFlags14 & capabilityFlags) != 0 &&
-        (!FactionRuntime_IsArmyAssetNotPending(factionIndex,ModelView_Cast<ArmyAssetRecordPrefix>(catalogRecord)) ||
-         !ArmyAssetRecord_HasFactionUnlockedLinkedDefinition
-              (factionIndex,capabilityFlags,ModelView_Cast<ArmyAssetRecordPrefix>(catalogRecord)))) {
+        (catalogRecord->assetFlags14 & capabilityFlags) != 0) {
+      const bool original =
+           !FactionRuntime_IsArmyAssetNotPending(factionIndex,ModelView_Cast<ArmyAssetRecordPrefix>(catalogRecord)) ||
+           !ArmyAssetRecord_HasFactionUnlockedLinkedDefinition
+                (factionIndex,capabilityFlags,ModelView_Cast<ArmyAssetRecordPrefix>(catalogRecord));
+      if (!original) {
+        if (variantPlaces <= 0) {
+          continue; /* replaced by its link, and no place left for it */
+        }
+        /* v17: the vehicle without a weapon goes once its armed successor is there, as in the original */
+        if (AiImproved_BuildVariantHidden((uint32_t)ModelView_Cast<ArmyAssetRecordPrefix>(catalogRecord)->registryId)) {
+          continue;
+        }
+        variantPlaces--;
+      }
       g_UiCatalogGroup48Records[itemCount] = catalogRecord;
       itemCount++;
     }
@@ -268,6 +304,27 @@ void InGameSpecialBuildCatalog_RebuildGrid(UiNodeBase *node)
     }
   }
   memset(g_UiCatalogGroup42Records,0,sizeof(g_UiCatalogGroup42Records));
+  /* ki.ini "baumenue_alle = an", as in the catalog of 48 above: the original's entries first, the replaced
+     variants in the places that are left */
+  int32_t variantPlaces = 0;
+  if (AiImproved_ShowAllBuildVariants() && structureCount != 0) {
+    int32_t originalCount = 0;
+    for (registryIndex = 0; registryIndex < ARMY_ASSET_REGISTRY_SLOT_COUNT; registryIndex++) {
+      catalogRecord = ModelView_Cast<UiCommandRuntimeRecordPrefix>(g_ArmyAssetRecordRegistry[registryIndex]);
+      if (catalogRecord != nullptr &&
+          (catalogRecord->assetFlags14 & BUILD_CATALOG_ASSET_FLAG_BUILDABLE) != 0 &&
+          !ModelDefinitionHierarchy_AllTechnologyUnlockedForFaction
+               (factionIndex,(ModelDefinitionHierarchyNodeAddress32)catalogRecord) &&
+          (catalogRecord->assetFlags14 & BUILD_CATALOG_ASSET_FLAG_SPECIAL) != 0 &&
+          catalogRecord->textureSource != nullptr &&
+          (!FactionRuntime_IsArmyAssetNotPending(factionIndex,ModelView_Cast<ArmyAssetRecordPrefix>(catalogRecord)) ||
+           !ArmyAssetRecord_HasFactionUnlockedLinkedDefinition
+                (factionIndex,BUILD_CATALOG_ASSET_FLAG_SPECIAL,ModelView_Cast<ArmyAssetRecordPrefix>(catalogRecord)))) {
+        originalCount++;
+      }
+    }
+    variantPlaces = SPECIAL_BUILD_CATALOG_ENTRY_COUNT - originalCount;
+  }
   itemCount = 0;
   for (registryIndex = 0; registryIndex < ARMY_ASSET_REGISTRY_SLOT_COUNT; registryIndex++) {
     catalogRecord = ModelView_Cast<UiCommandRuntimeRecordPrefix>(g_ArmyAssetRecordRegistry[registryIndex]);
@@ -278,10 +335,17 @@ void InGameSpecialBuildCatalog_RebuildGrid(UiNodeBase *node)
         (catalogRecord->assetFlags14 & BUILD_CATALOG_ASSET_FLAG_SPECIAL) != 0 &&
         catalogRecord->textureSource != nullptr &&
         itemCount < SPECIAL_BUILD_CATALOG_ENTRY_COUNT &&
-        structureCount != 0 &&
-        (!FactionRuntime_IsArmyAssetNotPending(factionIndex,ModelView_Cast<ArmyAssetRecordPrefix>(catalogRecord)) ||
-         !ArmyAssetRecord_HasFactionUnlockedLinkedDefinition
-              (factionIndex,BUILD_CATALOG_ASSET_FLAG_SPECIAL,ModelView_Cast<ArmyAssetRecordPrefix>(catalogRecord)))) {
+        structureCount != 0) {
+      const bool original =
+           !FactionRuntime_IsArmyAssetNotPending(factionIndex,ModelView_Cast<ArmyAssetRecordPrefix>(catalogRecord)) ||
+           !ArmyAssetRecord_HasFactionUnlockedLinkedDefinition
+                (factionIndex,BUILD_CATALOG_ASSET_FLAG_SPECIAL,ModelView_Cast<ArmyAssetRecordPrefix>(catalogRecord));
+      if (!original) {
+        if (variantPlaces <= 0) {
+          continue; /* replaced by its link, and no place left for it */
+        }
+        variantPlaces--;
+      }
       g_UiCatalogGroup42Records[itemCount] = catalogRecord;
       itemCount++;
     }

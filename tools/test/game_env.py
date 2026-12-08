@@ -18,7 +18,11 @@ they and the tools they start run: original, improved, or setting (no override: 
 The autosave is off (OPEN_THANDOR_AUTOSAVE=0, wins over [game] autosave) unless the caller sets it, so no test game
 writes save/autosave.sve or shows its corner notice; OPEN_THANDOR_AUTOSAVE=<n> saves every n seconds of play.
 A URL the game would open (the main menu's GitHub link) is only logged (OPEN_THANDOR_OPEN_URL=log) unless the caller
-sets it, so no test run opens a browser."""
+sets it, so no test run opens a browser.
+The state hash references were made with the original AI, so the improved AI of this copy (ki.ini) is switched
+off: original level, no repairs, no grace period (OPEN_THANDOR_AI_LEVEL=0, OPEN_THANDOR_AI_REPAIRS=0,
+OPEN_THANDOR_AI_GRACE_MINUTES=0,
+OPEN_THANDOR_AI_EVADE=0) unless the caller sets them."""
 import os
 
 PATHING_CHOICES = ('original', 'improved', 'setting')
@@ -63,7 +67,9 @@ def pathing_from_argv(argv):
 
 def game_env(**variables):
     """os.environ plus OPEN_THANDOR_GPU=0, OPEN_THANDOR_UI_SCALE=1, OPEN_THANDOR_VSYNC=0, OPEN_THANDOR_FRAME_LIMIT=0, OPEN_THANDOR_PATHING=original, OPEN_THANDOR_AUTOSAVE=0 and OPEN_THANDOR_OPEN_URL=log (when not set), OPEN_THANDOR_WINDOW_MINIMIZED=1 (unless
-    OPEN_THANDOR_TEST_VISIBLE=1 or already set) plus the given variables."""
+    OPEN_THANDOR_TEST_VISIBLE=1 or already set) the original AI (OPEN_THANDOR_AI_LEVEL=0,
+    OPEN_THANDOR_AI_REPAIRS=0, OPEN_THANDOR_AI_GRACE_MINUTES=0, OPEN_THANDOR_AI_EVADE=0 when not set) plus the given
+    variables."""
     env = dict(os.environ)
     env.setdefault('OPEN_THANDOR_GPU', '0')
     env.setdefault('OPEN_THANDOR_UI_SCALE', '1')
@@ -72,6 +78,10 @@ def game_env(**variables):
     env.setdefault('OPEN_THANDOR_PATHING', 'original')
     env.setdefault('OPEN_THANDOR_AUTOSAVE', '0')
     env.setdefault('OPEN_THANDOR_OPEN_URL', 'log')
+    env.setdefault('OPEN_THANDOR_AI_LEVEL', '0')
+    env.setdefault('OPEN_THANDOR_AI_REPAIRS', '0')
+    env.setdefault('OPEN_THANDOR_AI_GRACE_MINUTES', '0')
+    env.setdefault('OPEN_THANDOR_AI_EVADE', '0')
     if env.get('OPEN_THANDOR_TEST_VISIBLE') != '1':
         env.setdefault('OPEN_THANDOR_WINDOW_MINIMIZED', '1')
         if env.get('OPEN_THANDOR_TEST_SOUND') != '1':

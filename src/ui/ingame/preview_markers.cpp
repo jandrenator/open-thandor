@@ -10,6 +10,7 @@
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/gameplay/replay/runtime.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Module data. */
 
@@ -232,9 +233,15 @@ static void InGameWorldOverlay_BuildCommandTargetMarkers(WorldRuntimeContext *wo
     if (((entityRuntime->common).ownership.modelRuntime()->definitionOrSavedId.
          runtimeDefinition->accelerationPerTick != 0)
        && (((entityRuntime->common).commandFlags & ToBits(ARMY_MOVEMENT_ACTIVE)) != 0)) {
+      /* open-thandor v18c (ki.ini "zielplatz"): the marker stands where the unit is to end its march (its final
+         movement target), not at the route point the pathing steers to - that one moves on piece by piece on a
+         long way (route points, the lines of the route network, the look-ahead) */
+      const ArmyMovementRuntime *movement = ModelView_Cast<ArmyMovementRuntime>(entityRuntime);
+      const bool atGoal = AiImproved_TargetSlotActive();
       InGameWorldOverlay_EnsureTransientEffectMarkerAtPoint
                 (Q12_ONE,(entityRuntime->common).ownership.modelNode,
-                 (entityRuntime->common).pathCoordinate1Q12,(entityRuntime->common).pathCoordinate0Q12,
+                 atGoal ? movement->movementTargetWorldYQ12 : (entityRuntime->common).pathCoordinate1Q12,
+                 atGoal ? movement->movementTargetWorldXQ12 : (entityRuntime->common).pathCoordinate0Q12,
                  waypointDefinition,worldRuntime);
       if (InGameWorldOverlay_CommandTargetMarkersFull()) {
         return;

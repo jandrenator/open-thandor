@@ -323,6 +323,16 @@ static_assert(TEXT_ID_MISSION_OBJECTIVE_SHORT_BASE + TEXT_ID_MISSION_OBJECTIVE_S
               TEXT_ID_CUSTOM_MAPS_HINT_BASE,
               "the short mission objectives end before the custom maps hint texts");
 
+/* Not in the original (own edition v17u): the button "KI-Einstellungen ..." on the page "Erweitert" (in place of the
+   pathing checkbox, ui/frontend/ai_settings_panel.h) and the title of its page; German and English. Block
+   0x7F0400..0x7F040F, resolved in TextResource_TryResolve. */
+#define TEXT_ID_AI_SETTINGS_BASE (TEXT_ID_PROJECT_BASE + 0x400)
+#define TEXT_ID_AI_SETTINGS_BUTTON (TEXT_ID_AI_SETTINGS_BASE + 0) /* "KI-Einstellungen ..." (bright) */
+#define TEXT_ID_AI_SETTINGS_TITLE (TEXT_ID_AI_SETTINGS_BASE + 1) /* "KI & Mods" */
+#define TEXT_ID_AI_SETTINGS_MODS_BUTTON (TEXT_ID_AI_SETTINGS_BASE + 2) /* "Mods" (v18h, the options page) */
+static_assert(TEXT_ID_CUSTOM_MAPS_HINT_BASE + TEXT_ID_CUSTOM_MAPS_HINT_RESERVED <= TEXT_ID_AI_SETTINGS_BASE,
+              "the custom maps hint texts end before the AI settings texts");
+
 /* Not in the original: the text id of the hand-written short objective of level levelName (the level file base name
    as LevelAssetHeader.levelFileNameUtf16 holds it, terminated; a directory before the last '\' or '/' and an
    extension from the first '.' are ignored, as is ASCII/Latin-1 case) for faction (1..7), or TEXT_RESOURCE_ID_NONE

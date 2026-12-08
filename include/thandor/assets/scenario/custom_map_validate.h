@@ -15,14 +15,14 @@
    come from users and are untrusted. Limits of CustomMap_Validate, chosen so that every stock level and field grid
    passes (all 55 of LEVEL.PCK) and every value the level loaders use as a size, offset, count or index stays inside its table:
      - field grid sides: 4k + 3 cells (fld.py rule; every stock grid is 8k + 3), CUSTOM_MAP_FIELD_MIN_SIDE_CELLS ..
-       CUSTOM_MAP_FIELD_MAX_SIDE_CELLS (the stock range 59..139: well inside the terrain renderer's 257 rows, the
-       path cost queue and the package scratch buffer);
+       CUSTOM_MAP_FIELD_MAX_SIDE_CELLS (the stock range is 59..139; v17n: large maps up to 1027, inside the terrain
+       renderer's span table, with the path cost queue growing with the map and the large grids outside the arena);
      - level prefix (header .. path strings) at most CUSTOM_MAP_LEVEL_MAX_PREFIX_BYTES (the field grid path offset
        must stay <= 0xFFFF, the frontend's "offset, not yet a pointer" rule), at most CUSTOM_MAP_LEVEL_MAX_PLACEMENTS
        initial army placements (ARMY_RUNTIME_SLOT_COUNT), at most CUSTOM_MAP_LEVEL_MAX_TABLE_RECORDS records per
        EFF/SHT/MDL/ARM file list. */
 inline constexpr uint32_t CUSTOM_MAP_FIELD_MIN_SIDE_CELLS = 59;
-inline constexpr uint32_t CUSTOM_MAP_FIELD_MAX_SIDE_CELLS = 139;
+inline constexpr uint32_t CUSTOM_MAP_FIELD_MAX_SIDE_CELLS = 1027;
 inline constexpr uint32_t CUSTOM_MAP_LEVEL_MAX_PREFIX_BYTES = 0x10000;
 inline constexpr uint32_t CUSTOM_MAP_LEVEL_MAX_PLACEMENTS = 0x400;
 inline constexpr uint32_t CUSTOM_MAP_LEVEL_MAX_TABLE_RECORDS = 64;

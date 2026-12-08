@@ -64,7 +64,8 @@ static FrontendOtPathingInfo FrontendOtPathing_OwnInfo(uint8_t decidedMode)
   FrontendOtPathingInfo info = {};
   info.magic = FRONTEND_OT_PATHING_MAGIC;
   info.protocolVersion = PATHING_PROTOCOL_VERSION;
-  info.supportedModes = OtFeature_Active(OT_FEATURE_IMPROVED_PATHING) ? FRONTEND_OT_PATHING_SUPPORTED_MODES
+  info.supportedModes = (PATHING_IMPROVED_AVAILABLE && OtFeature_Active(OT_FEATURE_IMPROVED_PATHING))
+                                                                      ? FRONTEND_OT_PATHING_SUPPORTED_MODES
                                                                       : (uint8_t)(1u << PATHING_MODE_ORIGINAL);
   info.decidedMode = decidedMode;
   return info;

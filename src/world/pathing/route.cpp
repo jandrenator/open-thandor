@@ -9,10 +9,15 @@
    segment updates and the footprint traversal flags around a world point. */
 
 #include <thandor/world/pathing/route.h>
+#include <thandor/gameplay/army/evade.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/world/pathing/mode.h>
 #include <thandor/world/pathing/yield.h>
+#include <thandor/gameplay/ai/improved.h>
+#include <thandor/gameplay/army/lines.h>
+#include <thandor/world/pathing/own_search.h>
+#include <thandor/gameplay/army/lookahead.h>
 #include <cassert>
 
 /* EntityPathing_UpdateRouteSegment reads a GameEntityRuntime through its ownership-prefix view (step 13 X7b:
@@ -23,9 +28,21 @@ THANDOR_SLOT_OVERLAY(EntityPathingRouteEntityRuntimeView, GameEntityRuntime);
    fills at most ENTITY_PATHING_PRIORITY_PAIR_CAPACITY of them and heap-sorts them in place) */
 static constexpr int ENTITY_PATHING_PRIORITY_PAIR_CAPACITY = 32;
 
+/* open-thandor: the original plans the routes of at most 32 units near a move together; the units beyond that
+   do not know each other's lanes and run onto the same one. Where many units travel at once this is one reason
+   for the jams at narrow places, so with ki.ini "aufstellung = an" (single player) twice as many are planned
+   together. The storage below is sized for the larger number; a networked session keeps the original 32. */
+static constexpr int ENTITY_PATHING_PRIORITY_PAIR_CAPACITY_WIDE = 64;
+
+static int EntityPathing_PriorityPairCapacity()
+{
+  return ArmyFormation_Active() ? ENTITY_PATHING_PRIORITY_PAIR_CAPACITY_WIDE
+                                : ENTITY_PATHING_PRIORITY_PAIR_CAPACITY;
+}
+
 /* Module data. */
 
-static EntityPathingPriorityPair g_EntityPathingPriorityPairStorage[ENTITY_PATHING_PRIORITY_PAIR_CAPACITY] = {};
+static EntityPathingPriorityPair g_EntityPathingPriorityPairStorage[ENTITY_PATHING_PRIORITY_PAIR_CAPACITY_WIDE] = {};
 
 static uint32_t g_EntityPathingPriorityPairCount = 0;
 
@@ -121,6 +138,8 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
     return resolvedDestination;
   }
   DebugHook_PathingEvent('R',(routeEntityRuntime->common).ownership.linkedArmyRuntime(),nullptr);
+  /* v17w (ki.ini "vorausschau"): a new plan replaces the unit's chain of further route points */
+  Lookahead_Forget(routeEntityRuntime);
   fallbackWorldPosition.worldYQ12 = targetWorldYQ12;
   fallbackWorldPosition.worldXQ12 = targetWorldXQ12;
   /* start cell from the entity position, clamped to 1..size-2 */
@@ -212,6 +231,27 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
     }
   }
   else {
+    /* v17v (ki.ini "regionen"): a target in another area of ground than the mover is replaced at once by the
+       nearest cell of the mover's area (the original floods the whole map first and then retargets) */
+    if (OwnSearch_RegionsActive()) {
+      int newTargetRow = (int)targetRow;
+      int newTargetColumn = (int)targetColumn;
+      if (OwnSearch_RetargetIfSeparated((uint32_t)g_GridPathBlockingMask,startRow,startColumn,&newTargetRow,
+                                        &newTargetColumn)) {
+        if (AiImproved_PathLogBlocked()) {
+          AiImproved_LogPath("Partei %d: Ziel %d/%d liegt in anderem Gelaende als %d/%d, faehrt zum naechsten "
+                             "erreichbaren Platz",(int)armyRuntime->factionIndex,(int32_t)targetWorldXQ12 / 0x1000,
+                             (int32_t)targetWorldYQ12 / 0x1000,
+                             (((routeEntityRuntime->common).ownership.modelNode)->worldTransform).translation.x / 0x1000,
+                             (((routeEntityRuntime->common).ownership.modelNode)->worldTransform).translation.y / 0x1000);
+        }
+        targetRow = newTargetRow;
+        targetColumn = newTargetColumn;
+        cellCenterWorldPosition = GridScratch_CellCenterWorldPosition(targetRow,targetColumn);
+        targetWorldXQ12 = cellCenterWorldPosition.worldXQ12;
+        targetWorldYQ12 = cellCenterWorldPosition.worldYQ12;
+      }
+    }
     rowStrideBytes = g_GridScratchWidth * 8;
     routeScratchCell = g_GridScratchPrimary + (int32_t)(startRow * g_GridScratchWidth) + startColumn;
     segmentBlocked = GridPathLine_TestHexSegmentBlocked
@@ -219,8 +259,14 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
                         g_GridScratchPrimary + targetRow * g_GridScratchWidth + targetColumn);
     if (segmentBlocked) {
       GridScratch_ResetTraversalFlagsAndCosts();
-      GridPathCost_PropagateWeightedHexNeighbors
-                (GRID_PATH_PROPAGATION_PASSES,routeScratchCell,targetRow,targetColumn);
+      if (OwnSearch_AStarActive()) {
+        /* v17v (ki.ini "astar"): the same cost field, found with A* towards the mover */
+        OwnSearch_Propagate(routeScratchCell,targetRow,targetColumn);
+      }
+      else {
+        GridPathCost_PropagateWeightedHexNeighbors
+                  (GridPathCost_PropagationPasses(),routeScratchCell,targetRow,targetColumn);
+      }
       /* from here on routeScratchCell points at the row above the start cell */
       routeScratchCell = routeScratchCell - scratchWidth;
       /* start cell and all six neighbours unreached: the start is cut off from the target */
@@ -232,6 +278,13 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
           (GRID_PATH_COST_MAX_REACHED < routeScratchCell[scratchWidth * 2 - 1].pathCost) &&
           (GRID_PATH_COST_MAX_REACHED < routeScratchCell[scratchWidth * 2].pathCost)) {
         /* retarget to the cell of the start's region nearest to the target and propagate again */
+        if (AiImproved_PathLogBlocked()) {
+          AiImproved_LogPath("Partei %d: Ziel %d/%d von %d/%d aus nicht erreichbar, sucht Ersatzziel",
+                             (int)armyRuntime->factionIndex,(int32_t)targetWorldXQ12 / 0x1000,
+                             (int32_t)targetWorldYQ12 / 0x1000,
+                             (((routeEntityRuntime->common).ownership.modelNode)->worldTransform).translation.x / 0x1000,
+                             (((routeEntityRuntime->common).ownership.modelNode)->worldTransform).translation.y / 0x1000);
+        }
         GridPathRegion_MarkUnreachableFromCell
                   (targetRow,targetColumn,startRow,startColumn,&reachableRow,&reachableColumn);
         cellCenterWorldPosition = GridScratch_CellCenterWorldPosition(reachableRow,reachableColumn);
@@ -239,8 +292,13 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
         targetWorldYQ12 = cellCenterWorldPosition.worldYQ12;
         GridScratch_ResetTraversalFlagsAndCosts();
         /* unlike the first propagation, the origin passed here is the row above the start cell */
-        GridPathCost_PropagateWeightedHexNeighbors
-                  (GRID_PATH_PROPAGATION_PASSES,routeScratchCell,reachableRow,reachableColumn);
+        if (OwnSearch_AStarActive()) {
+          OwnSearch_Propagate(routeScratchCell,reachableRow,reachableColumn);
+        }
+        else {
+          GridPathCost_PropagateWeightedHexNeighbors
+                    (GridPathCost_PropagationPasses(),routeScratchCell,reachableRow,reachableColumn);
+        }
         rowStrideBytes = g_GridScratchWidth * 8;
         routeScratchCell = g_GridScratchPrimary +
                        (int32_t)((startRow * g_GridScratchWidth + startColumn) - g_GridScratchWidth);
@@ -266,6 +324,11 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
       primaryWorldPosition = EntityPathing_RebuildOverlappingGroupRoutes
                          (cellCenterWorldPosition.worldYQ12,cellCenterWorldPosition.worldXQ12,
                           routeEntityRuntime,worldRuntime);
+      /* v17w (ki.ini "vorausschau"): the cost field is still on the primary grid (the group planning works on a
+         copy) and the unit's influence is still lifted - the further route points come from the same backtrack */
+      Lookahead_RecordPlan(routeEntityRuntime,(int)backtrackRow,(int)backtrackColumn,primaryWorldPosition.worldXQ12,
+                           primaryWorldPosition.worldYQ12,fallbackWorldPosition.worldXQ12,
+                           fallbackWorldPosition.worldYQ12);
     }
     else {
       /* straight line clear (or the backtrack reached the target): head for the target itself */
@@ -273,6 +336,15 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
                          (targetWorldYQ12,targetWorldXQ12,routeEntityRuntime,worldRuntime);
       fallbackWorldPosition = primaryWorldPosition;
     }
+  }
+  if (AiImproved_PathLogAll()) {
+    AiImproved_LogPath("Partei %d: Weg von %d/%d nach %d/%d, faehrt zu %d/%d%s",(int)armyRuntime->factionIndex,
+                       (((routeEntityRuntime->common).ownership.modelNode)->worldTransform).translation.x / 0x1000,
+                       (((routeEntityRuntime->common).ownership.modelNode)->worldTransform).translation.y / 0x1000,
+                       (int32_t)targetWorldXQ12 / 0x1000,(int32_t)targetWorldYQ12 / 0x1000,
+                       (int32_t)primaryWorldPosition.worldXQ12 / 0x1000,
+                       (int32_t)primaryWorldPosition.worldYQ12 / 0x1000,
+                       startRelocated ? " (Start blockiert)" : "");
   }
   targetWorldYQ12 = fallbackWorldPosition.worldYQ12;
   targetWorldXQ12 = fallbackWorldPosition.worldXQ12;
@@ -361,7 +433,7 @@ EntityPathing_RebuildOverlappingGroupRoutes
   searchRadius = searchRadius + (int)(routeEntityRuntime->common).ownership.modelDefinition()->footprintRadius;
   secondMaskHigh = DepthInterval_BuildBinMask(searchRadius,(int)(entityWorldX + targetWorldX) >> 1);
   secondMaskLow = DepthInterval_BuildBinMask(searchRadius,(int)(entityWorldY + targetWorldY) >> 1);
-  pairSlotsLeft = ENTITY_PATHING_PRIORITY_PAIR_CAPACITY; /* g_EntityPathingPriorityPairs points at g_EntityPathingPriorityPairStorage */
+  pairSlotsLeft = EntityPathing_PriorityPairCapacity(); /* g_EntityPathingPriorityPairs points at g_EntityPathingPriorityPairStorage */
   g_EntityPathingPriorityPairCount = 0;
   pairCursor = g_EntityPathingPriorityPairs;
   do {
@@ -608,6 +680,7 @@ WorldPositionXY EntityPathing_UpdateRouteSegment
   bool startRelocated;
   ModelRuntimeNode *entityModelNode;
   bool improvedIdle = false;
+  bool keepInPlace = false;
   bool sideStep = false;
   Q12 sideStepXQ12 = 0;
   Q12 sideStepYQ12 = 0;
@@ -687,6 +760,20 @@ WorldPositionXY EntityPathing_UpdateRouteSegment
     targetWorldXQ12 = snappedTarget.worldXQ12;
     targetWorldYQ12 = snappedTarget.worldYQ12;
   }
+  if (!Pathing_Improved() && (ModelView_Cast<GameEntityRuntime>(routeEntityRuntime) != sourceRouteEntityRuntime) &&
+      Lines_KeepInPlace(ModelView_Cast<ArmyRuntimeSlot>(entityMovement))) {
+    /* open-thandor v17t (ki.ini "nicht_wegschieben", the point of the 17s analysis left out then): the plan of
+       another unit no longer moves a standing one (Lines_KeepInPlace: not driving, not locked). It keeps its place
+       (in the original a defender was sent off its post this way); the planning unit goes round it, and a unit that
+       is really in the way backs off when it is run into (ArmyEvade_StepAside, "zuruecksetzen"). Driving units keep
+       the re-planning of the original. */
+    keepInPlace = true;
+    if (startRelocated || segmentBlocked) {
+      Lines_NotePushPrevented(true);
+    }
+    targetWorldXQ12 = (UQ12)(entityModelNode->worldTransform).translation.x;
+    targetWorldYQ12 = (UQ12)(entityModelNode->worldTransform).translation.y;
+  }
   if (Pathing_Improved() && (ModelView_Cast<GameEntityRuntime>(routeEntityRuntime) != sourceRouteEntityRuntime) &&
       !Any(entityMovement->movementStateFlags & (ARMY_MOVEMENT_ACTIVE | ARMY_MOVEMENT_LOCKED))) {
     /* improved pathing (P2): an idle unit standing in the corridor steps aside, perpendicular to the planner's
@@ -746,14 +833,16 @@ WorldPositionXY EntityPathing_UpdateRouteSegment
     }
   }
   entityMovement = routeEntityRuntime->movementRuntime;
-  if ((ModelView_Cast<GameEntityRuntime>(routeEntityRuntime) != sourceRouteEntityRuntime) &&
+  if (!keepInPlace && (ModelView_Cast<GameEntityRuntime>(routeEntityRuntime) != sourceRouteEntityRuntime) &&
      ((targetWorldXQ12 != entityMovement->movementWorldXQ12 ||
       (targetWorldYQ12 != entityMovement->movementWorldYQ12)))) {
     if (!improvedIdle || (!sideStep && startRelocated)) {
       DebugHook_PathingEvent('T',entityMovement,(sourceRouteEntityRuntime->common).ownership.linkedArmyRuntime());
+      AiImproved_NotePlanMovesUnit(ModelView_Cast<ArmyRuntimeSlot>(entityMovement),false);
       ArmyRuntime_SetPendingMoveTarget(targetWorldYQ12,targetWorldXQ12,entityMovement);
     }
     else if (sideStep) {
+      AiImproved_NotePlanMovesUnit(ModelView_Cast<ArmyRuntimeSlot>(entityMovement),true);
       PathingYield_IssueSideStep(entityMovement,sideStepXQ12,sideStepYQ12);
     }
   }

@@ -5,6 +5,7 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include <thandor/gameplay/army/evade.h>
 #include <thandor/gameplay/army/factory.h>
 #include <thandor/thandor.h>
 #include <thandor/core/bytes.h>
@@ -279,6 +280,24 @@ void ArmyRuntimeClass_UpdateUnitFactory
       (modelRuntime->classState).behaviorState = ARMY_FACTORY_STATE_CLOSING;
       (modelRuntime->classLinkState).armyLinkOrState.armyRuntime = nullptr;
       ArmyUnitFactory_PlayPrimarySound(worldRuntime,modelRuntime,factoryDefinition);
+    }
+    else {
+      /* v17s (not in the original, only with ki.ini "ausweichen = an" in a single-player game): the new unit
+         stands in the door without a move - it is sent out again as in ARMY_FACTORY_STATE_OPENING
+         (ArmyEvade_FactoryExitRetry) */
+      Q12 retryWorldX;
+      Q12 retryWorldY;
+      if (ArmyEvade_FactoryExitRetry(linkedArmyRuntime,ModelView_Cast<ModelRuntimeSlot>(modelRuntime),
+                                     (Q12)(modelRuntime->classLinkState).classState78,
+                                     (Q12)(modelRuntime->classLinkState).classState7C,&retryWorldX,&retryWorldY)) {
+        linkedModelRuntime = (linkedArmyRuntime->modelRuntimeOrSavedOffset).modelRuntime;
+        ArmyRuntime_StartMoveCommandWithAuxiliaryValues
+                  ((modelRuntime->classLinkState).classState7C,
+                   (modelRuntime->classLinkState).classState78,retryWorldY,retryWorldX,
+                   ModelView_Cast<ArmyMovementRuntime>(linkedArmyRuntime));
+        (linkedModelRuntime->classState).linkedArmyRuntimeOrSavedOffset.modelRuntime =
+             ModelView_Cast<ModelRuntimeSlot>(modelRuntime);
+      }
     }
     break;
   case ARMY_FACTORY_STATE_CLOSING:

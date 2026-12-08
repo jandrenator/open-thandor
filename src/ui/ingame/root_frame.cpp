@@ -7,8 +7,13 @@
 
 #include <thandor/ui/ingame/root_frame.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
+#include <thandor/assets/text/richtext.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/debug/hooks.h>
+#include <thandor/ui/ingame/damage_flap.h>
+#include <thandor/ui/ingame/hud.h>
+#include <thandor/ui/ingame/treaty_icon_core.h>
 #include <thandor/ui/core/key_bindings.h>
 #include <thandor/ui/core/key_bindings_panel.h>
 
@@ -26,9 +31,11 @@ SoundVoice *g_InGameActiveMusicVoice = nullptr;
 
 uint32_t g_InGameMusicNextTrackCountdown = 0;
 
-uint16_t g_InGameCountdownTextUtf16[8] = {};
+/* 8 code units in the original ("9999:59" plus the terminator); open-thandor keeps 16 more in front for the grace
+   period's colour command and its "F" (InGameUiRoot_WriteCountdownSeconds) */
+uint16_t g_InGameCountdownTextUtf16[24] = {};
 
-/* The largest countdown that fits g_InGameCountdownTextUtf16: "9999:59" plus the terminator. */
+/* The largest countdown the minutes:seconds part holds: "9999:59" plus the terminator. */
 #define INGAME_COUNTDOWN_MAX_SECONDS (9999u * 60u + 59u)
 
 /* Placement overlay: grey the field and mark where the pending army asset fits; refreshed every 8th simulation
@@ -300,8 +307,82 @@ static void InGameUiRoot_ApplyCameraKeys(InGameRuntimeRootFrameView *inGameRoot)
   }
 }
 
+/* Colour of the grace period's countdown (green: peace), ARGB. */
+static constexpr uint32_t INGAME_GRACE_COUNTDOWN_ARGB = 0xFF60E060u;
+
+/* Writes secondsLeft into the countdown text as minutes:seconds. graceperiod (the improved AI's grace period, the
+   user's wish of 16.11.2026): in green and with an "F" (Friedenszeit) in front, so it is not taken for a mission
+   countdown - a literal colour command (RICHTEXT_OP_LITERAL_COLOR: the colour's bytes lowest first, each byte as two
+   hex digits, high digit first) and "F " before the time (the "F " left out again since v18d). */
+/* v17i (the user's wish of 19.11.2026): with factionIndex 1..7 the counter takes that faction's colour, the colour
+   command that opens its colour name text (TEXT_ID_FACTION_NAME_BASE + colorIndex, as the results table reads it);
+   green when there is none. */
+static void InGameUiRoot_WriteCountdownSeconds(uint32_t secondsLeft,bool gracePeriod = false,int factionIndex = 0)
+{
+  uint16_t *textStart = g_InGameCountdownTextUtf16;
+  if (gracePeriod) {
+    uint16_t *cursor = g_InGameCountdownTextUtf16;
+    const uint16_t *factionText = nullptr;
+    if (factionIndex >= 1 && factionIndex <= 7) {
+      factionText = TextResource_Resolve(g_GameFactionRuntimeImage.records[factionIndex].colorIndex +
+                                         TEXT_ID_FACTION_NAME_BASE);
+      if (factionText != nullptr && factionText[0] != (uint16_t)(RICHTEXT_COMMAND_FLAG | RICHTEXT_OP_LITERAL_COLOR)) {
+        factionText = nullptr;
+      }
+    }
+    if (factionText != nullptr) {
+      for (int unit = 0; unit < 9; unit++) *cursor++ = factionText[unit];
+    }
+    else {
+      *cursor++ = (uint16_t)(RICHTEXT_COMMAND_FLAG | RICHTEXT_OP_LITERAL_COLOR);
+      for (int colourByte = 0; colourByte < 4; colourByte++) {
+        const uint32_t value = (INGAME_GRACE_COUNTDOWN_ARGB >> (colourByte * 8)) & 0xFF;
+        *cursor++ = (uint16_t)(value >> 4);
+        *cursor++ = (uint16_t)(value & 0xF);
+      }
+    }
+    /* v18d (the user's wish of 28.11.2026: the counter has to fit its box again, as a clock) left the "F " out;
+       v18e (his next word: "das F kannst du wieder reinnehmen, nur ohne Leerzeichen"): "F" right before the time,
+       which has no leading space either ("F2:04", "F9:59") */
+    *cursor++ = 'F';
+    char clock[16];
+    TreatyIcon::FormatClock(clock,sizeof clock,secondsLeft);
+    for (const char *c = clock; *c != 0; c++) *cursor++ = (uint16_t)(uint8_t)*c;
+    *cursor = 0;
+    return;
+  }
+  uint8_t *countdownText = reinterpret_cast<uint8_t *>(textStart);
+  /* The original formats any operand; from 600000 seconds on the minutes need five digits and the text
+     runs past the 8 units. Clamped here to 9999:59 because the operand comes from level data. */
+  if (INGAME_COUNTDOWN_MAX_SECONDS < secondsLeft) {
+    static bool s_countdownClampLogged = false;
+    if (!s_countdownClampLogged) {
+      Thandor_Log("countdown: %u seconds clamped to %u for display",secondsLeft,INGAME_COUNTDOWN_MAX_SECONDS);
+      s_countdownClampLogged = true;
+    }
+    secondsLeft = INGAME_COUNTDOWN_MAX_SECONDS;
+  }
+  /* v17n (the user's wish of 22.11.2026): "F 120:00" ran past the edge of the field. The grace period shows
+     hours:minutes from 10 minutes up ("F 5:00" .. "F 0:10"), below that minutes:seconds ("F 9:59"). */
+  uint32_t high = secondsLeft / 60;
+  uint32_t low = secondsLeft % 60;
+  if (gracePeriod && secondsLeft >= 600) {
+    high = secondsLeft / 3600;
+    low = secondsLeft / 60 % 60;
+  }
+  uint32_t minutesByteLength = g_WideNumberFormatUtf16
+            (WIDE_FORMAT_PAD_WITH_SPACE,0,2,1,high,reinterpret_cast<uint16_t *>(countdownText));
+  *reinterpret_cast<uint16_t *>(countdownText + minutesByteLength) = ':';
+  g_WideNumberFormatUtf16
+            (WIDE_FORMAT_WRITE_TERMINATOR|WIDE_FORMAT_PAD_WITH_ZERO,0,2,1,low,
+             reinterpret_cast<uint16_t *>(countdownText + minutesByteLength + 2));
+}
+
 /* Countdown text: the first of the 64 scheduled conditions that is a running countdown shows its remaining seconds
-   as minutes:seconds; without one the timer node stays hidden. */
+   as minutes:seconds; without one the timer node stays hidden. Improved AI (the user's wish of 10.11.2026): with
+   no countdown of the mission's own, the display shows the grace period's remaining time instead, so the player
+   reads it where the timed missions show theirs. A timed mission has no grace period at all
+   (AiImproved_MissionCountdownRunning), so the two never collide. */
 static void InGameUiRoot_UpdateCountdownText(InGameRuntimeRootFrameView *inGameRoot)
 
 {
@@ -309,36 +390,34 @@ static void InGameUiRoot_UpdateCountdownText(InGameRuntimeRootFrameView *inGameR
   uint8_t *countdownText;
   uint32_t conditionIndex;
   uint32_t secondsLeft;
-  uint32_t minutesByteLength;
 
   schedule = &g_InGameLevelRuntimeGlobalBlock.conditionStorage->schedule;
   countdownText = reinterpret_cast<uint8_t *>(g_InGameCountdownTextUtf16);
+  (void)countdownText;
   inGameRoot->countdownPanelNodeFlags = inGameRoot->countdownPanelNodeFlags & ~UI_NODE_SUPPRESSED;
   for (conditionIndex = 0; conditionIndex < INGAME_SCHEDULED_CONDITION_COUNT; conditionIndex++) {
     if ((schedule->conditions[conditionIndex].statusAndKind.kind & INGAME_SCHEDULED_CONDITION_KIND_MASK) ==
         INGAME_SCHEDULED_CONDITION_COUNTDOWN_ELAPSED) {
       secondsLeft = schedule->conditions[conditionIndex].payload.operands[1];
       if (secondsLeft != 0) {
-        /* The original formats any operand; from 600000 seconds on the minutes need five digits and the text
-           runs past the 8 units. Clamped here to 9999:59 because the operand comes from level data. */
-        if (INGAME_COUNTDOWN_MAX_SECONDS < secondsLeft) {
-          static bool s_countdownClampLogged = false;
-          if (!s_countdownClampLogged) {
-            Thandor_Log("countdown: %u seconds clamped to %u for display",secondsLeft,
-                        INGAME_COUNTDOWN_MAX_SECONDS);
-            s_countdownClampLogged = true;
-          }
-          secondsLeft = INGAME_COUNTDOWN_MAX_SECONDS;
-        }
-        minutesByteLength = g_WideNumberFormatUtf16
-                           (WIDE_FORMAT_PAD_WITH_SPACE,0,2,1,secondsLeft / 60,reinterpret_cast<uint16_t *>(countdownText));
-        *reinterpret_cast<uint16_t *>(countdownText + minutesByteLength) = ':';
-        g_WideNumberFormatUtf16
-                  (WIDE_FORMAT_WRITE_TERMINATOR|WIDE_FORMAT_PAD_WITH_ZERO,0,2,1,secondsLeft % 60,
-                   reinterpret_cast<uint16_t *>(countdownText + minutesByteLength + 2));
+        InGameUiRoot_WriteCountdownSeconds(secondsLeft);
         return;
       }
     }
+  }
+  /* improved AI: the grace period in the same place */
+  secondsLeft = AiImproved_GraceSecondsLeft();
+  if (secondsLeft != 0) {
+    /* v17i: in turn the colour of each computer faction still in its grace period; v18d (the user's wish of
+       28.11.2026): ten seconds each instead of two */
+    const uint32_t mask = AiImproved_GraceFactionMask();
+    int factions[7];
+    int count = 0;
+    for (int faction = 1; faction <= 7; faction++) {
+      if (mask & (1u << faction)) factions[count++] = faction;
+    }
+    InGameUiRoot_WriteCountdownSeconds(secondsLeft,true,TreatyIcon::TurnFaction(factions,count,secondsLeft,10));
+    return;
   }
   inGameRoot->countdownPanelNodeFlags = inGameRoot->countdownPanelNodeFlags | UI_NODE_SUPPRESSED;
 }
@@ -382,6 +461,11 @@ void InGameUiRoot_UpdateFrame(InGameRuntimeRootFrameView *inGameRoot)
     worldRuntime = &inGameRoot->worldRuntime;
     InGameHud_UpdateStatusCountersAndSessionPrompts();
     ObjectiveOverlay_Update(); /* open-thandor: the objective overlay's lines (display only, plan O5) */
+    /* open-thandor v18b (ki.ini "schadensklappe"): the damage flap of the side panel (display only); cursorFrame is
+       what the hovered node made of the pointer in this frame */
+    DamageFlap_UpdateFrame(cursorFrame);
+    /* open-thandor v18d (ki.ini "friedensvertrag"): the peace treaties of the diplomacy panel */
+    InGameDiplomacyPanel_UpdatePeaceTreaties(&inGameRoot->rootUi.base);
     activePageIndex = UiPageStack_ActivePageIndex(&inGameRoot->worldViewAreaPageStack);
     /* edge scrolling only on the plain world view (no drag selection or notification jump, first page, no
        interaction node flag 8) and while cursor button bit 2 is up; its scroll-arrow frame wins over the hovered

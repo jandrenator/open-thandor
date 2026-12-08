@@ -13,8 +13,9 @@ namespace thandor {
 namespace {
 // open-thandor: the game's limits (the editor allows 64 / 32 / 128 MiB)
 constexpr uint64_t kMaxArchiveSize = kMapProjectMaxArchiveBytes;
-constexpr uint64_t kMaxEntrySize = 16ULL * 1024 * 1024;
-constexpr uint64_t kMaxDecodedSize = 64ULL * 1024 * 1024;
+// open-thandor v17n: maps up to 1027 x 1027 cells (expanded field grid about 129 MiB)
+constexpr uint64_t kMaxEntrySize = 160ULL * 1024 * 1024;
+constexpr uint64_t kMaxDecodedSize = 200ULL * 1024 * 1024;
 constexpr std::size_t kMaxEntries = 4096;
 constexpr std::size_t kMaxManifestSize = 512 * 1024;
 
@@ -97,13 +98,13 @@ std::string normalize_project_path(std::string_view path) {
 
 MapProjectArchive MapProjectArchive::open(const std::filesystem::path& path) {
     if (std::filesystem::file_size(path) > kMaxArchiveSize)
-        throw FormatError("map project exceeds 32 MiB");
+        throw FormatError("map project exceeds 128 MiB");
     return parse(read_file(path));
 }
 
 MapProjectArchive MapProjectArchive::parse(std::vector<std::byte> bytes) {
     if (bytes.size() > kMaxArchiveSize)
-        throw FormatError("map project exceeds 32 MiB");
+        throw FormatError("map project exceeds 128 MiB");
 
     MapProjectArchive result;
     result.zip = bytes.size() >= 4 &&
@@ -247,7 +248,7 @@ void write_zip_map_project(const std::filesystem::path& path, std::span<const Pc
     if (!mz_zip_writer_finalize_heap_archive(&zip, &output, &size))
         throw FormatError("could not finalize map project ZIP");
     const std::unique_ptr<void, decltype(&mz_free)> data(output, &mz_free);
-    if (size > kMaxArchiveSize) throw FormatError("map project ZIP exceeds 32 MiB");
+    if (size > kMaxArchiveSize) throw FormatError("map project ZIP exceeds 128 MiB");
     write_file_atomic(std::filesystem::absolute(path), {static_cast<const std::byte*>(data.get()), size});
 }
 

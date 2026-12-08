@@ -7,6 +7,11 @@
 
 #include <thandor/gameplay/session/tick.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
+#include <thandor/gameplay/army/evade.h>
+#include <thandor/gameplay/sandbox/sandbox.h>
+#include <thandor/gameplay/session/enemy_side.h>
+#include <thandor/gameplay/session/player_record.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/gameplay/replay/runtime.h>
@@ -180,7 +185,8 @@ static void InGameTick_RunWorldJob(InGameRuntimeRoot *inGameRoot,uint32_t tickPh
     /* occupancy rebuild: clear the mask bits, let every entity mark its cells, then refresh their terrain state */
     worldNode = worldRuntime->ownerListHead;
     FieldGrid_ClearOccupancyMaskBits0To6AllCells(worldRuntime->fieldGrid);
-    if (Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_LOCAL_FACTION_ENDED)) {
+    /* open-thandor: mod sandkasten "alles_sehen" reveals the whole map as for an ended local faction */
+    if (Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_LOCAL_FACTION_ENDED) || Sandbox_SeesAll()) {
       FieldGrid_SetOccupancyMaskByteBit0AllCells(worldRuntime->activeFactionRuntimeIndex,worldRuntime->fieldGrid);
     }
     if (worldNode != nullptr) {
@@ -207,7 +213,17 @@ static void InGameTick_RunSimulationStep(InGameRuntimeRoot *inGameRoot)
 
   DebugHook_SimulationStepBegin();
   g_GameFactionRuntimeImage.tail.simulationTick++;
+  /* open-thandor: the AI game clock of the improved AI / repairs / grace period (game ticks, saved) */
+  AiImproved_OnSimulationStep((uint32_t)g_InGameSimulationStepTicks);
   worldRuntime = &inGameRoot->worldRuntime;
+  /* open-thandor: the units that were asked to make way last step step aside now (gameplay/army/evade.h) */
+  ArmyEvade_OnSimulationStep((uint32_t)g_InGameSimulationStepTicks,worldRuntime);
+  /* open-thandor: the player's stock line of the action record every five minutes (gameplay/session/player_record.h) */
+  PlayerRecord_OnSimulationStep();
+  /* open-thandor: mod sandkasten - research, peace, the stock top-up and the faction switch (gameplay/sandbox) */
+  Sandbox_OnSimulationStep();
+  /* open-thandor v18 (ki.ini "gegenseite"): the start message and the camera on the own base */
+  EnemySide_OnSimulationStep();
   tickPhase = g_GameFactionRuntimeImage.tail.simulationTick & 7;
   /* per-entity update of every model, shot and effect, dispatched by owner class */
   for (worldNode = worldRuntime->ownerListHead; worldNode != nullptr; worldNode = worldNode->nextNode) {

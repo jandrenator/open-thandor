@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/session/level_script.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/session/enemy_side.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/debug/hooks.h>
 
@@ -261,6 +262,11 @@ static void InGameConditionRuntime_EndTriggerFaction(const InGameEndConditionTri
     }
     worldRuntime = &g_InGameRuntimeRoot->worldRuntime;
   }
+  /* open-thandor v18c (ki.ini "gegenseite"): the player on the opposing side wins only when every opponent is
+     defeated - Ares' defeat alone does not end the mission while others are left (enemy_side.h) */
+  if (EnemySide_DefersMissionEnd(endedFactionIndex,(uint32_t)endTrigger->movieVariantSelector)) {
+    return;
+  }
   InGameConditionRuntime_RequestEndMovie(endTrigger,worldRuntime,endedFactionIndex);
 }
 
@@ -411,4 +417,8 @@ void InGameConditionRuntime_UpdateScheduledRecords()
       }
     }
   }
+  /* open-thandor v18 (ki.ini "gegenseite"): a level script written for Ares has no trigger for the faction the
+     local player leads on the opposing side - without any unit or building left the mission ends as its defeat,
+     and with every faction of the mission ended as its victory */
+  EnemySide_CheckMissionEnd();
 }

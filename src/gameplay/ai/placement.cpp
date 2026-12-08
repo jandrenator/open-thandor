@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/ai/placement.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Module data. */
 
@@ -354,6 +355,11 @@ void AiSiteCandidate_AddTerrainFeatureCellIfSeparated
   int priority;
   AiTerrainFeatureWorkspaceEntry *terrainFeatureEntry;
 
+  /* Repairs: no resource sites in another faction's territory (the original only keeps clear of hostile objects,
+     so during peace the AI took deposits in the middle of the player's base) */
+  if (AiImproved_InForeignTerritory(terrainFeatureCell->worldX,terrainFeatureCell->worldY)) {
+    return;
+  }
   featureAssetId = ARM_0330_BUILDING_MDL0303;
   duplicateSeparation = (g_AiKnowledgeData->parameters).terrainFeatureMinimumAxisSeparationQ12 * 85 >> 8; /* ~1/3 */
   if (!Any(terrainFeatureCell->flagsAndMaterial & FIELD_CELL_XENITE_SUPPORT)) {

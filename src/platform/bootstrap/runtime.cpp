@@ -12,6 +12,7 @@
 #include <thandor/platform/bootstrap/runtime.h>
 #include <algorithm>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/ui/core/key_bindings.h>
@@ -244,6 +245,8 @@ static void ProcessEntry_RunGame()
 
   /* thandor.ini's [keys] is parsed by the settings loads below */
   KeyBindingsIni_Register();
+  /* v18l: thandor.ini's [ki] (the computer opponents of the own edition) */
+  AiKiSection_Register();
   ArenaHeap_Init();
   FileSystem_Init();
   Locale_Init();

@@ -6,7 +6,11 @@
  */
 
 #include <thandor/gameplay/session/loaded_session.h>
+#include <thandor/gameplay/sandbox/sandbox.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
+#include <thandor/gameplay/army/evade.h>
+#include <thandor/gameplay/session/player_record.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/assets/record_bytes.h>
@@ -296,6 +300,10 @@ static bool InGameLoadedSession_FinishWorldUnderTickLock(InGameRuntimeRoot *inGa
     return false;
   }
   WorldLightingRuntime_UpdateInterpolatedTerrainLighting();
+  /* open-thandor: AI settings (ki.ini); the improved AI's state comes from the save */
+  AiImproved_OnSessionStart(true);
+  ArmyEvade_OnSessionStart();
+  PlayerRecord_OnSessionStart(true);
   return true;
 }
 
@@ -319,6 +327,10 @@ bool InGameRuntime_InitializeLoadedSession(uint16_t *savePackagePath,uint32_t *o
   uint32_t stepError;
   uint32_t savedFactionIndex;
 
+  /* open-thandor: ki.ini of this session already while the world is built */
+  AiImproved_LoadSettings();
+  /* open-thandor: the mod sandkasten of this session */
+  Sandbox_LoadSettings();
   g_TextureDownsampleShift = PersistentSettings_Read(0,PERSISTENT_SETTING_TEXTURE_QUALITY);
   if (!Package_Mount(savePackagePath,&mountResult)) {
     return InGameLoadedSession_Fail(nullptr,0,(uint32_t)mountResult,outError);

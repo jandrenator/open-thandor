@@ -17,6 +17,7 @@
 #include <thandor/ui/ingame/editor_tools.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/gameplay/replay/runtime.h>
+#include <thandor/gameplay/session/player_record.h>
 
 /* In-game command codes are handler addresses relative to InGameCommandQueue_AppendLocalPlayerCommand
    (whose original address is INGAME_COMMAND_CODE_BASE); a command is executed by calling
@@ -193,8 +194,16 @@ inline void InGameCommand_Issue(P1 payload1,P2 payload2,P3 payload3)
   uint32_t code;
 
   if ((g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK) == SESSION_NETWORK_ROLE_LOCAL) {
+    /* open-thandor: the player's own actions for the record (gameplay/session/player_record.h); the code is looked
+       up without the "dropped" note of CommandDispatch_CachedCodeOf, nothing is dropped here */
+    static const uint32_t s_recordCode =
+         CommandDispatch_CodeOfHandler(INGAME_COMMAND_CODE_BASE,CommandDispatch_HandlerKey(Handler));
     if (!GameRecorder_Active()) {
+      PlayerRecord_BeforeLocalCommand(s_recordCode,(CommandPayload)payload1,(CommandPayload)payload2,
+                                      (CommandPayload)payload3);
       Handler(g_LocalPlayerRuntimeId,payload1,payload2,payload3);
+      PlayerRecord_AfterLocalCommand(s_recordCode,(CommandPayload)payload1,(CommandPayload)payload2,
+                                     (CommandPayload)payload3);
     }
     else {
       /* open-thandor: the game recorder records the command, or blocks it during a playback */
@@ -202,7 +211,11 @@ inline void InGameCommand_Issue(P1 payload1,P2 payload2,P3 payload3)
                                         g_LocalPlayerRuntimeId,(CommandPayload)payload1,(CommandPayload)payload2,
                                         (CommandPayload)payload3);
       if (recorded.Execute()) {
+        PlayerRecord_BeforeLocalCommand(s_recordCode,(CommandPayload)payload1,(CommandPayload)payload2,
+                                        (CommandPayload)payload3);
         Handler(g_LocalPlayerRuntimeId,payload1,payload2,payload3);
+        PlayerRecord_AfterLocalCommand(s_recordCode,(CommandPayload)payload1,(CommandPayload)payload2,
+                                       (CommandPayload)payload3);
       }
     }
   }

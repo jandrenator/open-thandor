@@ -29,6 +29,11 @@ extern GridScratchCell **g_GridPathCostQueueBegin;
 
 extern GridScratchCell **g_GridPathCostQueueEnd;
 
+/* Passes GridPathCost_PropagateWeightedHexNeighbors may run: the queue's entries / GRID_PATH_COST_QUEUE_PASS_-
+   ENTRIES, so a queue that grew with the map is really used (at least the original's GRID_PATH_PROPAGATION_-
+   PASSES). Set by GridScratch_AllocateForFieldGrid. */
+uint32_t GridPathCost_PropagationPasses();
+
 extern uint32_t g_GridPathEntityClassMask;
 
 extern uint32_t g_GridPathBlockingMask;

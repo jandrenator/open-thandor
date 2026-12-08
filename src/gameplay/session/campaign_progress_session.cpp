@@ -25,6 +25,8 @@
    Row names are also checked (plain file names, CampaignProgress_RowNameIsFileName) before a path is built. */
 
 #include <thandor/gameplay/session/campaign_progress.h>
+#include <thandor/gameplay/sandbox/sandbox.h>
+#include <thandor/gameplay/session/enemy_side.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -360,6 +362,15 @@ void CampaignProgress_RecordSessionEnd(const CampaignAsset *campaign,uint32_t en
   bool carried = false;
 
   if (campaign == nullptr) {
+    return;
+  }
+  /* open-thandor: a mission played in the sandbox (mod sandkasten) is never marked done */
+  if (Sandbox_RanThisSession()) {
+    Thandor_Log("Sandkasten: Mission wird nicht als geschafft vermerkt");
+    return;
+  }
+  /* open-thandor v18 (ki.ini "gegenseite"): nor one played from the opposing side */
+  if (EnemySide_EndedSessionWasEnemySide()) {
     return;
   }
   levelId = campaign->currentLevelId;

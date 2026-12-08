@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/faction/relations.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Random drift of the diplomatic relations between sourceFactionIndex and every other active faction 7..1
    (faction 0 is never visited). When the pair may change state and sits in state 3, 6 or 10, the relation may
@@ -452,7 +453,12 @@ void GameFactionRuntime_AdvancePairwiseRelationState(uint32_t unusedRelationArgu
 
 {
   bool isRecentTimedState;
-  
+
+  /* Improved AI, level 7: an AI faction in Hell makes no peace with a human player (the user's wish of
+     05.11.2026); what the mission set at its start stays. */
+  if (!AiImproved_RelationMayRise(sourceFactionIndex,targetFactionIndex)) {
+    return;
+  }
   switch(g_GameFactionRuntimeImage.records[targetFactionIndex].packedRelationStates >>
          ((uint8_t)(sourceFactionIndex << 2) & 31) & 0xf) {
   case 2:
@@ -496,6 +502,10 @@ void GameFactionRuntime_AdvancePairwiseRelationState(uint32_t unusedRelationArgu
               (7,6,10,9,sourceFactionIndex,targetFactionIndex);
     break;
   case 10:
+    /* ki.ini "zusammenschluss = aus": two AI factions do not become one (two opponents would be lost) */
+    if (!AiImproved_FactionMergeAllowed(sourceFactionIndex,targetFactionIndex)) {
+      return;
+    }
     GameFactionRuntime_ApplyPairwiseRelationTransition
               (8,8,FACTION_RELATION_MERGE,FACTION_RELATION_MERGE,sourceFactionIndex,targetFactionIndex);
   }
@@ -578,7 +588,32 @@ void GameFactionRuntime_SynchronizeTechnologiesForRelationStates8To10()
       otherRecord = &g_GameFactionRuntimeImage.records[otherFactionIndex];
       /* the other faction's relation-state nibble towards the source faction */
       relationState = otherRecord->packedRelationStates >> ((char)sourceFactionIndex * 4 & 31U) & 0xf;
-      if ((relationState < 8) || (10 < relationState)) {
+      /* ki.ini "forschung_teilen = an" (v18k, the user's correction of 30.11.2026): only between allies (8..10),
+         as in the original, but each side gets everything the other has, also one-sided; four technologies per
+         direction and pass (every 8th step), so the announcements come one after the other (up to 18j this ran
+         from "friendly" (4) on) */
+      const bool improvedSharing = AiImproved_ShareResearchImproved();
+      if ((relationState < (uint32_t)FACTION_RELATION_STATE_ALLIED) || (10 < relationState)) {
+        continue;
+      }
+      if (improvedSharing) {
+        for (int pass = 0; pass < 4; pass++) {
+          sourceTechnologyIndex = GameFactionRuntime_FindFirstTechnologyOnlyIn(sourceRecord->technologyMasks256Bits,
+                                                                              otherRecord->technologyMasks256Bits);
+          otherTechnologyIndex = GameFactionRuntime_FindFirstTechnologyOnlyIn(otherRecord->technologyMasks256Bits,
+                                                                             sourceRecord->technologyMasks256Bits);
+          if (sourceTechnologyIndex == FACTION_TECHNOLOGY_MASK_BITS &&
+              otherTechnologyIndex == FACTION_TECHNOLOGY_MASK_BITS) {
+            break;
+          }
+          /* each side gets what it lacks, also when it has nothing to give back */
+          if (sourceTechnologyIndex != FACTION_TECHNOLOGY_MASK_BITS) {
+            Technology_UnlockForFaction(0,0,sourceTechnologyIndex,otherFactionIndex);
+          }
+          if (otherTechnologyIndex != FACTION_TECHNOLOGY_MASK_BITS) {
+            Technology_UnlockForFaction(0,0,otherTechnologyIndex,sourceFactionIndex);
+          }
+        }
         continue;
       }
       sourceTechnologyIndex = GameFactionRuntime_FindFirstTechnologyOnlyIn(sourceRecord->technologyMasks256Bits,
@@ -930,6 +965,8 @@ void ShotRuntime_ApplyArmyHitRelationAndNotifications(ModelRuntimeSlot *targetMo
       }
     }
     else {
+      /* v17l (ki.ini zielwahl): the hit unit remembers its shooter and may turn to it */
+      AiImproved_TargetChoiceNoteHit(targetModelRuntime->ownerArmyRuntimeOrSavedOffset.armyRuntime,shooterArmy);
       shooterFactionIndex = shooterArmy->factionIndex;
       /* the target's owning faction */
       targetFactionIndex = targetEntity->common.ownership.ownerIndex;
@@ -946,6 +983,8 @@ void ShotRuntime_ApplyArmyHitRelationAndNotifications(ModelRuntimeSlot *targetMo
                currentTick;
           GameFactionRuntime_UpdateImpactAlertAnchorAndNotify
                     (targetModelRuntime,&inGameRoot->worldRuntime);
+          /* open-thandor: a human hit on an AI building ends that AI's grace period */
+          AiImproved_OnHostileHit(targetModelRuntime,shooterArmy);
         }
         else if ((!Any(shooterArmy->commandModeFlags & ARMY_COMMAND_MODE_TARGET_ARMY) ||
                   (shooterArmy->commandTargetArmyRuntime != nullptr &&

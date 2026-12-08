@@ -1,0 +1,35 @@
+--- a/vendor/editor/src/core/access_routes.cpp	2026-11-15 13:17:54.924372412 +0100
++++ b/vendor/editor/src/core/access_routes.cpp	2026-11-15 13:17:54.946358882 +0100
+@@ -578,10 +578,18 @@
+         };
+         return connected(false) && !connected(true);
+     };
+-    for (auto& candidate : walls)
+-        if (std::none_of(result.wall_sites.begin(), result.wall_sites.end(), [&](const auto& other) {
++    for (auto& candidate : walls) {
++        const auto taken = std::find_if(result.wall_sites.begin(), result.wall_sites.end(), [&](const auto& other) {
+             return nearby(candidate.site.crossing, other.crossing, 16384);
+-        }) && closes_gap(candidate)) result.wall_sites.push_back(std::move(candidate.site));
++        });
++        if (!closes_gap(candidate)) continue;
++        if (taken == result.wall_sites.end()) result.wall_sites.push_back(std::move(candidate.site));
++        else {
++            // KI-Platzdatei: die verworfenen Reihen derselben Engstelle bleiben als Auswahl erhalten
++            result.wall_variant_of.push_back(static_cast<std::size_t>(taken - result.wall_sites.begin()));
++            result.wall_variants.push_back(std::move(candidate.site));
++        }
++    }
+     if (!find_positions) return;
+ 
+     std::vector<std::size_t> nearest(cells.size(), no_cell), frontier;
+--- a/vendor/editor/include/thandor/access_routes.hpp	2026-11-15 13:17:54.926411164 +0100
++++ b/vendor/editor/include/thandor/access_routes.hpp	2026-11-15 13:17:54.946766333 +0100
+@@ -139,6 +139,8 @@
+     std::vector<ResourceRouteLead> resource_leads;
+     std::vector<ResourceRouteDeposit> resource_deposits;
+     std::vector<AccessRouteWallSite> wall_sites;
++    std::vector<AccessRouteWallSite> wall_variants;
++    std::vector<std::size_t> wall_variant_of;
+     std::vector<std::size_t> defence_sites;
+     std::vector<std::size_t> rally_sites;
+     std::vector<AccessRoutePlanningSite> radar_sites;

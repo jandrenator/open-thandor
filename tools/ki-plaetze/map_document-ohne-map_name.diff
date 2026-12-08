@@ -1,0 +1,15 @@
+--- a/vendor/editor/src/core/map_document.cpp	2026-11-21 19:15:42.655443619 +0100
++++ b/vendor/editor/src/core/map_document.cpp	2026-11-21 19:15:42.677631608 +0100
+@@ -858,7 +858,11 @@
+     const auto mission_mode = manifest.find("preserve_mission_state");
+     document.campaign_mission_project_ = mission_mode != manifest.end() && mission_mode->second == "1";
+     document.field_ = FieldGrid::parse(archive.require(field_it->second));
+-    document.map_name_ = sanitize_map_name(manifest.at("map_name"));
++    // Open Thandor KI-Plaetze: a project without map_name (the game itself only needs level/field entries) takes
++    // the file name
++    const auto map_name_it = manifest.find("map_name");
++    document.map_name_ = sanitize_map_name(map_name_it != manifest.end() ? map_name_it->second
++                                                                          : project_path.stem().string());
+     const auto display = manifest.find("display_name");
+     document.display_name_ = display == manifest.end() ? document.map_name_ : sanitize_display_name(display->second);
+     if (const auto author = manifest.find("author"); author != manifest.end()) document.set_author(author->second);

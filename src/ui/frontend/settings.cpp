@@ -5,6 +5,8 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include <thandor/ui/frontend/mission_briefing.h>
+#include <thandor/ui/frontend/ai_settings_panel.h>
 #include <thandor/ui/frontend/settings.h>
 #include <thandor/core/bytes.h>
 #include <thandor/thandor.h>
@@ -21,6 +23,10 @@ SoundVoice *g_FrontendMusicActiveBuffer = nullptr;
 void FrontendGameplaySettings_SetGameSpeedPercent(UiSettingsValueControl *control)
 
 {
+  /* own edition v18h: in a single player game the slider is the AI level (ui/frontend/mission_briefing.h) */
+  if (FrontendLevelSlider_Changed(g_FrontendRootNode)) {
+    return;
+  }
   FrontendCommand_Issue<FrontendSession_SetGameSpeedPercent>(0,0,control->boundValue);
   PersistentOption_StoreSlider(control,PERSISTENT_SETTING_GAME_SPEED_PERCENT);
 }
@@ -124,6 +130,8 @@ void FrontendGameplaySettingsPage_InitializeFromPersistentSettings(UiRootNode *f
   PersistentMouseLinkPanelOptionFlags linkOptions;
 
   UiPageStack_SetActiveIndex(FRONTEND_PAGE_OPTIONS,UiLayoutContainerControl_AsPageStack(&ui->frontendPageStack));
+  /* own edition v18h: the button "Mods" below "Tastatur" */
+  FrontendModsButton_Ensure(&ui->optionsPage.base,&ui->keyBindingsButton);
   if ((int)g_FramebufferWidth < FRONTEND_COMPACT_LAYOUT_MAX_WIDTH + 1) {
     menuRoomContextFlags =
          &ui->menuRoomModelView.contextFlags;

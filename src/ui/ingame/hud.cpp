@@ -6,8 +6,12 @@
  */
 
 #include <thandor/ui/ingame/hud.h>
+#include <thandor/gameplay/sandbox/sandbox.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
+#include <thandor/gameplay/ai/improved.h>
+#include <thandor/graphics/resources/texture.h>
+#include <thandor/ui/ingame/treaty_icon_core.h>
 
 /* Module data. */
 
@@ -53,6 +57,114 @@ static constexpr InGameDiplomacyRowControls g_InGameDiplomacyRows[7] = {
 static const uint32_t g_UiAction1012SubresourceByState[11] = {0xA9, 0xA9, 0xA9, 0xA9, 0xAA, 0xAA, 0xAA, 0xA9, 0xAB, 0xAB, 0xAB};
 
 static uint32_t g_UiAction1012TargetPlayerIndices[7] = {};
+
+/* open-thandor v18d (ki.ini "friedensvertrag", the user's wish of 28.11.2026): the peace treaty of the diplomacy
+   panel. A row whose computer faction is still in its grace period (and that the player does not count as a friend)
+   shows the treaty symbol in place of the relation icon - two grey triangles tip to tip since v18f (treaty_icon_core.h) -
+   and the time left in the player name field, which stays empty in a single player game. A right click on the
+   symbol ends that faction's grace period (AiImproved_EndPeaceTreaty), a left click changes the relation as
+   before. The symbol is a 'gfx' asset of its own with one direct-colour subresource the size of the relation icon;
+   the button's primaryTextureSource points to it while the row shows a treaty (the pressed frame comes from the
+   alternate texture as before). */
+namespace {
+
+constexpr int DIPLOMACY_TREATY_ICON_MAX = 64;
+constexpr size_t DIPLOMACY_TREATY_PIXELS_OFFSET = GFX_ASSET_HEADER_SIZE + GFX_SUBRESOURCE_RECORD_SIZE;
+
+THANDOR_ALIGN(8) uint8_t s_DiplomacyTreatyAsset[DIPLOMACY_TREATY_PIXELS_OFFSET +
+                                                DIPLOMACY_TREATY_ICON_MAX * DIPLOMACY_TREATY_ICON_MAX * 4] = {};
+int s_DiplomacyTreatyIconWidth = 0;
+int s_DiplomacyTreatyIconHeight = 0;
+/* per row: the texture the relation icon had before the treaty took it, and the faction of the treaty (0: none) */
+GraphicsTextureSourceAsset *s_DiplomacyTreatyOriginalSource[7] = {};
+uint32_t s_DiplomacyTreatyRowFaction[7] = {};
+/* the treaty mask the panel was last rebuilt for (InGameDiplomacyPanel_UpdatePeaceTreaties rebuilds on a change) */
+uint32_t s_DiplomacyTreatyMaskShown = 0;
+/* the time text of the rows (all rows run on the same clock): green colour command, "Friedensvertrag 2:04 h" */
+uint16_t s_DiplomacyTreatyText[48] = {};
+
+GraphicsTextureSourceAsset *DiplomacyTreaty_Asset()
+{
+  return reinterpret_cast<GraphicsTextureSourceAsset *>(s_DiplomacyTreatyAsset);
+}
+
+/* The treaty symbol at the size of subresource iconSubresource of iconSource (the relation icon), built on first
+   use and again when that size changes; nullptr when the relation icon cannot be read. */
+GraphicsTextureSourceAsset *DiplomacyTreaty_IconFor(GraphicsTextureSourceAsset *iconSource,uint32_t iconSubresource)
+{
+  if (iconSource == nullptr || iconSource == DiplomacyTreaty_Asset() || iconSource->common.magic != ASSET_MAGIC_GFX ||
+      iconSubresource >= iconSource->tableDescriptor.subresourceCount) {
+    return nullptr;
+  }
+  const GraphicsTextureSourceEntry &icon = GraphicsTextureSource_Entries(iconSource)[iconSubresource];
+  int width = (int)icon.pixelWidth;
+  int height = (int)icon.pixelHeight;
+  if (width < 8 || height < 8) {
+    return nullptr;
+  }
+  if (width > DIPLOMACY_TREATY_ICON_MAX) width = DIPLOMACY_TREATY_ICON_MAX;
+  if (height > DIPLOMACY_TREATY_ICON_MAX) height = DIPLOMACY_TREATY_ICON_MAX;
+  GraphicsTextureSourceAsset *asset = DiplomacyTreaty_Asset();
+  if (width != s_DiplomacyTreatyIconWidth || height != s_DiplomacyTreatyIconHeight) {
+    asset->common.magic = ASSET_MAGIC_GFX;
+    asset->tableDescriptor.subresourceCount = 1;
+    asset->tableDescriptor.paletteBankCount = 0;
+    asset->tableDescriptor.subresourceTableOffset = GFX_ASSET_HEADER_SIZE;
+    GraphicsTextureSourceEntry &entry = GraphicsTextureSource_Entries(asset)[0];
+    entry.logicalWidth = icon.logicalWidth;
+    entry.logicalHeight = icon.logicalHeight;
+    entry.paletteIndex = -1;
+    entry.dataOffset = (uint32_t)DIPLOMACY_TREATY_PIXELS_OFFSET;
+    entry.originX = icon.originX;
+    entry.originY = icon.originY;
+    entry.pixelWidth = (uint32_t)width;
+    entry.pixelHeight = (uint32_t)height;
+    uint32_t pixels[DIPLOMACY_TREATY_ICON_MAX * DIPLOMACY_TREATY_ICON_MAX];
+    TreatyIcon::Render(pixels,width,height);
+    for (int index = 0; index < width * height; index++) {
+      Thandor_StoreU32(s_DiplomacyTreatyAsset + DIPLOMACY_TREATY_PIXELS_OFFSET + (size_t)index * 4,pixels[index]);
+    }
+    s_DiplomacyTreatyIconWidth = width;
+    s_DiplomacyTreatyIconHeight = height;
+    Thandor_Log("diplomacy: peace treaty symbol %dx%d",width,height);
+  }
+  return asset;
+}
+
+/* The rules of FillRow that hide the relation icon (the level freezes this relation), and with the panel shown only
+   for a treaty (relationUiFlags FREEZE_ALL) every relation. */
+bool DiplomacyTreaty_RelationFrozen(uint32_t relationState)
+{
+  const auto flags = g_GameFactionRuntimeImage.tail.relationUiFlags;
+  if (Any(flags & FACTION_RELATION_FREEZE_ALL)) {
+    return true;
+  }
+  return Any(flags & FACTION_RELATION_FREEZE_ALLIED) &&
+         (7 < relationState || (Any(flags & FACTION_RELATION_FREEZE_FRIENDLY) && 3 < relationState));
+}
+
+/* The time text of the rows from the grace period's seconds left. */
+void DiplomacyTreaty_WriteText(uint32_t secondsLeft)
+{
+  char time[24];
+  TreatyIcon::FormatTime(time,sizeof time,secondsLeft);
+  char line[40];
+  snprintf(line,sizeof line,"Friedensvertrag %s",time);
+  uint16_t *cursor = s_DiplomacyTreatyText;
+  *cursor++ = (uint16_t)(RICHTEXT_COMMAND_FLAG | RICHTEXT_OP_LITERAL_COLOR);
+  const uint32_t colour = 0xFF60E060u; /* the green of the countdown */
+  for (int colourByte = 0; colourByte < 4; colourByte++) {
+    const uint32_t value = (colour >> (colourByte * 8)) & 0xFF;
+    *cursor++ = (uint16_t)(value >> 4);
+    *cursor++ = (uint16_t)(value & 0xF);
+  }
+  for (const char *c = line; *c != 0 && cursor < s_DiplomacyTreatyText + 47; c++) {
+    *cursor++ = (uint16_t)(uint8_t)*c;
+  }
+  *cursor = 0;
+}
+
+} // namespace
 
 uint16_t *g_InGamePlayerListTextScratchUtf16 = nullptr;
 
@@ -461,6 +573,31 @@ static void InGameDiplomacyPanel_FillRow(UiNodeBase *node,uint32_t slotIndex,uin
        ((3 < relationState || Any(g_GameFactionRuntimeImage.tail.relationUiFlags & FACTION_RELATION_FREEZE_ALL)))))))) {
     iconButton->sprite.selectable.base.nodeFlags = iconButton->sprite.selectable.base.nodeFlags | UI_NODE_SUPPRESSED;
   }
+  /* v18d: the panel is only shown under FREEZE_ALL for a peace treaty - then no relation icon of the original */
+  if (Any(g_GameFactionRuntimeImage.tail.relationUiFlags & FACTION_RELATION_FREEZE_ALL)) {
+    iconButton->sprite.selectable.base.nodeFlags = iconButton->sprite.selectable.base.nodeFlags | UI_NODE_SUPPRESSED;
+  }
+  /* v18d: the peace treaty in place of the relation icon */
+  s_DiplomacyTreatyRowFaction[slotIndex] = 0;
+  GraphicsTextureSourceAsset *treatyIcon = nullptr;
+  if ((AiImproved_PeaceTreatyMask() & (1u << factionIndex)) != 0 && relationState < FACTION_RELATION_STATE_FRIENDLY) {
+    GraphicsTextureSourceAsset *current = iconButton->sprite.primaryTextureSource;
+    if (current != DiplomacyTreaty_Asset()) {
+      s_DiplomacyTreatyOriginalSource[slotIndex] = current;
+    }
+    treatyIcon = DiplomacyTreaty_IconFor(s_DiplomacyTreatyOriginalSource[slotIndex],iconSubresource);
+  }
+  if (treatyIcon != nullptr) {
+    iconButton->sprite.primaryTextureSource = treatyIcon;
+    iconButton->sprite.normalSubresourceStartOrDescriptor = 0;
+    iconButton->sprite.selectable.base.nodeFlags = iconButton->sprite.selectable.base.nodeFlags & ~UI_NODE_SUPPRESSED;
+    s_DiplomacyTreatyRowFaction[slotIndex] = factionIndex;
+    DiplomacyTreaty_WriteText(AiImproved_GraceSecondsLeft());
+    playerNameText->text = s_DiplomacyTreatyText;
+  }
+  else if (iconButton->sprite.primaryTextureSource == DiplomacyTreaty_Asset()) {
+    iconButton->sprite.primaryTextureSource = s_DiplomacyTreatyOriginalSource[slotIndex];
+  }
 }
 
 /* Rebuilds the diplomacy panel: one row (at most seven) per other active faction with its faction name,
@@ -533,7 +670,11 @@ void InGameOtherPlayerCommand_RebuildTargetEntries(UiNodeBase *node)
   image->diplomacyFrame.base.topOffset = image->diplomacyFrame.base.topOffset - frameExtraHeight;
   image->diplomacyPanel.selectable.base.nodeFlags =
        image->diplomacyPanel.selectable.base.nodeFlags | UI_NODE_SUPPRESSED;
-  if ((otherActiveCount != 0) && !Any(g_GameFactionRuntimeImage.tail.relationUiFlags & FACTION_RELATION_FREEZE_ALL)) {
+  /* v18d: also under FREEZE_ALL while a peace treaty runs (the rows then show only the treaties) */
+  s_DiplomacyTreatyMaskShown = AiImproved_PeaceTreatyMask();
+  if ((otherActiveCount != 0) &&
+      (!Any(g_GameFactionRuntimeImage.tail.relationUiFlags & FACTION_RELATION_FREEZE_ALL) ||
+       s_DiplomacyTreatyMaskShown != 0)) {
     image->diplomacyPanel.selectable.base.nodeFlags =
          image->diplomacyPanel.selectable.base.nodeFlags & ~UI_NODE_SUPPRESSED;
   }
@@ -590,6 +731,28 @@ void InGameOtherPlayerCommand_DispatchSelectedTarget(UiCommandSpriteButtonContro
       }
     }
     rowFactionIndex = g_UiAction1012TargetPlayerIndices[slotIndex];
+    /* v18d: the peace treaty - a right click ends it, a left click changes the relation as before unless the
+       level freezes it */
+    const uint32_t localFaction = InGameUi_WorldRuntime(rootControl)->activeFactionRuntimeIndex;
+    const uint32_t relationState = g_GameFactionRuntimeImage.records[localFaction].packedRelationStates >>
+                                   ((uint8_t)(rowFactionIndex << 2) & SHIFT_COUNT_MASK) & FACTION_RELATION_STATE_MASK;
+    if (s_DiplomacyTreatyRowFaction[slotIndex] == (uint32_t)rowFactionIndex &&
+        control->sprite.primaryTextureSource == DiplomacyTreaty_Asset()) {
+      if (Any(control->activationInputState & UI_COMMAND_ACTIVATION_RELATION_RESET_REQUEST_MASK)) {
+        AiImproved_EndPeaceTreaty((int)rowFactionIndex);
+        InGameOtherPlayerCommand_RebuildTargetEntries(rootControl);
+        return;
+      }
+      if (DiplomacyTreaty_RelationFrozen(relationState)) {
+        AiImproved_ShowPlayerMessage("Friedensvertrag: Rechtsklick auf das Zeichen beendet ihn. Die Beziehung "
+                                     "legt in dieser Mission die Karte fest.");
+        return;
+      }
+    }
+    /* v18d: the panel is only shown under FREEZE_ALL for the treaties - the relations stay as the level says */
+    if (Any(g_GameFactionRuntimeImage.tail.relationUiFlags & FACTION_RELATION_FREEZE_ALL)) {
+      return;
+    }
     /* the local faction: the activeFactionRuntimeIndex of the in-game root's world runtime (the original
        reads it as rootControl[21].sprite.primaryTextureSource, see the static_assert above) */
     if (!Any(control->activationInputState & UI_COMMAND_ACTIVATION_RELATION_RESET_REQUEST_MASK)) {
@@ -602,6 +765,23 @@ void InGameOtherPlayerCommand_DispatchSelectedTarget(UiCommandSpriteButtonContro
            InGameUi_WorldRuntime(rootControl)->activeFactionRuntimeIndex;
       InGameCommand_Issue<GameFactionRuntime_ResetPairwiseRelationState>(0,rowFactionIndex,rootFactionValue);
     }
+  }
+}
+
+/* v18d: once per frame from the in-game root: rebuilds the diplomacy panel when a peace treaty began or ended
+   (time up, broken by a hit or by entering the base, Ctrl+Alt+S, a right click) and keeps the rows' time text
+   running. */
+void InGameDiplomacyPanel_UpdatePeaceTreaties(UiNodeBase *rootNode)
+{
+  if (rootNode == nullptr) {
+    return;
+  }
+  const uint32_t mask = AiImproved_PeaceTreatyMask();
+  if (mask != s_DiplomacyTreatyMaskShown) {
+    InGameOtherPlayerCommand_RebuildTargetEntries(rootNode);
+  }
+  if (mask != 0) {
+    DiplomacyTreaty_WriteText(AiImproved_GraceSecondsLeft());
   }
 }
 
@@ -643,6 +823,19 @@ void InGameHud_UpdateCurrentFactionMetricCache()
        (int)(g_GameFactionRuntimeImage.records[activeFactionIndex].suppliedEnergyDemandQ4 +
             g_GameFactionRuntimeImage.records[activeFactionIndex].unpoweredEnergyDemandQ4) >> 4;
   runtimeRoot->energyCapacityDisplay = (int)energyGenerationCapacityQ4 >> 4;
+  /* open-thandor: in the sandbox (mod sandkasten) the stocks run above the storage limits and the demand above
+     the capacity; the shown limits follow, so the bars stay full instead of overrunning */
+  if (Sandbox_InfiniteResources()) {
+    if (runtimeRoot->primaryResourceDisplayLimit < runtimeRoot->primaryResourceDisplayCurrent) {
+      runtimeRoot->primaryResourceDisplayLimit = runtimeRoot->primaryResourceDisplayCurrent;
+    }
+    if (runtimeRoot->secondaryResourceDisplayLimit < runtimeRoot->secondaryResourceDisplayCurrent) {
+      runtimeRoot->secondaryResourceDisplayLimit = runtimeRoot->secondaryResourceDisplayCurrent;
+    }
+  }
+  if (Sandbox_InfiniteEnergy() && runtimeRoot->energyCapacityDisplay < runtimeRoot->energyDemandDisplay) {
+    runtimeRoot->energyCapacityDisplay = runtimeRoot->energyDemandDisplay;
+  }
   /* the extraction rate is added unshifted, as in the original */
   runtimeRoot->baselineEnergySupplyDisplay =
        ((int)baselineEnergySupplyQ4 >> 4) + tritiumExtractionRate;

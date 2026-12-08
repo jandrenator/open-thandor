@@ -24,6 +24,7 @@
    from the arena and freed again, as for any save. */
 
 #include <thandor/gameplay/session/autosave.h>
+#include <thandor/gameplay/sandbox/sandbox.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -329,7 +330,8 @@ void Autosave_AfterFrame()
   const char *reason = nullptr;
   bool running;
 
-  if (intervalSeconds <= 0 || g_InGameRuntimeRoot == nullptr) {
+  /* open-thandor: a sandbox game (mod sandkasten) is never saved */
+  if (intervalSeconds <= 0 || g_InGameRuntimeRoot == nullptr || Sandbox_RanThisSession()) {
     s_Autosave.timing = false;
     return;
   }

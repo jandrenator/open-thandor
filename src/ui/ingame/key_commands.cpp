@@ -10,6 +10,8 @@
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/ui/core/key_dispatch.h>
 #include <thandor/ui/core/key_binding_tables.h>
+#include <thandor/gameplay/ai/improved.h>
+#include <thandor/gameplay/sandbox/sandbox.h>
 
 /* Module data. */
 
@@ -34,13 +36,19 @@ enum class InGameKeyCommandAction : uint32_t {
     WrappedStatusTextToggle = 17, /* O */
     CheatOccupancyToggle = 18,    /* Ctrl+Alt+V */
     InfoTextNext = 19,            /* Ctrl+I; not in the original table, no original address */
+    EndGracePeriod = 20,          /* Ctrl+Alt+S; added for the improved AI's grace period */
+    SandboxNextFaction = 21,      /* Ctrl+Alt+P; added for the sandbox (mod sandkasten) */
+    SandboxMapImage = 22,         /* Ctrl+Alt+K; added for the sandbox (mod sandkasten) */
+    SandboxReleaseAi = 23,        /* Ctrl+Alt+L; added for the sandbox (mod sandkasten) */
 };
 static_assert(sizeof(UiKeyCommandRecord<InGameKeyCommandAction>) == 0xC, "a key command record keeps the original 12 bytes");
 
-/* 63 key command records of the original and Ctrl+I (added, see InGameKeyCommandAction::InfoTextNext), with the
+/* 63 key command records of the original, Ctrl+I (added, see InGameKeyCommandAction::InfoTextNext), Ctrl+Alt+S
+   (added for the improved AI's grace period, not rebindable), Ctrl+Alt+P and Ctrl+Alt+K (added for the sandbox,
+   not rebindable), with the
    default key bindings. The dispatcher scans the working table g_InGameCommandDispatchRecords built from them
    (ui/core/key_binding_tables.h). */
-static constexpr UiKeyCommandRecord<InGameKeyCommandAction> g_InGameKeyCommandOriginalRecords[64] = {
+static constexpr UiKeyCommandRecord<InGameKeyCommandAction> g_InGameKeyCommandOriginalRecords[68] = {
     /*  0 */ {.commandCode = 0x30073, .modifierClassFlags = KEYBOARD_STATE_SHIFT | KEYBOARD_STATE_ALT, .action = InGameKeyCommandAction::SelectionResetMovement},
     /*  1 */ {.commandCode = 0x30073, .modifierClassFlags = KEYBOARD_STATE_SHIFT, .action = InGameKeyCommandAction::SelectionStopMovement},
     /*  2 */ {.commandCode = 0x30073, .modifierClassFlags = KEYBOARD_STATE_ALT, .action = InGameKeyCommandAction::SelectionCancelTargets},
@@ -104,14 +112,18 @@ static constexpr UiKeyCommandRecord<InGameKeyCommandAction> g_InGameKeyCommandOr
     /* 60 */ {.commandCode = 0x30063, .modifierClassFlags = KEYBOARD_STATE_ALT, .action = InGameKeyCommandAction::FreeCameraToggle},
     /* 61 */ {.commandCode = 0x10015, .action = InGameKeyCommandAction::CameraToSelection},
     /* 62 */ {.commandCode = 0x30064, .modifierClassFlags = KEYBOARD_STATE_ALT, .action = InGameKeyCommandAction::SelectionSelfDestruct},
-    /* 63 */ {.commandCode = 0x30069, .modifierClassFlags = KEYBOARD_STATE_CTRL, .action = InGameKeyCommandAction::InfoTextNext}};
+    /* 63 */ {.commandCode = 0x30069, .modifierClassFlags = KEYBOARD_STATE_CTRL, .action = InGameKeyCommandAction::InfoTextNext},
+    /* 64 */ {.commandCode = 0x30073, .modifierClassFlags = KEYBOARD_STATE_CTRL | KEYBOARD_STATE_ALT, .action = InGameKeyCommandAction::EndGracePeriod},
+    /* 65 */ {.commandCode = 0x30070, .modifierClassFlags = KEYBOARD_STATE_CTRL | KEYBOARD_STATE_ALT, .action = InGameKeyCommandAction::SandboxNextFaction},
+    /* 66 */ {.commandCode = 0x3006B, .modifierClassFlags = KEYBOARD_STATE_CTRL | KEYBOARD_STATE_ALT, .action = InGameKeyCommandAction::SandboxMapImage},
+    /* 67 */ {.commandCode = 0x3006C, .modifierClassFlags = KEYBOARD_STATE_CTRL | KEYBOARD_STATE_ALT, .action = InGameKeyCommandAction::SandboxReleaseAi}};
 
-/* The working table: the 64 records rewritten from the key bindings (InGameKeyCommands_ApplyBindings; the group
+/* The working table: the 67 records rewritten from the key bindings (InGameKeyCommands_ApplyBindings; the group
    records keep their digit 1..8 and take the modifiers, so groupIndex stays commandCode - '1'), 167 spare records
    for further chords (13 editable actions with one default chord: 4 more each, Stop: 3 more; the group actions:
    4 * 8 more each with one default chord, 3 * 8 with two) and the terminator record (commandCode 0) that ends the
    dispatcher's scan (the original's other two dwords were NOP fill, never read). */
-static constexpr std::size_t INGAME_KEY_COMMAND_TABLE_CAPACITY = 64 + 167 + 1;
+static constexpr std::size_t INGAME_KEY_COMMAND_TABLE_CAPACITY = 68 + 167 + 1;
 static std::array<UiKeyCommandRecord<InGameKeyCommandAction>, INGAME_KEY_COMMAND_TABLE_CAPACITY> g_InGameCommandDispatchRecords =
     KeyBindingTable_Make<InGameKeyCommandAction, INGAME_KEY_COMMAND_TABLE_CAPACITY>(g_InGameKeyCommandOriginalRecords);
 
@@ -155,6 +167,13 @@ uint32_t InGameKeyCommands_FindBinding(uint32_t keyCode,UiKeyboardStateMask held
      Ctrl+Alt+V             cheat, single player only: toggle occupancy bit 0 on every field cell
      Ctrl+I                 next world view info text (InGameWorldView_ShowNextInfoText); added - the original
                             has this key only in the map editor's keyboard handler
+     Ctrl+Alt+S             single player only, added: ends the grace period of every AI faction at once
+                            (AiImproved_EndGraceForAll)
+     Ctrl+Alt+P             single player only, added: with the mod sandkasten on (aktiv = an) the local player
+                            takes over the next active faction (Sandbox_SwitchToNextFaction)
+     Ctrl+Alt+K             single player only, added: in the sandbox, writes a map image (Sandbox_RequestMapImage)
+     Ctrl+Alt+L             single player only, added: in the sandbox, the computer factions play from now on
+                            (Sandbox_ReleaseAi)
    Returns true when no record matches: the field is the keyboardFallback of the world view's
    pointer context (FrontendModelPointerContext_KeyboardEvent), which then passes the key on, so keys such as Esc
    reach the in-game root's hotkeys. A matched record returns false, also when the command is blocked.
@@ -326,6 +345,29 @@ bool InGameUiRuntime_DispatchCommandByCodeAndModifierFlags(UiKeyboardStateMask m
   case InGameKeyCommandAction::InfoTextNext:
     /* local display only: no command, no simulation state */
     InGameWorldView_ShowNextInfoText(&THANDOR_CONTAINER_OF(world, InGameUiImage, worldView)->worldViewCyclingInfoText);
+    break;
+  case InGameKeyCommandAction::EndGracePeriod:
+    /* added: ends the grace period of every AI faction (single player only; the improved AI's own state, no
+       player command, so a network game is untouched) */
+    if (localSession) {
+      AiImproved_EndGraceForAll();
+    }
+    break;
+  case InGameKeyCommandAction::SandboxNextFaction:
+    /* added: the sandbox's faction switch (single player only, does nothing while the sandbox is off) */
+    if (localSession) {
+      Sandbox_SwitchToNextFaction();
+    }
+    break;
+  case InGameKeyCommandAction::SandboxMapImage:
+    if (localSession) {
+      Sandbox_RequestMapImage();
+    }
+    break;
+  case InGameKeyCommandAction::SandboxReleaseAi:
+    if (localSession) {
+      Sandbox_ReleaseAi();
+    }
     break;
   default:
     Thandor_Log("InGameUi dispatch: unhandled action %u",static_cast<uint32_t>(target));

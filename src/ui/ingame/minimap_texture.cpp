@@ -10,6 +10,7 @@
 
 #include <thandor/ui/ingame/minimap_texture.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/core/color_lanes.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/core/bytes.h>
@@ -391,8 +392,10 @@ void TerrainCompositeTexture_RebuildPlane0()
   cellsRemaining = cellCount;
   /* The original loops with a do/while, so a cell count of 0 (a malformed level) touches 2^32 cells; bounded
      here because such a grid is reachable (a guarded loop, same body and order for a count >= 1). */
+  const bool allFactions = AiImproved_SpectatorSeesAll(); /* open-thandor: spectating with "zuschauen_alles" */
   while (cellsRemaining != 0) {
-    visibilityFlags = FieldGridCell_OccupancyByte(fieldCell,activeFactionIndex);
+    visibilityFlags = allFactions ? FieldGridCell_AllFactionsOccupancyByte(fieldCell) :
+                                    FieldGridCell_OccupancyByte(fieldCell,activeFactionIndex);
     pixelArgb = (uint32_t)visibilityFlags;
     if ((visibilityFlags & FIELD_CELL_OCCUPANCY_CURRENT_PRESENCE_BITS) == 0) {
       if ((visibilityFlags & FIELD_CELL_OCCUPANCY_PRESENCE_BITS) != 0) {

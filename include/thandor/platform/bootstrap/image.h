@@ -23,6 +23,9 @@ is mapped.
 /* Appends one line to thandor.log next to the executable. */
 void Thandor_Log(const char *format, ...);
 
+/* Appends one line to the player's action record of this run ("<log name>_spieler.log" next to the log). */
+void Thandor_LogPlayer(const char *format, ...);
+
 /* Appends `reason value` and the current call stack to thandor.log. */
 void Thandor_LogStack(const char *reason, unsigned value);
 
@@ -54,6 +57,10 @@ void Thandor_SetCrashLogNote(const char *note);
    with the dummy audio driver) ran its clock slower than real time. Opts out with
    PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION; called at program start. */
 void Thandor_KeepTimerResolutionWhenHidden();
+
+/* open-thandor: the folder <name> next to the executable (e.g. "kartenabbilder" for the sandbox's map images), with
+   a trailing backslash, created if missing. Writes an empty string when it cannot be created. */
+void Thandor_FolderBesideExecutable(const char *name, char *out, size_t capacity);
 
 /* Incremented on every presented frame; the hang detector watches it. */
 extern volatile long g_ThandorFrameHeartbeat;

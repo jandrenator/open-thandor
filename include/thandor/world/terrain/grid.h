@@ -43,6 +43,16 @@ template <class SlotIndex> inline uint8_t &FieldGridCell_OccupancyByte(FieldGrid
 {
     return reinterpret_cast<uint8_t *>(&cell->occupancyMask)[factionSlot];
 }
+/* Spectating (AiImproved_SpectatorSeesAll): the occupancy bytes of factions 1..7 of a cell OR-ed into one, as if
+   one faction saw everything any of them sees. Display only. */
+inline uint8_t FieldGridCell_AllFactionsOccupancyByte(const FieldGridCell *cell)
+{
+    uint64_t folded = cell->occupancyMask >> 8;
+    folded |= folded >> 32;
+    folded |= folded >> 16;
+    folded |= folded >> 8;
+    return (uint8_t)folded;
+}
 /* The cell byteOffset bytes away from cell; byteOffset is usually +-the row stride (one grid row). It is a
    signed 32-bit offset, also when computed in unsigned arithmetic (-stride of a uint32_t stride), so it moves
    backwards on x64 too (step 13 X7: was the macro FIELD_GRID_CELL_AT_BYTE_OFFSET). */

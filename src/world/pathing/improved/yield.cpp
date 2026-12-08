@@ -13,6 +13,7 @@
 #include <thandor/thandor.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/world/pathing/mode.h>
+#include <thandor/gameplay/ai/improved.h>
 
 namespace {
 
@@ -115,7 +116,8 @@ static bool PathingYield_CellOfWorldPoint(Q12 worldXQ12,Q12 worldYQ12,int *outRo
   return true;
 }
 
-/* True when the army is an own-faction (same factionIndex as mover) unit of a moving class that can yield. */
+/* True when the army is an own-faction (same factionIndex as mover) unit of a moving class that can yield.
+   v17s (ki.ini "ausweichen_verbuendete", single-player only): also a unit of a faction friendly both ways. */
 static bool PathingYield_IsFriendlyMobileUnit(const ArmyRuntimeSlot *mover,const ModelRuntimeSlot *model,
                                              ArmyRuntimeSlot **outArmy)
 {
@@ -123,7 +125,9 @@ static bool PathingYield_IsFriendlyMobileUnit(const ArmyRuntimeSlot *mover,const
   ModelDefinition *definition;
 
   army = model->ownerArmyRuntimeOrSavedOffset.armyRuntime;
-  if ((army == nullptr) || (army == mover) || (army->factionIndex != mover->factionIndex) ||
+  if ((army == nullptr) || (army == mover) ||
+      ((army->factionIndex != mover->factionIndex) &&
+       !AiImproved_YieldPartners((int)mover->factionIndex,(int)army->factionIndex)) ||
       (army->modelNodeRuntime == nullptr) || (PathingYield_SlotIndex(army) < 0)) {
     return false;
   }
@@ -412,6 +416,8 @@ bool PathingYield_HandleBlocked
   int radiusSum;
   bool otherActive;
   bool headOn;
+  bool ally;
+  bool moverSteps;
 
   mover = moverModel->ownerArmyRuntimeOrSavedOffset.armyRuntime;
   moverSlot = PathingYield_SlotIndex(mover);
@@ -424,6 +430,7 @@ bool PathingYield_HandleBlocked
     return false;
   }
   otherSlot = PathingYield_SlotIndex(other);
+  ally = other->factionIndex != mover->factionIndex;
   moverState = &g_PathingUnitState[moverSlot];
   otherState = &g_PathingUnitState[otherSlot];
   otherActive = Any(other->movementStateFlags & ARMY_MOVEMENT_ACTIVE);
@@ -449,7 +456,13 @@ bool PathingYield_HandleBlocked
     DebugHook_ProfileEnter(DEBUG_PROFILE_YIELD_BUDGET);
     DebugHook_ProfileLeave(DEBUG_PROFILE_YIELD_BUDGET);
     mover->movementRetryCountdown = 0;
+    if (ally) {
+      AiImproved_NoteAllyYield(2);
+    }
     return false;
+  }
+  if (ally && (moverState->waitSteps == 0)) {
+    AiImproved_NoteAllyYield(0);
   }
   moverState->waitSteps++;
   moverX = (mover->modelNodeRuntime->worldTransform).translation.x;
@@ -459,14 +472,25 @@ bool PathingYield_HandleBlocked
   radiusSum = (int)moverModel->definitionOrSavedId.runtimeDefinition->footprintRadius +
               (int)blocker->definitionOrSavedId.runtimeDefinition->footprintRadius + PATHING_YIELD_CLEARANCE_Q12;
   if (!otherActive) {
-    /* idle friendly: it steps out of my line, away from it */
-    PathingYield_Direction(mover,otherX,otherY,&dirX,&dirY);
-    lateral = PathingYield_LateralOffset(moverX,moverY,dirX,dirY,otherX,otherY,&side);
-    PathingYield_TrySideStep(worldRuntime,other,blocker,dirX,dirY,side,radiusSum - lateral,radiusSum + lateral);
+    /* idle friendly: it steps out of my line, away from it. v17s: an idle unit of an ally is asked by
+       ArmyEvade_RequestStepAside alone (it knows the ally's orders and pauses between its requests; two orders to
+       the same unit made it drive to and fro, test runs of 17.11.2026); this unit waits its budget and then plans
+       around it */
+    if (!ally) {
+      PathingYield_Direction(mover,otherX,otherY,&dirX,&dirY);
+      lateral = PathingYield_LateralOffset(moverX,moverY,dirX,dirY,otherX,otherY,&side);
+      PathingYield_TrySideStep(worldRuntime,other,blocker,dirX,dirY,side,radiusSum - lateral,radiusSum + lateral);
+    }
   }
   else if (headOn && !PathingYield_SideStepRunning(mover) && !PathingYield_SideStepRunning(other)) {
-    /* head-on: the lower slot index steps to its right */
-    if (moverSlot < otherSlot) {
+    /* head-on: the lower slot index steps to its right. v17s: between allies the computer's unit steps for the
+       player's */
+    moverSteps = moverSlot < otherSlot;
+    if (ally && (AiImproved_ComputerPlaysFaction((int)mover->factionIndex) !=
+                 AiImproved_ComputerPlaysFaction((int)other->factionIndex))) {
+      moverSteps = AiImproved_ComputerPlaysFaction((int)mover->factionIndex);
+    }
+    if (moverSteps) {
       stepArmy = mover;
       stepModel = moverModel;
       partnerArmy = other;
@@ -483,9 +507,11 @@ bool PathingYield_HandleBlocked
     PathingYield_Direction(stepArmy,otherX,otherY,&dirX,&dirY);
     lateral = PathingYield_LateralOffset(moverX,moverY,dirX,dirY,otherX,otherY,&side);
     /* to the right: farther when the partner already is on the right */
-    PathingYield_TrySideStep(worldRuntime,stepArmy,stepModel,dirX,dirY,1,
-                             (side > 0) ? radiusSum + lateral : radiusSum - lateral,
-                             (side > 0) ? radiusSum - lateral : radiusSum + lateral);
+    if (PathingYield_TrySideStep(worldRuntime,stepArmy,stepModel,dirX,dirY,1,
+                                 (side > 0) ? radiusSum + lateral : radiusSum - lateral,
+                                 (side > 0) ? radiusSum - lateral : radiusSum + lateral) && ally) {
+      AiImproved_NoteAllyYield(1);
+    }
   }
   mover->movementStateFlags = mover->movementStateFlags & ~ARMY_MOVEMENT_ROUTE_POINT_REACHED;
   return true;

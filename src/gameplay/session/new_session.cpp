@@ -6,7 +6,12 @@
  */
 
 #include <thandor/gameplay/session/new_session.h>
+#include <thandor/gameplay/sandbox/sandbox.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
+#include <thandor/gameplay/army/evade.h>
+#include <thandor/gameplay/session/enemy_side.h>
+#include <thandor/gameplay/session/player_record.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/world/pathing/mode.h>
@@ -252,6 +257,10 @@ static bool InGameNewSession_FinishWorldUnderTickLock(InGameRuntimeRoot *inGameR
   }
   InGameSession_RebuildUiGrids(inGameRoot);
   WorldLightingRuntime_UpdateInterpolatedTerrainLighting();
+  /* open-thandor: AI settings (ki.ini) and the improved AI's state for the new level */
+  AiImproved_OnSessionStart(false);
+  ArmyEvade_OnSessionStart();
+  PlayerRecord_OnSessionStart(false);
   return true;
 }
 
@@ -308,6 +317,13 @@ bool InGameRuntime_InitializeNewSession(LevelAssetRuntimePrefix *levelAsset,uint
   }
   Thandor_Log("session: pathing mode %s (%s)", Pathing_Improved() ? "improved" : "original",
               networked ? "network" : "local");
+  /* open-thandor: ki.ini of this session already while the world is built */
+  AiImproved_LoadSettings();
+  /* open-thandor: the mod sandkasten of this session */
+  Sandbox_LoadSettings();
+  /* open-thandor v18 (ki.ini "gegenseite"): in a campaign mission the local player takes a faction of the opposing
+     side; decided here, before the players' factions are copied into the session */
+  EnemySide_ApplyBeforeNewSession(levelAsset);
   InGameNewSession_ResetSessionState();
   InGameNewSession_BuildSessionName((levelAsset->header).titleTextResourceIndex);
   /* the local player's block starts with its selection slots (SelectionPointerArray32): the same 32 entity

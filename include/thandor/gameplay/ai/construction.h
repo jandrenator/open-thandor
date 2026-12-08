@@ -34,6 +34,42 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
 void AiConstructionPlanner_ConsumeFactionPendingArmyAsset
           (PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex);
 
+/* Test aid (OPEN_THANDOR_AI_SITE_LOG): logs the deposits near the planning faction's buildings every two minutes. */
+void AiConstructionPlanner_LogDeposits(FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime);
+
+/* Repairs: whether a pioneer at the deposit site siteX/siteY can found a base: a deposit cell within 3 world units
+   takes the extractor (ground and buildings only, no support test) and a cell within 5 units of it takes the
+   headquarters. */
+/* v17h: an extractor of the cell's kind already stands on the deposit (connected resource cells) of this cell */
+bool AiConstructionPlanner_DepositTaken(const FieldGridCell *cell,WorldRuntimeContext *worldRuntime);
+bool AiConstructionPlanner_ExtractorGroundNear(PckArmyAssetIdCatalog extractorAssetId,Q12 siteX,Q12 siteY,
+                                               WorldRuntimeContext *worldRuntime);
+bool AiConstructionPlanner_CanFoundBaseAt(PckArmyAssetIdCatalog extractorAssetId,Q12 siteX,Q12 siteY,
+                                          WorldRuntimeContext *worldRuntime);
+
+void AiConstructionPlanner_DumpMapOnce(FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime);
+
+/* Repairs / improved AI: a base site exists now where the next storage building of the chain toward the deposit at
+   bridgeX/bridgeY can go (see AiConstructionPlanner_PlaceTritiumStorageNearResourceSite). The purchase asks before
+   it buys the building: without such a site the building would go where the original puts it and bring the chain
+   no nearer. */
+bool AiConstructionPlanner_BridgeStepPossible(FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime,
+                                              Q12 bridgeX,Q12 bridgeY);
+
+/* Repairs: a deposit cell next to one of the faction's standing pioneer vehicles takes this extractor (ARM 330 /
+   332) now. The purchase asks, so that the mine is bought for a pioneer whose deposit has no placeable workspace
+   site (AiImproved_AddPioneerExtractorCandidate); the placement uses the same search. */
+bool AiConstructionPlanner_ExtractorFitsNextToPioneer(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,
+                                                      WorldRuntimeContext *worldRuntime);
+
+/* v17: a deposit cell within reach of the faction's buildings takes this extractor (ARM 330 / 332) now, wherever
+   on the deposit that is. The workspace sites are one cell per deposit, and that cell moves toward the faction's
+   nearest building - right beside the storage building that was put up to reach the deposit, where the extractor
+   no longer fits (Massiver Angriff, 14.11.2026: "Bruecke erreicht sie nicht" although one tank was enough). The
+   purchase and the placement both ask here. */
+bool AiConstructionPlanner_ExtractorFitsInZone(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,
+                                               WorldRuntimeContext *worldRuntime);
+
 extern ModelRuntimeSlot *g_AiWorkspaceOwnedAsset300Runtime;
 
 #endif /* THANDOR_GAMEPLAY_AI_CONSTRUCTION_H */

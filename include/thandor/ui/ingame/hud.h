@@ -40,6 +40,10 @@ void InGameOtherPlayerCommand_RebuildTargetEntries(UiNodeBase *node);
 
 void InGameOtherPlayerCommand_DispatchSelectedTarget(UiCommandSpriteButtonControl *control);
 
+/* open-thandor v18d (ki.ini "friedensvertrag"): per frame - rebuilds the diplomacy panel when a peace treaty began or
+   ended and keeps the treaty rows' time text running (hud.cpp). */
+void InGameDiplomacyPanel_UpdatePeaceTreaties(UiNodeBase *rootNode);
+
 void InGameHud_UpdateCurrentFactionMetricCache();
 
 extern uint16_t *g_InGamePlayerListTextScratchUtf16;

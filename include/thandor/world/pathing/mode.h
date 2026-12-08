@@ -29,6 +29,11 @@ inline bool Pathing_Improved()
 }
 
 /* The single-player setting (thandor.ini, "Erweitert" page; owner decision D1: default improved). */
+/* Eigene Ausgabe (KI-Patch): von 17s bis 18h war die verbesserte Wegfindung von 1.0.8 fest aus. Seit 18i ist sie
+   wieder da wie in 1.0.8; die Mod "Wegfindung und Fahrt" (mods\wegfindung.ini) waehlt im Einzelspiel zwischen ihr
+   (crankerer) und der eigenen (jandrenator) - siehe PathingMode_EffectiveSetting. */
+inline constexpr bool PATHING_IMPROVED_AVAILABLE = true;
+
 extern PathingMode g_PathingModeSetting;
 
 /* The pathing mode a new local session or this host's lobby uses: g_PathingModeSetting, but original while the

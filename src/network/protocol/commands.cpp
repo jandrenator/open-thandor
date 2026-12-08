@@ -648,16 +648,20 @@ void InGameCommand_IssueHandler(CommandQueueHandlerProc *handler,CommandPayload 
   uint32_t code;
 
   if ((g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK) == SESSION_NETWORK_ROLE_LOCAL) {
+    /* open-thandor: the player's own actions for the record (gameplay/session/player_record.h) */
+    code = CommandDispatch_CodeOfHandler(INGAME_COMMAND_CODE_BASE,CommandDispatch_HandlerKey(handler));
     if (!GameRecorder_Active()) {
+      PlayerRecord_BeforeLocalCommand(code,payload1,payload2,payload3);
       handler(g_LocalPlayerRuntimeId,payload1,payload2,payload3);
+      PlayerRecord_AfterLocalCommand(code,payload1,payload2,payload3);
       return;
     }
     /* open-thandor: the game recorder records the command, or blocks it during a playback */
-    GameRecorderCommandScope recorded(CommandDispatch_CodeOfHandler(INGAME_COMMAND_CODE_BASE,
-                                                                    CommandDispatch_HandlerKey(handler)),
-                                      g_LocalPlayerRuntimeId,payload1,payload2,payload3);
+    GameRecorderCommandScope recorded(code,g_LocalPlayerRuntimeId,payload1,payload2,payload3);
     if (recorded.Execute()) {
+      PlayerRecord_BeforeLocalCommand(code,payload1,payload2,payload3);
       handler(g_LocalPlayerRuntimeId,payload1,payload2,payload3);
+      PlayerRecord_AfterLocalCommand(code,payload1,payload2,payload3);
     }
     return;
   }

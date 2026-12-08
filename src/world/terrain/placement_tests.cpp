@@ -12,6 +12,9 @@
 /* Module data. */
 
 static const int32_t g_TerrainHeightBandMaximumDelta = 1024;
+/* v17o (ki.ini "boden_angleichen"): the band's half width for a building's placement, set around the placement
+   tests by TerrainHeightBand_SetPlacementTolerance (1024 = the original) */
+static int32_t g_TerrainHeightBandTolerance = 1024;
 
 static const int32_t g_TerrainHeightBandMinimumDelta = -1024;
 
@@ -31,8 +34,8 @@ static bool TerrainHeightBand_CellFails(const FieldGridCell *cell)
   if (0 < cell->waterSurfaceDelta) {
     return true;
   }
-  return ((int)g_TerrainHeightBandMaximumDelta < relativeHeightQ12) ||
-         (relativeHeightQ12 < (int)g_TerrainHeightBandMinimumDelta);
+  return ((int)g_TerrainHeightBandMaximumDelta * g_TerrainHeightBandTolerance / 1024 < relativeHeightQ12) ||
+         (relativeHeightQ12 < (int)g_TerrainHeightBandMinimumDelta * g_TerrainHeightBandTolerance / 1024);
 }
 
 
@@ -116,6 +119,13 @@ static bool TerrainScan_BeginAroundWorldPoint
    [g_TerrainHeightBandMinimumDelta, g_TerrainHeightBandMaximumDelta]; also when fieldGrid is NULL or the point is
    off the grid.
 */
+int32_t TerrainHeightBand_SetPlacementTolerance(int32_t tolerance)
+{
+  const int32_t previous = g_TerrainHeightBandTolerance;
+  g_TerrainHeightBandTolerance = tolerance;
+  return previous;
+}
+
 bool TerrainHeightBand_TestAroundWorldPoint
           (FieldGridRadiusUnits radiusWorldUnits,Q12 referenceHeightQ12,Q12 worldXQ12,Q12 worldYQ12,
           FieldGridAsset *fieldGrid)
@@ -140,8 +150,8 @@ bool TerrainHeightBand_TestAroundWorldPoint
   if (0 < centerCell->waterSurfaceDelta) {
     return true;
   }
-  if (((int)g_TerrainHeightBandMaximumDelta < relativeHeightQ12) ||
-      (relativeHeightQ12 < (int)g_TerrainHeightBandMinimumDelta)) {
+  if (((int)g_TerrainHeightBandMaximumDelta * g_TerrainHeightBandTolerance / 1024 < relativeHeightQ12) ||
+      (relativeHeightQ12 < (int)g_TerrainHeightBandMinimumDelta * g_TerrainHeightBandTolerance / 1024)) {
     return true;
   }
   /* the six sector walks, starting at C+1, C+1-W, C-W, C-1, C-1+W, C+W (W = grid width); a map-edge cell

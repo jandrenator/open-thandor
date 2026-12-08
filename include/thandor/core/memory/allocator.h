@@ -16,6 +16,13 @@
    ArenaBlockHeader blocks, ended by ARENA_BLOCK_LIST_END in next/previous. */
 inline constexpr auto ARENA_HEAP_PAYLOAD_BYTES = 0x6000000; /* 96 MiB, payload of the initial single free block */
 #define ARENA_HEAP_RESERVE_BYTES (ARENA_HEAP_PAYLOAD_BYTES + 0x40) /* + header and alignment slack */
+/* v17n: the large-address-aware build takes a larger arena for maps far beyond the stock 131 x 131 (a 1027 x 1027
+   field grid alone is about 129 MiB, its two path grids twice that): the first of these sizes the low memory
+   pool can give, else the original 96 MiB. The arena only grows at its end, so the same allocations get the same
+   addresses as with 96 MiB. g_ArenaPayloadBytes holds the size in use. */
+inline constexpr uint32_t ARENA_LARGE_PAYLOAD_BYTES[] = {0x28000000 /* 640 MiB */,0x18000000 /* 384 MiB */,
+                                                         0x10000000 /* 256 MiB */};
+extern uint32_t g_ArenaPayloadBytes;
 inline constexpr auto ARENA_BLOCK_ALIGNMENT_MASK = 0x1f; /* blocks and payload sizes are 32-byte aligned */
 #define ARENA_BLOCK_LIST_END (Thandor_U32ToPointer<ArenaBlockHeader>(-1)) /* all bits set, as 0xffffffff in the original */
 inline constexpr auto ARENA_BLOCK_HEADER_BYTES = 0x20; /* sizeof(ArenaBlockHeader); the payload follows the header */

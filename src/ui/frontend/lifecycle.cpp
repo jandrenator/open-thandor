@@ -5,6 +5,8 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include <thandor/gameplay/ai/improved.h>
+#include <thandor/gameplay/ai/mod_catalog.h>
 #include <thandor/ui/frontend/lifecycle.h>
 #include <algorithm>
 #include <thandor/thandor.h>
@@ -637,15 +639,35 @@ constexpr const char *kGithubLinkUrl = "https://github.com/idkFoxes/open-thandor
 int s_githubLinkPointerX = -1;
 int s_githubLinkPointerY = -1;
 
+/* KI-Patch: the version of this edition after the game's (AI_IMPROVED_VERSION_TEXT, gameplay/ai/improved.h), so a
+   player sees which test version runs; v18k "+ KI" only with the computer opponents of this edition */
+#ifdef THANDOR_JDNR_DEMO
+/* v18m: the Jdnr Demo build */
+constexpr char kVersionLabelAscii[] = THANDOR_PRODUCT_VERSION_STRING " + Jdnr Demo";
+#else
+constexpr char kVersionLabelAscii[] = THANDOR_PRODUCT_VERSION_STRING " + " AI_IMPROVED_VERSION_TEXT;
+#endif
+constexpr char kVersionLabelKiAscii[] = " + KI";
+/* v18l: the sandbox is a mod; the menu says so while it is on */
+constexpr char kVersionLabelSandboxAscii[] = " + Sandkasten";
+
 uint16_t *FrontendVersionLabel_Text()
 {
-  static std::array<uint16_t, sizeof THANDOR_PRODUCT_VERSION_STRING> s_textUtf16 = [] {
-    std::array<uint16_t, sizeof THANDOR_PRODUCT_VERSION_STRING> utf16 = {};
-    for (std::size_t index = 0; index < utf16.size(); index++) {
-      utf16[index] = static_cast<unsigned char>(THANDOR_PRODUCT_VERSION_STRING[index]); /* ASCII; ends with the 0 */
-    }
-    return utf16;
-  }();
+  static std::array<uint16_t, sizeof kVersionLabelAscii + sizeof kVersionLabelKiAscii + sizeof kVersionLabelSandboxAscii>
+       s_textUtf16 = {};
+  const bool ki = !AI_IMPROVED_DEMO && AiMods_MainActive() && AiImproved_KiInstalled();
+  const bool sandbox = AiMods_IsActive(ModCatalog::MOD_SANDKASTEN);
+  std::size_t length = 0;
+  for (const char *cursor = kVersionLabelAscii; *cursor != 0; cursor++) {
+    s_textUtf16[length++] = static_cast<unsigned char>(*cursor); /* ASCII */
+  }
+  for (const char *cursor = kVersionLabelKiAscii; ki && *cursor != 0; cursor++) {
+    s_textUtf16[length++] = static_cast<unsigned char>(*cursor);
+  }
+  for (const char *cursor = kVersionLabelSandboxAscii; sandbox && *cursor != 0; cursor++) {
+    s_textUtf16[length++] = static_cast<unsigned char>(*cursor);
+  }
+  s_textUtf16[length] = 0;
   return s_textUtf16.data();
 }
 

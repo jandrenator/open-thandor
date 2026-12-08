@@ -38,6 +38,7 @@ void DebugHook_MessagePump()
 {
   DebugAutoShot_Tick();
   DebugScript_Tick();
+  DebugCampaign_PollPendingSaveLoad();
   Thandor_TestAidRestoreWindowWhenDue(g_MainWindow);
 }
 

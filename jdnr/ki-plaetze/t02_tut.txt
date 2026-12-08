@@ -1,0 +1,3 @@
+# Open Thandor KI-Plaetze 1 (aus Eds Terrain Overlay Reference)
+karte t02_tut
+raster 59 59

@@ -36,6 +36,8 @@ void DebugCampaign_LogCarryOver(int afterMerge);
 /* "Choose game" page of a local game: OPEN_THANDOR_LIST_SCENARIOS / OPEN_THANDOR_CAMPAIGN. Nonzero when a campaign
    was started. */
 int DebugCampaign_ApplyScenarioOptions();
+/* OPEN_THANDOR_LOAD_SAVE: leaves the menu for the chosen save once the page action is clear (message pump). */
+void DebugCampaign_PollPendingSaveLoad();
 
 /* Session start of a campaign level: logs its level id and file name ("level start: campaign level ..."). */
 void DebugCampaign_LogLevelStart();

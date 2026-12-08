@@ -354,6 +354,19 @@ bool ModelRuntime_RaycastCandidateListNearest
           ModelRuntimeNode **outNearestModelNode)
 
 {
+  return ModelRuntime_RaycastCandidateListNearestFiltered
+           (elevationAngle,azimuthAngle,maximumDistanceQ12,originZQ12,originYQ12,originXQ12,requiredOwnerId,
+            excludedNode,worldRuntime,outNearestDistanceQ12,outNearestModelNode,nullptr,nullptr);
+}
+
+/* open-thandor v18g: the ray test with a candidate filter (picking.h). */
+bool ModelRuntime_RaycastCandidateListNearestFiltered
+          (AngleTurn32 elevationAngle,AngleTurn32 azimuthAngle,Q12 maximumDistanceQ12,Q12 originZQ12
+          ,Q12 originYQ12,Q12 originXQ12,WorldOwnerRuntimeClassId requiredOwnerId,
+          ModelRuntimeNode *excludedNode,WorldRuntimeContext *worldRuntime,Q12 *outNearestDistanceQ12,
+          ModelRuntimeNode **outNearestModelNode,ModelRaycastSkipCandidate skipCandidate,void *skipContext)
+
+{
   ModelRuntimeNode *modelNodeRuntime;
   DepthBinMask32 rayXBinMask;
   DepthBinMask32 rayYBinMask;
@@ -378,7 +391,8 @@ bool ModelRuntime_RaycastCandidateListNearest
     if (modelNodeRuntime != excludedNode && modelNodeRuntime->ownerClassId == requiredOwnerId &&
         !Any(modelNodeRuntime->runtimeFlags & MODEL_NODE_FLAG_RAY_TRANSPARENT) &&
         DepthBinMasks_Overlap(modelNodeRuntime->depthBinMaskFar,modelNodeRuntime->depthBinMaskNear,
-                              rayYBinMask,rayXBinMask)) {
+                              rayYBinMask,rayXBinMask) &&
+        (skipCandidate == nullptr || !skipCandidate(modelNodeRuntime,skipContext))) {
       hierarchyDistanceQ12 = ModelNodeRuntime_RaycastHierarchyNearest(modelNodeRuntime,&hierarchyNearestNode);
       if (hierarchyDistanceQ12 <= bestDistanceQ12) {
         bestDistanceQ12 = hierarchyDistanceQ12;

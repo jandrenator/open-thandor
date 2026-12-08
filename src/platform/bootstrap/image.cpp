@@ -45,14 +45,121 @@ static void executable_directory(char *out, size_t capacity)
     }
 }
 
+/* open-thandor: every run writes its own log, protokolle\thandor_<date>_<time>.log next to the executable, so the
+   logs of several games no longer pile up in one file. The path is built once, on the first log line of the run;
+   when the folder cannot be created or the file cannot be opened, the log falls back to thandor.log as before.
+   thandor.log then holds one line naming the run's file, for anyone who looks for it there. */
+static char g_LogPath[MAX_PATH];
+
+void Thandor_FolderBesideExecutable(const char *name, char *out, size_t capacity)
+{
+    if (capacity == 0) {
+        return;
+    }
+    executable_directory(out, capacity);
+    strncat(out, name, capacity - strlen(out) - 1);
+    if (!CreateDirectoryA(out, nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
+        out[0] = 0;
+        return;
+    }
+    strncat(out, "\\", capacity - strlen(out) - 1);
+}
+
+static void log_path_fallback(void)
+{
+    executable_directory(g_LogPath, sizeof g_LogPath);
+    strncat(g_LogPath, "thandor.log", sizeof g_LogPath - strlen(g_LogPath) - 1);
+}
+
+static void log_path_build(void)
+{
+    char folder[MAX_PATH];
+    char candidate[MAX_PATH];
+    SYSTEMTIME now;
+    FILE *probe;
+    int attempt;
+    executable_directory(folder, sizeof folder);
+    strncat(folder, "protokolle", sizeof folder - strlen(folder) - 1);
+    if (!CreateDirectoryA(folder, nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
+        log_path_fallback();
+        return;
+    }
+    GetLocalTime(&now);
+    for (attempt = 1; attempt <= 99; attempt++) {
+        if (attempt == 1) {
+            snprintf(candidate, sizeof candidate, "%s\\thandor_%04u-%02u-%02u_%02u-%02u-%02u.log", folder,
+                     now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+        }
+        else {
+            /* a second game started in the same second (two instances) gets its own file */
+            snprintf(candidate, sizeof candidate, "%s\\thandor_%04u-%02u-%02u_%02u-%02u-%02u_%d.log", folder,
+                     now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, attempt);
+        }
+        if ((probe = fopen(candidate, "r")) == nullptr) {
+            break;
+        }
+        fclose(probe);
+    }
+    if ((probe = fopen(candidate, "w")) == nullptr) {
+        log_path_fallback();
+        return;
+    }
+    fclose(probe);
+    strncpy(g_LogPath, candidate, sizeof g_LogPath - 1);
+    g_LogPath[sizeof g_LogPath - 1] = '\0';
+    /* the pointer in thandor.log, where the old logs were */
+    executable_directory(candidate, sizeof candidate);
+    strncat(candidate, "thandor.log", sizeof candidate - strlen(candidate) - 1);
+    if ((probe = fopen(candidate, "w")) != nullptr) {
+        fprintf(probe, "Das Protokoll dieses Spiels steht in %s\n", g_LogPath);
+        fclose(probe);
+    }
+}
+
+/* The run's log file (built on the first use); every writer of the log goes through it. */
+static const char *log_path(void)
+{
+    if (g_LogPath[0] == '\0') {
+        log_path_build();
+    }
+    return g_LogPath;
+}
+
 void Thandor_Log(const char *format, ...)
 {
-    char path[MAX_PATH];
     FILE *out;
     va_list args;
-    executable_directory(path, sizeof path);
-    strncat(path, "thandor.log", sizeof path - strlen(path) - 1);
-    if ((out = fopen(path, "a")) == nullptr) {
+    log_path();
+    if ((out = fopen(g_LogPath, "a")) == nullptr) {
+        return;
+    }
+    va_start(args, format);
+    vfprintf(out, format, args);
+    va_end(args);
+    fputc('\n', out);
+    fclose(out);
+}
+
+/* open-thandor: the player's actions (gameplay/session/player_record.cpp) go to a file of their own next to the
+   run's log, "<log name>_spieler.log", so they can be read without the AI's lines. */
+void Thandor_LogPlayer(const char *format, ...)
+{
+    static char s_PlayerLogPath[MAX_PATH];
+    FILE *out;
+    va_list args;
+    if (s_PlayerLogPath[0] == '\0') {
+        const char *base = log_path();
+        size_t length = strlen(base);
+        if (length > 4 && _stricmp(base + length - 4, ".log") == 0) {
+            length -= 4;
+        }
+        if (length + sizeof "_spieler.log" > sizeof s_PlayerLogPath) {
+            return;
+        }
+        memcpy(s_PlayerLogPath, base, length);
+        strcpy(s_PlayerLogPath + length, "_spieler.log");
+    }
+    if ((out = fopen(s_PlayerLogPath, "a")) == nullptr) {
         return;
     }
     va_start(args, format);
@@ -221,6 +328,10 @@ static void symbol_table_load()
         if (lineEnd == nullptr) {
             lineEnd = cursor + strlen(cursor);
         }
+        /* open-thandor: decided before the name is terminated in place below; with LF line ends that writes the
+           '\0' over the '\n' itself, and testing *lineEnd afterwards ended the table after its first line, so
+           every LF-ended thandor.sym was reported as "does not belong" */
+        const bool lastLine = *lineEnd == '\0';
         if (end != cursor && end[0] == ' ' && end[1] != '\0' && end[2] == ' ' && end + 3 <= lineEnd) {
             type = end[1];
             name = end + 3;
@@ -239,7 +350,7 @@ static void symbol_table_load()
                 g_SymbolTableCount++;
             }
         }
-        cursor = *lineEnd != '\0' ? lineEnd + 1 : lineEnd;
+        cursor = lastLine ? lineEnd : lineEnd + 1;
     }
     /* the table must name this very function at its own address, else it belongs to another build */
     self = symbol_table_find((uint64_t)(code_bytes(&Thandor_InstallCrashHandler) - module));
@@ -462,13 +573,10 @@ const char *Thandor_SymbolName(const void *address)
 
 void Thandor_LogStack(const char *reason, unsigned value)
 {
-    char path[MAX_PATH];
     FILE *out;
     CONTEXT context;
 
-    executable_directory(path, sizeof path);
-    strncat(path, "thandor.log", sizeof path - strlen(path) - 1);
-    if ((out = fopen(path, "a")) == nullptr) {
+    if ((out = fopen(log_path(), "a")) == nullptr) {
         return;
     }
     fprintf(out, "%s 0x%08X\n", reason, value);
@@ -704,12 +812,9 @@ static DWORD WINAPI watchdog_thread(void *parameter)
     DWORD interval = static_cast<DWORD>(reinterpret_cast<uintptr_t>(parameter));
     static StackSnapshot snapshot; /* this thread's own: filled only while the main thread is suspended */
     for (;;) {
-        char path[MAX_PATH];
         FILE *out;
         Sleep(interval * 1000);
-        executable_directory(path, sizeof path);
-        strncat(path, "thandor.log", sizeof path - strlen(path) - 1);
-        if ((out = fopen(path, "a")) == nullptr) {
+        if ((out = fopen(log_path(), "a")) == nullptr) {
             continue;
         }
         if (capture_thread(g_watchedThread, &snapshot)) {

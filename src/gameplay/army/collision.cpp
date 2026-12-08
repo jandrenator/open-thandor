@@ -9,6 +9,7 @@
 #include <thandor/thandor.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/platform/bootstrap/image.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Tests whether a model of this definition, with its placement radius (footprintRadius), would overlap any
    army in the world's owner list: a cheap depth-bin mask overlap first, then the exact circle test
@@ -168,6 +169,86 @@ bool ArmyPlacementCollision_TestPointAgainstRuntimeList
   return false;
 }
 
+/* open-thandor (not in the original): the building test of ArmyPlacement_CanPlaceBuilding with two placement
+   rules of its own for the player, single player only (AiImproved_WallChainFor / AiImproved_TightBuildingFor;
+   for the AI's buildings and always in a network game it is ArmyPlacementCollision_TestPointAgainstRuntimeList
+   with the definition's footprint radius). The radii only change for this test: driving (ArmyCollision_FindBlockingRuntimeForCurrentUnit)
+   and the path grids keep the full footprint, so a unit never drives into a building placed closer.
+   - A wall (class 23) next to a wall counts both with at most ARMY_PLACEMENT_WALL_CHAIN_RADIUS_Q12: the high wall
+     (footprint 0.49, model 0.84 x 0.84) can be built piece to piece like the wall (0.27, 0.64 x 0.64) and the
+     tank trap (0.13, 0.40 x 0.40), whose radii already allow that.
+   - Otherwise a building of the player (walls and towers included) next to another building counts both with
+     ki.ini "bau_abstand" per cent of their radii (default 75), so buildings can be placed touching.
+   The test against a factory's (1,5) anchor (its gate, class 13) keeps the full query radius. worldXQ12 and
+   worldYQ12 are passed as ArmyPlacementCollision_TestPointAgainstRuntimeList takes them. */
+static constexpr int ARMY_PLACEMENT_WALL_CHAIN_RADIUS_Q12 = 0x560; /* 0.34: two high walls 0.67 apart (model 0.84) */
+
+bool ArmyPlacementCollision_TestBuildingAgainstRuntimeList
+          (ArmyPlacementCollisionFilterFlags placementFilterFlags,ModelDefinition *modelDefinition,
+          uint32_t ownerFactionIndex,Q12 worldXQ12,Q12 worldYQ12,WorldRuntimeContext *worldRuntime)
+
+{
+  const Q12 queryRadiusQ12 = modelDefinition->footprintRadius;
+  const bool wallChain = AiImproved_WallChainFor(ownerFactionIndex);
+  const bool tight = AiImproved_TightBuildingFor(ownerFactionIndex);
+  if ((!wallChain && !tight) || queryRadiusQ12 == 0) {
+    return ArmyPlacementCollision_TestPointAgainstRuntimeList(placementFilterFlags,queryRadiusQ12,worldXQ12,worldYQ12,
+                                                              worldRuntime);
+  }
+  WorldOwnerListNode *ownerNode = worldRuntime->ownerListHead;
+  if (ownerNode == nullptr) {
+    return false;
+  }
+  const bool newIsWall = modelDefinition->runtimeClassId == MODEL_RUNTIME_CLASS_23;
+  const DepthBinMask32 firstMaskHigh = DepthInterval_BuildBinMask(queryRadiusQ12,worldYQ12);
+  const DepthBinMask32 firstMaskLow = DepthInterval_BuildBinMask(queryRadiusQ12,worldXQ12);
+  for (; ownerNode != nullptr; ownerNode = ownerNode->nextNode) {
+    if (ownerNode->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
+      continue;
+    }
+    ModelRuntimeSlot *other = WorldOwnerNode_ModelRuntime(ownerNode);
+    const ModelDefinition *otherDefinition = other->definitionOrSavedId.runtimeDefinition;
+    const int modelClassId = otherDefinition->runtimeClassId;
+    if (!DepthBinMasks_Overlap(firstMaskLow,firstMaskHigh,ownerNode->modelDepthBinMaskFar,ownerNode->modelDepthBinMaskNear)) {
+      continue;
+    }
+    const bool otherIsStructure = g_ArmyRuntimeDepthBinClassByModelClass[modelClassId] == ARMY_DEPTH_BIN_CLASS_STRUCTURE;
+    if (((placementFilterFlags & ARMY_PLACEMENT_MODE_STRUCTURES_ONLY) != 0) && !otherIsStructure) {
+      continue;
+    }
+    if ((modelClassId == MODEL_RUNTIME_CLASS_00) || (modelClassId == MODEL_RUNTIME_CLASS_12)) {
+      continue;
+    }
+    int ownRadiusQ12 = queryRadiusQ12;
+    int otherRadiusQ12 = otherDefinition->footprintRadius;
+    if (otherRadiusQ12 != 0) {
+      const bool otherIsWall = modelClassId == MODEL_RUNTIME_CLASS_23;
+      if (wallChain && newIsWall && otherIsWall) {
+        if (ownRadiusQ12 > ARMY_PLACEMENT_WALL_CHAIN_RADIUS_Q12) ownRadiusQ12 = ARMY_PLACEMENT_WALL_CHAIN_RADIUS_Q12;
+        if (otherRadiusQ12 > ARMY_PLACEMENT_WALL_CHAIN_RADIUS_Q12) otherRadiusQ12 = ARMY_PLACEMENT_WALL_CHAIN_RADIUS_Q12;
+      }
+      else if (tight && otherIsStructure) {
+        /* ki.ini "bau_abstand": per cent of the original spacing (default 75) */
+        const int tightPercent = (int)AiImproved_TightBuildingPercent();
+        ownRadiusQ12 = ownRadiusQ12 * tightPercent / 100;
+        otherRadiusQ12 = otherRadiusQ12 * tightPercent / 100;
+      }
+      /* the same circle test as ArmyCollision_TestPointWithinExpandedRuntimeRadius, with both radii */
+      const int64_t deltaXQ12 = (int64_t)(other->rootModelNodeOrSavedOffset.modelNode->worldTransform).translation.x - worldYQ12;
+      const int64_t deltaYQ12 = (int64_t)(other->rootModelNodeOrSavedOffset.modelNode->worldTransform).translation.y - worldXQ12;
+      const int64_t reachQ12 = (int64_t)ownRadiusQ12 + otherRadiusQ12;
+      if (deltaXQ12 * deltaXQ12 + deltaYQ12 * deltaYQ12 <= reachQ12 * reachQ12) {
+        return true;
+      }
+    }
+    if (modelClassId == MODEL_RUNTIME_CLASS_13 &&
+        ArmyPlacementCandidate_TestModelAnchorDistance(queryRadiusQ12,worldXQ12,worldYQ12,other)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* Tests whether a placed model collides with another army at a point. The candidate is either a model runtime
    (candidateRuntime != NULL: its placement radius footprintRadius is used, the depth bins of its node must
    overlap, and it, its linked model (classState.linkedArmyRuntimeOrSavedOffset) and models linked to it are
@@ -299,10 +380,15 @@ bool ArmyPlacementCollision_TestCurrentRuntime
   if (blocked) {
     return true;
   }
-  /* rejected on the terrain test's own result */
+  /* rejected on the terrain test's own result; v17o (ki.ini "boden_angleichen"): a structure whose ground the
+     class command stamps may stand on twice as uneven ground */
+  const bool leveled = AiImproved_GroundLevelingActive() && terrainTest == TerrainHeightBand_TestAroundWorldPoint &&
+                       !Any(placementDefinition->modelFlags & MODEL_DEFINITION_FLAG_DRAW_BEFORE_TERRAIN);
+  const int32_t previousTolerance = TerrainHeightBand_SetPlacementTolerance(leveled ? 2048 : 1024);
   blocked = terrainTest(placementDefinition->footprintRadius,terrainHeightQ12,
                         (rootNode->worldTransform).translation.y,
                         (rootNode->worldTransform).translation.x,worldRuntime->fieldGrid);
+  TerrainHeightBand_SetPlacementTolerance(previousTolerance);
   if (blocked) {
     return true;
   }

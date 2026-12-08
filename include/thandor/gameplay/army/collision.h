@@ -24,6 +24,12 @@ bool ArmyPlacementCollision_TestPointAgainstRuntimeList
           (ArmyPlacementCollisionFilterFlags placementFilterFlags,Q12 queryRadiusQ12,Q12 worldXQ12,
           Q12 worldYQ12,WorldRuntimeContext *worldRuntime);
 
+/* ArmyPlacement_CanPlaceBuilding's test against other armies, with the single-player placement rules for walls
+   and the player's buildings (see collision.cpp). */
+bool ArmyPlacementCollision_TestBuildingAgainstRuntimeList
+          (ArmyPlacementCollisionFilterFlags placementFilterFlags,ModelDefinition *modelDefinition,
+          uint32_t ownerFactionIndex,Q12 worldXQ12,Q12 worldYQ12,WorldRuntimeContext *worldRuntime);
+
 bool ArmyPlacementCollision_TestCandidateAgainstRuntimeList
           (WorldOwnerListNode *excludedWorldObject,Q12 worldXQ12,Q12 worldYQ12,
           ModelRuntimeSlot *candidateRuntime,Q12 radiusQ12,WorldRuntimeContext *worldRuntime);

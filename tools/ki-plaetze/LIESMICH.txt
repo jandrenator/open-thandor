@@ -1,0 +1,30 @@
+KI-Platzdateien erzeugen (ki-plaetze/<karte>.txt)
+=================================================
+
+Die verbesserte KI (ab Version 17) liest zu jeder Karte eine Textdatei mit den
+Wegen, Mauerreihen und Turmplaetzen. Die Datei wird vorab mit Eds
+"Thandor Terrain Overlay Reference" berechnet (MIT-Lizenz, liegt nicht bei).
+
+So geht es:
+1. Eds Thandor_Terrain_Overlay_Reference entpacken.
+2. access_routes-mauerwahl.diff anwenden (im Ordner der Referenz: patch -p1).
+   Der Zusatz behaelt die Mauerreihen, die Eds Planer wegen des Mindestabstands
+   von 4 Feldern verwirft, als Auswahl derselben Engstelle.
+3. ki_plaetze.cpp nach src/ kopieren und in CMakeLists.txt eintragen:
+     add_executable(ki_plaetze src/ki_plaetze.cpp)
+     target_link_libraries(ki_plaetze PRIVATE overlay_reference)
+4. Bauen, dann je Karte:
+     ki_plaetze AUSGABE.txt SPIELORDNER level/name.lev
+   Dateiname: Name der Karte in Kleinbuchstaben, alles ausser a-z, 0-9 und _
+   wird zu _ (l02_gebirgsjaeger mit Umlaut wird l02_gebirgsj_ger).
+5. Fuer das Spiel reichen die Zeilen karte, raster, weg, quellweg, mauer,
+   mauerwahl und turm. Die anderen (wegalt, stich, quellstich, sammel, radar)
+   liest das Spiel nicht; im Testpaket sind sie entfernt, damit keine
+   Endpunkte von Wegen in der Datei stehen.
+
+Zeilen (Koordinaten in Q12, also Feld mal 4096):
+  weg x1 y1 x2 y2 art            Wegstueck zwischen den Basen
+  quellweg x1 y1 x2 y2 p a       Wegstueck zu Quellen, p und a: Parteien als Bits
+  mauer kx ky n x y ...          Mauerreihe (Kreuzung mit dem Weg, n Zellen)
+  mauerwahl r kx ky n x y ...    weitere Reihe derselben Engstelle wie Reihe r
+  turm x y                       Turmplatz
