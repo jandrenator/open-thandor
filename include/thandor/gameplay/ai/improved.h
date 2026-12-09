@@ -127,6 +127,12 @@ bool AiImproved_ScoreWindowActive();
    beside it; free in the game menu and its windows, while paused, at the end movie and after Alt-Tab
    (UpdateMouseConfinement, platform/sdl3/input.cpp). Never with "Original Thandor". */
 bool AiImproved_KeepMouseActive();
+/* Taken over from Open Thandor Rust (mod "grafik", mods\grafik.ini, both default on in the file, off without it):
+   "glaettung" draws every 3D scene at twice the width and height and averages it down (supersampling), "konturen"
+   darkens the nearer side of depth steps. Display only, also in network games, never with "Original Thandor"; Vulkan
+   and DirectX 12 only (platform/sdl3/gpu_renderer.cpp, RecordGrafikScene). */
+bool AiImproved_GrafikSmoothingActive();
+bool AiImproved_GrafikOutlinesActive();
 /* v17u: the own core of driving (gameplay/army/drive_own.h), ki.ini "kurven", "warten", "ankommen", "gleiter";
    single player only, never with "Original Thandor", every level */
 bool AiImproved_CurvesActive();

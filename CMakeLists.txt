@@ -595,8 +595,11 @@ if(THANDOR_RENDERER_SDL_GPU)
         set(THANDOR_GPU_SPIRV_FROM "none (dxc not found: vcpkg install directx-dxc, or -DTHANDOR_DXC=<dxc.exe>), the Vulkan renderer is not available")
     endif()
     message(STATUS "SDL_GPU shaders: DXBC from ${THANDOR_GPU_DXBC_FROM}; SPIR-V from ${THANDOR_GPU_SPIRV_FROM}")
+    # Jdnr mod "grafik" (glaettung, konturen): its resolve pass; SPIR-V committed in
+    # src/platform/sdl3/shaders/compiled/gpu_shader_grafik_resolve_spirv.h (tools/grafik/compile_shaders.sh), DXBC
+    # compiled by the game itself with d3dcompiler_47.dll
     target_sources(thandor PRIVATE src/platform/sdl3/gpu_renderer.cpp src/platform/sdl3/gpu_diagnostics.cpp
-                                   src/platform/sdl3/gpu_ui2d.cpp
+                                   src/platform/sdl3/gpu_grafik.cpp src/platform/sdl3/gpu_ui2d.cpp
                                    src/platform/sdl3/gpu_ui_textures.cpp ${THANDOR_GPU_SHADER_HEADERS})
     target_include_directories(thandor PRIVATE ${THANDOR_GPU_SHADER_DIR})
     target_compile_definitions(thandor PRIVATE THANDOR_RENDERER_SDL_GPU=1)

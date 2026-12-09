@@ -605,3 +605,26 @@ Datei mods\sandkasten.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk aus.
 
     Alles sehen (kein Nebel)   [alles_sehen, ab Werk an]
       Alles sehen: kein Nebel, die ganze Karte und alle Einheiten sind zu sehen.
+
+
+7. Grafik
+---------
+Datei mods\grafik.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
+
+  Grafik (aus Open Thandor Rust): wie die Schlacht gezeichnet wird. Nur eine Anzeige, am Spiel aendert sie
+  nichts; sie gilt darum auch im Netzwerkspiel. Nur mit dem Renderer Vulkan oder DirectX 12, nie mit
+  "Original Thandor".
+
+  Gruppe "Bild der Schlacht"   [gruppe_bild, ab Werk an]
+    Wie fein die Schlacht gezeichnet wird.
+
+    Glaettung (doppelt so fein gezeichnet)   [glaettung, ab Werk an]
+      Glaettung (aus Open Thandor Rust): an = die Schlacht wird in doppelter Breite und Hoehe gezeichnet und dann
+      auf dein Bild verkleinert (4 Abtastungen je Bildpunkt). Kanten, Kanonenrohre, Zaeune und Baeume treppen
+      und flimmern kaum noch. Braucht etwa viermal so viel Grafikleistung fuer die Schlacht. Nur mit Vulkan oder
+      DirectX 12, nicht mit dem Software-Renderer. aus = wie im Original.
+
+    Konturen an Kanten   [konturen, ab Werk an]
+      Konturen (aus Open Thandor Rust): an = wo etwas vor etwas Entfernterem steht (Einheiten, Gebaeude, Baeume,
+      Huegelkanten), bekommt die vordere Seite einen dunklen Rand von etwa 2 Bildpunkten. So heben sich
+      Einheiten besser vom Boden ab. Nur mit Vulkan oder DirectX 12. aus = wie im Original.

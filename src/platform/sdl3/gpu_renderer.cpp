@@ -89,8 +89,11 @@
 #include <thandor/ui/text/hd_font.h>
 
 #include "gpu_diagnostics.h"
+#include "gpu_grafik.h"
 #include "gpu_ui2d.h"
 #include "gpu_ui_textures.h"
+
+#include <thandor/gameplay/ai/improved.h>
 
 /* The compiled shaders (CMake: <build>/gpu_shaders): DXBC from fxc, SPIR-V from dxc when it was found. */
 namespace thandor::sdl3::gpu_shaders {
@@ -353,6 +356,27 @@ struct GpuState {
   uint32_t compareNumber = 0;
 };
 GpuState s_gpu;
+
+/* Jdnr mod "grafik" (from Open Thandor Rust; AiImproved_GrafikSmoothingActive, AiImproved_GrafikOutlinesActive): with
+   "glaettung" or "konturen" a scene is not drawn straight into the frame target but into a colour and a depth texture
+   of factor x the frame target's size (factor 2 with "glaettung", else 1); a resolve pass then writes it into the
+   frame target (RecordGrafikScene). Made when first needed, released with the device. */
+struct GrafikState {
+  SDL_GPUGraphicsPipeline *resolve = nullptr;
+  bool pipelineTried = false; /* the resolve pipeline was tried (once per device; logged when it failed) */
+  bool depthSampling = false; /* the device can sample a D32_FLOAT depth target */
+  SDL_GPUTexture *color = nullptr;
+  SDL_GPUTexture *depth = nullptr;
+  Uint32 width = 0; /* texels: the frame target's size x factor */
+  Uint32 height = 0;
+  int factor = 0;
+  Uint32 failedWidth = 0; /* the size whose targets could not be had (not tried again) */
+  Uint32 failedHeight = 0;
+  int loggedFactor = -1; /* the state last logged ("Jdnr Grafik: ...") */
+  int loggedOutlines = -1;
+};
+
+GrafikState s_grafik;
 
 /* Step 9 WP8: the UI scale N (SetGpuUiScale; outside s_gpu, which a device restart resets). The GPU targets are N x
    the framebuffer (logical) size; everything recorded stays in logical pixels and is scaled when it becomes
@@ -1205,8 +1229,15 @@ bool SubmitFrame(SDL_GPUCommandBuffer *commands) noexcept
    list cleared the scene's rectangle before), else it is cleared to black. On Direct3D 12 the pass may continue in
    a new command buffer (SplitCommandBuffer): commands is then the new one, nullptr when none could be had. */
 void RecordSceneRuns(SDL_GPUCommandBuffer *&commands, SDL_GPUTexture *colorTexture, bool loadColor,
-                     const std::vector<GpuRun> &runs, bool haveVertices) noexcept
+                     const std::vector<GpuRun> &runs, bool haveVertices, SDL_GPUTexture *depthTexture = nullptr,
+                     int scissorScale = 1) noexcept
 {
+  /* Jdnr Grafik (RecordGrafikScene): the large targets - their own depth texture, kept for the resolve pass, and the
+     runs' scissors (target pixels of the frame target) x the factor; the clip-space vertices need no change */
+  const bool grafik = depthTexture != nullptr;
+  if (!grafik) {
+    depthTexture = s_gpu.depthTarget;
+  }
   /* resume: the continuation of the scene's pass in a new command buffer, loading both targets */
   auto beginPass = [&](bool resume) {
     SDL_GPUColorTargetInfo colorTarget;
@@ -1217,11 +1248,12 @@ void RecordSceneRuns(SDL_GPUCommandBuffer *&commands, SDL_GPUTexture *colorTextu
     colorTarget.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPUDepthStencilTargetInfo depthTarget;
     SDL_zero(depthTarget);
-    depthTarget.texture = s_gpu.depthTarget;
+    depthTarget.texture = depthTexture;
     depthTarget.clear_depth = 1.0f;
     depthTarget.load_op = resume ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR;
-    /* kept where a split may continue the pass */
-    depthTarget.store_op = s_gpu.splitCommandBuffers ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
+    /* kept where a split may continue the pass, and for the resolve pass of Jdnr Grafik (contours) */
+    depthTarget.store_op =
+        (s_gpu.splitCommandBuffers || grafik) ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;
     depthTarget.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
     depthTarget.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     return SDL_BeginGPURenderPass(commands, &colorTarget, 1, &depthTarget);
@@ -1258,7 +1290,13 @@ void RecordSceneRuns(SDL_GPUCommandBuffer *&commands, SDL_GPUTexture *colorTextu
         SDL_BindGPUVertexBuffers(renderPass, 0, &binding, 1);
         boundPipeline = nullptr;
       }
-      SDL_SetGPUScissor(renderPass, &run.scissor);
+      if (scissorScale == 1) {
+        SDL_SetGPUScissor(renderPass, &run.scissor);
+      }
+      else {
+        const SDL_Rect scaled = ScaledScissor(run.scissor, scissorScale);
+        SDL_SetGPUScissor(renderPass, &scaled);
+      }
       /* An alpha-tested run draws its colour pass (alpha pipeline) and its depth pass, in either order: no pixel is
          covered by two of its packets (AppendPacket), so the depth pass only writes where the same triangle's colour
          fragment lies, at the same depth (one pass-through vertex shader, the same rasterizer state), and the colour
@@ -1809,6 +1847,208 @@ void BuildUiBatches(const Draw2DItem *items, uint32_t count) noexcept
   }
 }
 
+/* --- Jdnr mod "grafik": Glaettung and Konturen (from Open Thandor Rust, see GrafikState) ------------------------- */
+
+/* The largest texture side every Direct3D 12 (feature level 11) and Vulkan device of this game can have. */
+constexpr Uint32 kGrafikMaxTextureSize = 16384;
+
+/* The wanted state: factor 2 with "glaettung", else 1; contours with "konturen". False when neither is on (the scene is
+   drawn straight into the frame target as in 1.0.8) and in compare mode (its pictures compare the original's). */
+bool GrafikWanted(int *factor, bool *outlines) noexcept
+{
+  *factor = AiImproved_GrafikSmoothingActive() ? 2 : 1;
+  *outlines = AiImproved_GrafikOutlinesActive();
+  if (s_gpu.mode == GPU_MODE_COMPARE) {
+    return false;
+  }
+  if ((*factor != s_grafik.loggedFactor) || ((*outlines ? 1 : 0) != s_grafik.loggedOutlines)) {
+    s_grafik.loggedFactor = *factor;
+    s_grafik.loggedOutlines = *outlines ? 1 : 0;
+    Thandor_Log("Jdnr Grafik: Glaettung %s, Konturen %s", (*factor > 1) ? "an (2 x 2 Abtastungen je Bildpunkt)" : "aus",
+                *outlines ? "an" : "aus");
+  }
+  return (*factor > 1) || *outlines;
+}
+
+void ReleaseGrafikTargets() noexcept
+{
+  SDL_ReleaseGPUTexture(s_gpu.device, s_grafik.color);
+  SDL_ReleaseGPUTexture(s_gpu.device, s_grafik.depth);
+  s_grafik.color = nullptr;
+  s_grafik.depth = nullptr;
+  s_grafik.width = 0;
+  s_grafik.height = 0;
+  s_grafik.factor = 0;
+}
+
+/* The resolve pipeline, tried once per device (gpu_grafik.cpp makes its shaders). */
+bool EnsureGrafikPipeline() noexcept
+{
+  if (s_grafik.pipelineTried) {
+    return s_grafik.resolve != nullptr;
+  }
+  s_grafik.pipelineTried = true;
+  s_grafik.depthSampling = SDL_GPUTextureSupportsFormat(
+      s_gpu.device, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
+      SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+  if (!s_grafik.depthSampling) {
+    Thandor_Log("Jdnr Grafik: das Geraet kann die Tiefe nicht lesen - Glaettung und Konturen bleiben aus");
+    return false;
+  }
+  SDL_GPUShader *vertex = nullptr;
+  SDL_GPUShader *fragment = nullptr;
+  if (!thandor::sdl3::CreateGrafikResolveShaders(s_gpu.device, s_gpu.shaderFormat, &vertex, &fragment)) {
+    Thandor_Log("Jdnr Grafik: keine Shader - Glaettung und Konturen bleiben aus");
+    return false;
+  }
+  SDL_GPUColorTargetDescription colorTarget;
+  SDL_zero(colorTarget);
+  colorTarget.format = SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+  SDL_GPUGraphicsPipelineCreateInfo info;
+  SDL_zero(info);
+  info.vertex_shader = vertex;
+  info.fragment_shader = fragment;
+  info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+  info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+  info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+  info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+  info.target_info.color_target_descriptions = &colorTarget;
+  info.target_info.num_color_targets = 1;
+  s_grafik.resolve = thandor::sdl3::CreateGpuPipelineLogged(s_gpu.device, &info, "Jdnr Grafik");
+  SDL_ReleaseGPUShader(s_gpu.device, vertex);
+  SDL_ReleaseGPUShader(s_gpu.device, fragment);
+  if (s_grafik.resolve == nullptr) {
+    Thandor_Log("Jdnr Grafik: Pipeline nicht angelegt (%s) - Glaettung und Konturen bleiben aus", SDL_GetError());
+    return false;
+  }
+  Thandor_Log("Jdnr Grafik: bereit (%s)",
+              (s_gpu.shaderFormat == SDL_GPU_SHADERFORMAT_SPIRV) ? "Vulkan, SPIR-V" : "DirectX 12, DXBC aus D3DCompile");
+  return true;
+}
+
+/* The colour and depth texture of factor x the frame target's size. False when the device cannot have them (logged
+   once per size; not tried again for that size). */
+bool EnsureGrafikTargets(int factor) noexcept
+{
+  const Uint32 width = s_gpu.frameTargetWidth * static_cast<Uint32>(factor);
+  const Uint32 height = s_gpu.frameTargetHeight * static_cast<Uint32>(factor);
+  if ((s_grafik.color != nullptr) && (s_grafik.depth != nullptr) && (s_grafik.width == width) &&
+      (s_grafik.height == height)) {
+    return true;
+  }
+  ReleaseGrafikTargets();
+  if ((width == 0) || (height == 0) || (width > kGrafikMaxTextureSize) || (height > kGrafikMaxTextureSize) ||
+      ((s_grafik.failedWidth == width) && (s_grafik.failedHeight == height))) {
+    return false;
+  }
+  s_grafik.color = CreateTexture(SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM,
+                                 SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, width, height,
+                                 "Jdnr Grafik colour target");
+  s_grafik.depth = CreateTexture(SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
+                                 SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, width,
+                                 height, "Jdnr Grafik depth target");
+  if ((s_grafik.color == nullptr) || (s_grafik.depth == nullptr)) {
+    Thandor_Log("Jdnr Grafik: Ziele %ux%u nicht angelegt (%s)", width, height, SDL_GetError());
+    ReleaseGrafikTargets();
+    s_grafik.failedWidth = width;
+    s_grafik.failedHeight = height;
+    return false;
+  }
+  s_grafik.width = width;
+  s_grafik.height = height;
+  s_grafik.factor = factor;
+  Thandor_Log("Jdnr Grafik: Ziele %ux%u (Faktor %d)", width, height, factor);
+  return true;
+}
+
+/* Draws a scene through the large targets into the frame target: (1) the frame target's scene rectangle - what the 2D
+   draw list put below the scene, its clear - into the colour texture, each pixel as factor x factor texels, (2) the
+   scene's runs into the colour and depth texture (depth cleared, scissors x factor), (3) the resolve pass into the
+   frame target, cut to the scene's rectangle: per pixel the average of its texels, with contours darkened. False when
+   the mod is off or its pipeline or targets cannot be had; the caller then draws the scene as before. commands may be
+   replaced (see RecordSceneRuns). */
+bool RecordGrafikScene(SDL_GPUCommandBuffer *&commands, const PendingScene &scene) noexcept
+{
+  int factor = 1;
+  bool outlines = false;
+  if (!GrafikWanted(&factor, &outlines) || !EnsureGrafikPipeline()) {
+    return false;
+  }
+  bool targets = EnsureGrafikTargets(factor);
+  if (!targets && (factor > 1)) {
+    factor = 1; /* no room for the large targets: at least the contours */
+    targets = outlines && EnsureGrafikTargets(factor);
+  }
+  if (!targets) {
+    return false;
+  }
+  const SDL_Rect clip = ScaledScissor(scene.clip, s_gpu.frameScale);
+  if ((clip.w <= 0) || (clip.h <= 0)) {
+    return true;
+  }
+  /* (1) a blit is one descriptor write (kDescriptorWriteBudget) */
+  if (DescriptorBudgetExceeded(1)) {
+    commands = SplitCommandBuffer(commands);
+    if (commands == nullptr) {
+      return true;
+    }
+  }
+  SDL_GPUBlitInfo blit;
+  SDL_zero(blit);
+  blit.source.texture = s_gpu.frameTarget;
+  blit.source.x = static_cast<Uint32>(clip.x);
+  blit.source.y = static_cast<Uint32>(clip.y);
+  blit.source.w = static_cast<Uint32>(clip.w);
+  blit.source.h = static_cast<Uint32>(clip.h);
+  blit.destination.texture = s_grafik.color;
+  blit.destination.x = static_cast<Uint32>(clip.x * factor);
+  blit.destination.y = static_cast<Uint32>(clip.y * factor);
+  blit.destination.w = static_cast<Uint32>(clip.w * factor);
+  blit.destination.h = static_cast<Uint32>(clip.h * factor);
+  blit.load_op = SDL_GPU_LOADOP_DONT_CARE; /* only the scene's rectangle is read again */
+  blit.filter = SDL_GPU_FILTER_NEAREST;
+  SDL_BlitGPUTexture(commands, &blit);
+  s_gpu.descriptorWrites++;
+  /* (2) */
+  RecordSceneRuns(commands, s_grafik.color, true, scene.runs, true, s_grafik.depth, factor);
+  if (commands == nullptr) {
+    return true;
+  }
+  /* (3) one pipeline bind: one descriptor write */
+  if (DescriptorBudgetExceeded(1)) {
+    commands = SplitCommandBuffer(commands);
+    if (commands == nullptr) {
+      return true;
+    }
+  }
+  SDL_GPUColorTargetInfo colorTarget;
+  SDL_zero(colorTarget);
+  colorTarget.texture = s_gpu.frameTarget;
+  colorTarget.load_op = SDL_GPU_LOADOP_LOAD;
+  colorTarget.store_op = SDL_GPU_STOREOP_STORE;
+  SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(commands, &colorTarget, 1, nullptr);
+  if (pass == nullptr) {
+    return true;
+  }
+  SDL_BindGPUGraphicsPipeline(pass, s_grafik.resolve);
+  SDL_SetGPUScissor(pass, &clip);
+  const SDL_GPUTextureSamplerBinding bindings[2] = {{s_grafik.color, s_gpu.sampler}, {s_grafik.depth, s_gpu.sampler}};
+  SDL_BindGPUFragmentSamplers(pass, 0, bindings, 2);
+  const thandor::sdl3::GrafikResolveUniforms uniforms{factor,
+                                                      2 * factor, /* about 2 pixels of the picture, as in Rust */
+                                                      outlines ? 1 : 0,
+                                                      0,
+                                                      clip.x * factor,
+                                                      clip.y * factor,
+                                                      (clip.x + clip.w) * factor - 1,
+                                                      (clip.y + clip.h) * factor - 1};
+  SDL_PushGPUFragmentUniformData(commands, 0, &uniforms, sizeof uniforms);
+  SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+  SDL_EndGPURenderPass(pass);
+  s_gpu.descriptorWrites++;
+  return true;
+}
+
 /* Records a scene into the frame target: its uploads, then its runs over the 2D content drawn so far. A scene
    whose depth target does not fit the frame target (a display mode switch in between) only uploads. commands may
    be replaced (see RecordSceneRuns). */
@@ -1825,7 +2065,8 @@ void RecordPendingScene(SDL_GPUCommandBuffer *&commands, const PendingScene &sce
     return;
   }
   if (draw && !scene.vertices.empty() && (s_gpu.depthTarget != nullptr) &&
-      (s_gpu.targetWidth == s_gpu.frameTargetWidth) && (s_gpu.targetHeight == s_gpu.frameTargetHeight)) {
+      (s_gpu.targetWidth == s_gpu.frameTargetWidth) && (s_gpu.targetHeight == s_gpu.frameTargetHeight) &&
+      !RecordGrafikScene(commands, scene)) {
     RecordSceneRuns(commands, s_gpu.frameTarget, true, scene.runs, true);
   }
 }
@@ -1955,6 +2196,10 @@ void ReleaseDevice() noexcept
     SDL_ReleaseGPUGraphicsPipeline(s_gpu.device, pipeline);
     pipeline = nullptr;
   }
+  /* Jdnr Grafik */
+  ReleaseGrafikTargets();
+  SDL_ReleaseGPUGraphicsPipeline(s_gpu.device, s_grafik.resolve);
+  s_grafik = GrafikState{};
   SDL_ReleaseGPUSampler(s_gpu.device, s_gpu.sampler);
   SDL_ReleaseGPUTexture(s_gpu.device, s_gpu.atlas);
   SDL_ReleaseGPUTexture(s_gpu.device, s_gpu.depthTarget);

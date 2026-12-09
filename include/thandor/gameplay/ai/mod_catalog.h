@@ -397,6 +397,19 @@ inline const ModGroup s_sandkasten_groups[] = {
     {"sicht","Sicht","Was du im Sandkasten siehst.",true,s_sandkasten_sicht,1},
 };
 
+/* Jdnr (from Open Thandor Rust): the mod "grafik" - how the battle is drawn (platform/sdl3/gpu_renderer.cpp). Display
+   only, also in network games; never with "Original Thandor"; Vulkan and DirectX 12 only. */
+inline const ModSetting s_grafik_bild[] = {
+    {"glaettung","Gl\xe4""ttung (doppelt so fein gezeichnet)",ModKind::Switch,nullptr,"an","aus",
+     "Glaettung (aus Open Thandor Rust): an = die Schlacht wird in doppelter Breite und Hoehe gezeichnet und dann\nauf dein Bild verkleinert (4 Abtastungen je Bildpunkt). Kanten, Kanonenrohre, Zaeune und Baeume treppen\nund flimmern kaum noch. Braucht etwa viermal so viel Grafikleistung fuer die Schlacht. Nur mit Vulkan oder\nDirectX 12, nicht mit dem Software-Renderer. aus = wie im Original."},
+    {"konturen","Konturen an Kanten",ModKind::Switch,nullptr,"an","aus",
+     "Konturen (aus Open Thandor Rust): an = wo etwas vor etwas Entfernterem steht (Einheiten, Gebaeude, Baeume,\nHuegelkanten), bekommt die vordere Seite einen dunklen Rand von etwa 2 Bildpunkten. So heben sich\nEinheiten besser vom Boden ab. Nur mit Vulkan oder DirectX 12. aus = wie im Original."},
+};
+
+inline const ModGroup s_grafik_groups[] = {
+    {"bild","Bild der Schlacht","Wie fein die Schlacht gezeichnet wird.",true,s_grafik_bild,2},
+};
+
 inline const ModEntry MODS[] = {
     {"jdnr",nullptr,"Jdnr (Hauptmod)","Die Hauptmod von Jandrenator: ohne sie gibt es keine der anderen Mods und keine KI-Ausgabe, das Spiel\nlaeuft dann wie Open Thandor 1.0.8. Sie bringt den Knopf \"Jdnr\" in die Optionen, die Behebung zweier\nFehler im Spielkern und die Protokolle. Uebergangsweise, bis Open Thandor selbst Mods einbinden kann.",
      true,true,nullptr,0,s_jdnr_groups,2},
@@ -409,12 +422,17 @@ inline const ModEntry MODS[] = {
      true,true,nullptr,0,s_spielhilfen_groups,3},
     {"sandkasten",nullptr,"Sandkasten","Sandkasten (seit 18l eine Mod, vorher ein eigenes Testpaket mit sandkasten.ini): freies Bauen, z. B. um\nBasen von Hand zu bauen und zu zeigen, wie die KI sie bauen koennte. aktiv = an: jedes Spiel allein gegen den\nComputer ist ein Sandkasten; aktiv = aus (ab Werk): normales Spiel. Nie im Netzwerk, nie mit \"Original Thandor\".\nStrg+Alt+P: du spielst die naechste Partei (B springt zu ihrem Hauptquartier). Strg+Alt+L: ab da spielt die\nKI weiter (Frieden und unendliche Rohstoffe enden, Forschung bleibt). Strg+Alt+K oder Speichern im Spielmenue:\nKartenabbild (sandkasten_<karte>_<n>.txt und .bmp im Ordner kartenabbilder). Ein Sandkasten-Spiel laesst sich\nnicht speichern, und eine gewonnene Mission bekommt keinen Haken auf der Kampagnenkarte.",
      true,false,nullptr,0,s_sandkasten_groups,3},
+    {"grafik",nullptr,"Grafik","Grafik (aus Open Thandor Rust): wie die Schlacht gezeichnet wird. Nur eine Anzeige, am Spiel aendert sie\nnichts; sie gilt darum auch im Netzwerkspiel. Nur mit dem Renderer Vulkan oder DirectX 12, nie mit\n\"Original Thandor\".",
+     true,true,nullptr,0,s_grafik_groups,1},
 };
 
 inline constexpr int MOD_COUNT = (int)(sizeof MODS / sizeof MODS[0]);
 
 /* v18l: the sandbox (gameplay/sandbox) is a mod; "aktiv" turns it on, ab Werk aus. */
 inline constexpr int MOD_SANDKASTEN = 5;
+
+/* Jdnr (from Open Thandor Rust): the mod "grafik" (mods\grafik.ini, aktiv ab Werk an). */
+inline constexpr int MOD_GRAFIK = 6;
 
 /* The main mod (Hauptmod): MODS[0]. Without it (file missing or aktiv = aus) every other mod and the computer
    opponents of ki.ini rest, and the game runs as Open Thandor 1.0.8. */

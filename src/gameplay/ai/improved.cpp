@@ -190,6 +190,9 @@ struct AiImprovedSettings {
                            window, lightened colours with a dark outline (objective_overlay.cpp, hud.cpp) */
   bool keepAlliance;    /* buendnis_halten (from Open Thandor Rust, 6.12.2026): a hit starts no war between allies,
                            with any other party only an explicit attack on it (ShotRuntime_ApplyArmyHit...) */
+  bool grafikSmoothing; /* grafik.ini glaettung (from Open Thandor Rust): the battle drawn at twice the width and height
+                           and averaged down (platform/sdl3/gpu_renderer.cpp, RecordGrafikScene) */
+  bool grafikOutlines;  /* grafik.ini konturen (from Open Thandor Rust): dark contours at depth steps */
   bool towersOnlyUnits; /* v17i: towers pick units and armed buildings on their own, no other building
                            (AiImproved_TowerSkipsTarget) */
   bool wallsOpen;       /* v17m: walls lower for allied units too; a unit whose march ends at a wall that does not
@@ -290,6 +293,8 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     true,                       /* keepMouse */
     true,                       /* scoreWindow */
     true,                       /* keepAlliance */
+    false,                      /* grafikSmoothing: only with mods\grafik.ini (its offValue without the file) */
+    false,                      /* grafikOutlines */
     true,                       /* towersOnlyUnits */
     true,                       /* wallsOpen */
     true,                       /* tritiumTempoFix */
@@ -676,6 +681,12 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"buendnis_halten")) {
     if (AiImproved_ParseBool(value,&flag)) settings->keepAlliance = flag;
+  }
+  else if (!strcmp(key,"glaettung")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->grafikSmoothing = flag;
+  }
+  else if (!strcmp(key,"konturen")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->grafikOutlines = flag;
   }
   else if (!strcmp(key,"tuerme_nur_einheiten") || !strcmp(key,"towers_only_units")) {
     if (AiImproved_ParseBool(value,&flag)) settings->towersOnlyUnits = flag;
@@ -1529,6 +1540,8 @@ void AiImproved_LoadSettings()
     settings.keepMouse = false;
     settings.scoreWindow = false;
     settings.keepAlliance = false;
+    settings.grafikSmoothing = false;
+    settings.grafikOutlines = false;
     settings.towersOnlyUnits = false;
     settings.targetChoice = false;
     settings.wallsOpen = false;
@@ -11189,6 +11202,16 @@ bool AiImproved_KeepMouseActive()
 bool AiImproved_ScoreWindowActive()
 {
   return g_AiImprovedSettingsLoaded && AiImproved_Settings().scoreWindow && !OriginalMode_IsOn();
+}
+
+bool AiImproved_GrafikSmoothingActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikSmoothing && !OriginalMode_IsOn();
+}
+
+bool AiImproved_GrafikOutlinesActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikOutlines && !OriginalMode_IsOn();
 }
 
 bool AiImproved_KeepAllianceActive()

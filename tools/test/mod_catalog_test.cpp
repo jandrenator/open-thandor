@@ -94,10 +94,14 @@ int main()
   }
   Expect("Schluessel und Gruppenschalter einmalig",unique);
   Expect("Standardwerte stehen in der Auswahl",choicesOk);
-  Expect("6 Eintraege: jdnr, ki, wegfindung, gefecht, spielhilfen, sandkasten",
-         MOD_COUNT == 6 && ModById("jdnr") == MOD_JDNR && ModById("ki") == MOD_KI && ModById("wegfindung") == 2 &&
-         ModById("gefecht") == 3 && ModById("spielhilfen") == 4 && ModById("sandkasten") == MOD_SANDKASTEN);
-  Expect("77 Einzelschalter in 19 Gruppen (18n: +11, 18o: +2, Jdnr: kolonne, buendnis_halten, punkte_fenster, maus_im_fenster)",settingTotal == 77 && groupTotal == 19);
+  Expect("7 Eintraege: jdnr, ki, wegfindung, gefecht, spielhilfen, sandkasten, grafik",
+         MOD_COUNT == 7 && ModById("jdnr") == MOD_JDNR && ModById("ki") == MOD_KI && ModById("wegfindung") == 2 &&
+         ModById("gefecht") == 3 && ModById("spielhilfen") == 4 && ModById("sandkasten") == MOD_SANDKASTEN &&
+         ModById("grafik") == MOD_GRAFIK);
+  Expect("79 Einzelschalter in 20 Gruppen (18n: +11, 18o: +2, Jdnr: kolonne, buendnis_halten, punkte_fenster, maus_im_fenster, glaettung, konturen)",settingTotal == 79 && groupTotal == 20);
+  Expect("Grafik ab Werk an, beide Schalter ohne Datei aus",MODS[MOD_GRAFIK].defaultActive && MODS[MOD_GRAFIK].hasSwitch &&
+         FindSetting("glaettung") != nullptr && std::string(FindSetting("glaettung")->offValue) == "aus" &&
+         FindSetting("konturen") != nullptr && std::string(FindSetting("konturen")->offValue) == "aus");
   Expect("Sandkasten ab Werk aus",!MODS[MOD_SANDKASTEN].defaultActive && MODS[MOD_SANDKASTEN].hasSwitch);
   Expect("nur ki.ini liegt nicht im Ordner mods",MODS[MOD_KI].file != nullptr && !MODS[MOD_KI].hasSwitch &&
          MODS[MOD_JDNR].file == nullptr);
