@@ -273,8 +273,10 @@ static ModelRuntimeNode *ArmyGroundMovement_SteerAndDrive
     (modelRuntime->movementControl).movementAdvancePerTickQ12 = avoidAdvanceCapQ12; /* v17w: slower to let it pass */
   }
   /* open-thandor v17j (ki.ini "abstand"): in a narrow place keep a gap to the unit driving ahead; decided before
-     the route point may be taken, so a held unit keeps its route as it is */
-  if (notifyBlockingArmy &&
+     the route point may be taken, so a held unit keeps its route as it is.
+     Fabriktor (from Open Thandor Rust, 13.12.2026): not while the unit is still leaving its factory - it owns the
+     door lane, and the next unit cannot be built before it is out */
+  if (notifyBlockingArmy && !ArmyEvade_LeavingFactory(modelRuntime->ownerArmyRuntime) &&
       (Lines_HoldThisTick(ModelView_Cast<ModelRuntimeSlot>(modelRuntime)) ||
        ArmyEvade_HoldForUnitAhead(ModelView_Cast<ModelRuntimeSlot>(modelRuntime),waypointWorldXQ12,waypointWorldYQ12))) {
     DebugHook_PathingEvent('H',modelRuntime->ownerArmyRuntime,nullptr);

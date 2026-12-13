@@ -16,6 +16,7 @@
 #include <thandor/thandor.h>
 #include <thandor/gameplay/ai/improved.h>
 #include <thandor/gameplay/ai/map_sites.h>
+#include <thandor/gameplay/army/evade.h>
 #include <thandor/gameplay/army/move_orders.h>
 #include <thandor/world/pathing/route.h>
 
@@ -503,6 +504,7 @@ struct LineUnit {
   uint32_t lastReverse = 0;
   uint32_t reverseStart = 0;      /* when the rear-first driving began (any kind) */
   uint32_t noReverseUntil = 0;    /* after backing up was cut short: forwards only until then */
+  uint32_t doorStepUntil = 0;     /* Fabriktor: leaving a factory's door lane, no waiting before a section until then */
   /* going back to its place */
   bool returnPending = false;
   Q12 returnX = 0;
@@ -1030,7 +1032,10 @@ void UpdateSections()
       unit->snapY = y;
       unit->snapTick = s_ticks;
     }
-    if (!Any(army->movementStateFlags & ARMY_MOVEMENT_ACTIVE) || Any(army->movementStateFlags & ARMY_MOVEMENT_LOCKED)) {
+    /* Fabriktor (from Open Thandor Rust, 13.12.2026): neither a unit that leaves its factory nor one that is
+       leaving a door lane waits before a section */
+    if (!Any(army->movementStateFlags & ARMY_MOVEMENT_ACTIVE) || Any(army->movementStateFlags & ARMY_MOVEMENT_LOCKED) ||
+        (int32_t)(s_ticks - unit->doorStepUntil) < 0) {
       unit->admitted = false;
       unit->section = -1;
       unit->queued = false;
@@ -1194,6 +1199,8 @@ void StartReverse(ArmyRuntimeSlot *army,LineUnit *unit,bool headOn)
   HeadingVector(FacingOf(army),&fx,&fy);
   const double x = PosX(army);
   const double y = PosY(army);
+  const ModelDefinition *const definition = DefinitionOf(army);
+  const int radius = (definition != nullptr) ? (int)definition->footprintRadius : 0;
   double distance = (double)LINES_REVERSE_Q12;
   /* inside a section against its direction: back out of it, behind its end */
   const int inside = SectionAt(x,y);
@@ -1211,6 +1218,9 @@ void StartReverse(ArmyRuntimeSlot *army,LineUnit *unit,bool headOn)
     const Q12 mx = (Q12)(x - fx * distance * share * 0.5);
     const Q12 my = (Q12)(y - fy * distance * share * 0.5);
     if (!CanStandAt(army,rx,ry) || !CanStandAt(army,mx,my)) continue;
+    /* Fabriktor (from Open Thandor Rust, 13.12.2026): nobody backs up into a factory's door lane */
+    if (ArmyEvade_InFactoryDoor((int)army->factionIndex,rx,ry,radius) ||
+        ArmyEvade_InFactoryDoor((int)army->factionIndex,mx,my,radius)) continue;
     ArmyMovementRuntime *movement = MovementOf(army);
     movement->movementWorldXQ12 = rx;
     movement->movementWorldYQ12 = ry;
@@ -1281,6 +1291,15 @@ void UpdateReversing()
           Distance(PosX(army),PosY(army),unit->stepX,unit->stepY) > 1.5 * Q) {
         unit->returnPending = false;
         continue;
+      }
+      {
+        /* Fabriktor (from Open Thandor Rust, 13.12.2026): a place in a factory's door lane is not taken again */
+        const ModelDefinition *const definition = DefinitionOf(army);
+        if (definition != nullptr && ArmyEvade_InFactoryDoor((int)army->factionIndex,unit->returnX,unit->returnY,
+                                                             (int)definition->footprintRadius)) {
+          unit->returnPending = false;
+          continue;
+        }
       }
       if ((int32_t)(s_ticks - unit->returnAt) >= 0) {
         if (CanStandAt(army,unit->returnX,unit->returnY)) {
@@ -1667,6 +1686,9 @@ bool Lines_HoldThisTick(ModelRuntimeSlot *modelRuntime)
   if (unit.reversing) {
     return false; /* backing off goes before waiting */
   }
+  if ((int32_t)(s_ticks - unit.doorStepUntil) < 0) {
+    return false; /* Fabriktor: it is leaving a factory's door lane */
+  }
   return (unit.queued && AiImproved_SingleFileActive()) || (int32_t)(s_ticks - unit.holdUntil) < 0;
 }
 
@@ -1780,6 +1802,18 @@ void Lines_NoteStepMove(ArmyRuntimeSlot *armyRuntime,Q12 worldXQ12,Q12 worldYQ12
       unit->returnGiveUp = s_ticks + 40u * 20u;
     }
   }
+}
+
+void Lines_NoteDoorStep(ArmyRuntimeSlot *armyRuntime)
+{
+  if (!IsLineVehicle(armyRuntime,false)) {
+    return;
+  }
+  LineUnit *unit = UnitOf(armyRuntime);
+  unit->doorStepUntil = s_ticks + 4u * 20u;
+  unit->queued = false;
+  unit->holdUntil = s_ticks;
+  unit->returnPending = false; /* no way back into the door */
 }
 
 int Lines_StepBackHeadings(const ArmyRuntimeSlot *blockerArmy,AngleTurn32 blockedHeading,AngleTurn32 outHeadings[2],

@@ -27,6 +27,7 @@ struct ArmyEvadeRequest {
   AngleTurn32 blockedHeading;  /* where the blocked unit wants to go */
   int stepLengthQ12;           /* the two clearance radii plus the margin */
   int blockedFactionIndex;     /* whose unit is waiting (protocol) */
+  bool door;                   /* Fabriktor: the blocked unit is leaving its factory (see evade.h) */
 };
 
 static ArmyEvadeRequest s_ArmyEvadeRequests[ARMY_EVADE_REQUEST_CAPACITY] = {};
@@ -46,6 +47,9 @@ struct ArmyEvadeUnitState {
   Q12 evadedFromWorldX;        /* where it stood at its last step aside */
   Q12 evadedFromWorldY;
   uint32_t evadeRepeats;       /* steps aside in a row from (about) that same spot */
+  uint32_t steppedTick;        /* Fabriktor: when it last stepped aside (a door request waits 3 s after it, whatever
+                                  the doubled pause) */
+  bool hasStepped;
   uint32_t exitStandTicks;     /* v17s: how long it has been standing in its factory's door (ArmyEvade_FactoryExitRetry) */
   uint32_t exitRetries;
   Q12 exitWorldX;              /* where it stood at the last look */
@@ -178,10 +182,160 @@ static bool ArmyEvade_CanStandAt(ModelDefinition *modelDefinition,Q12 worldXQ12,
                (uint8_t)modelDefinition->terrainTraversalClass);
 }
 
+/* ---- Fabriktor (from Open Thandor Rust, 13.12.2026; see evade.h) ---- */
+
+#ifdef THANDOR_DEV_TOOLS
+/* Test aid OPEN_THANDOR_DOORTEST_OLD (developer tools): the door rules off, to measure the behaviour before them
+   with the same build (see ArmyEvade_DoorTest). */
+static bool ArmyEvade_DoorRulesOff()
+{
+  static const bool s_off = getenv("OPEN_THANDOR_DOORTEST_OLD") != nullptr;
+  return s_off;
+}
+#else
+static bool ArmyEvade_DoorRulesOff()
+{
+  return false;
+}
+#endif
+
+bool ArmyEvade_LeavingFactory(const ArmyRuntimeSlot *armyRuntime)
+{
+  if (ArmyEvade_DoorRulesOff()) {
+    return false;
+  }
+  if (armyRuntime == nullptr || !Any(armyRuntime->movementStateFlags & ARMY_MOVEMENT_LOCKED)) {
+    return false;
+  }
+  const ModelRuntimeSlot *modelRuntime = (armyRuntime->modelRuntimeOrSavedOffset).modelRuntime;
+  return modelRuntime != nullptr && (modelRuntime->classState).linkedArmyRuntimeOrSavedOffset.modelRuntime != nullptr;
+}
+
+/* The unit drives and gets on this tick (the advance the ground movement last gave it). */
+static bool ArmyEvade_IsAdvancing(const ArmyRuntimeSlot *armyRuntime,ModelRuntimeSlot *modelRuntime)
+{
+  return Any(armyRuntime->movementStateFlags & ARMY_MOVEMENT_ACTIVE) &&
+         (ModelView_Cast<ModelRuntimeGroundMovementSteeringView>(modelRuntime)->movementControl)
+                 .movementAdvancePerTickQ12 > 0;
+}
+
+/* A door request is not held back by the doubled pause of a unit asked again and again, only by the three seconds
+   after its last step (it is still on that step). */
+static bool ArmyEvade_DoorCooldown(const ArmyEvadeUnitState *state)
+{
+  return state->hasStepped && s_ArmyEvadeTicks - state->steppedTick < ARMY_EVADE_COOLDOWN_TICKS;
+}
+
+/* The door lanes of the unit factories on the map, collected at most once a second. */
+struct ArmyEvadeDoorLane {
+  Q12 startX; /* the spawn point inside the hall */
+  Q12 startY;
+  Q12 endX;   /* half the lane's length beyond the exit point */
+  Q12 endY;
+  int factionIndex;
+};
+static constexpr int ARMY_EVADE_DOOR_LANE_CAPACITY = 128;
+static constexpr uint32_t ARMY_EVADE_DOOR_LANE_TICKS = 20;
+static ArmyEvadeDoorLane s_ArmyEvadeDoorLanes[ARMY_EVADE_DOOR_LANE_CAPACITY] = {};
+static int s_ArmyEvadeDoorLaneCount = 0;
+static uint32_t s_ArmyEvadeDoorLaneTick = 0;
+static bool s_ArmyEvadeDoorLanesKnown = false;
+
+/* The lane of one factory, false when its model has no spawn or exit point. */
+static bool ArmyEvade_DoorLaneOf(ModelRuntimeNode *factoryNode,ArmyEvadeDoorLane *outLane)
+{
+  ModelPackedPointRecord *packedPoint;
+  if (factoryNode == nullptr ||
+      !ModelLookupTable_FindPackedPoint(1,5,(factoryNode->modelPayload).modelResource,&packedPoint)) {
+    return false;
+  }
+  const ModelWorldPoint exitPoint = ModelNodeRuntime_TransformLocalPoint(packedPoint,factoryNode);
+  if (!ModelLookupTable_FindPackedPoint(0,5,(factoryNode->modelPayload).modelResource,&packedPoint)) {
+    return false;
+  }
+  const ModelWorldPoint spawnPoint = ModelNodeRuntime_TransformLocalPoint(packedPoint,factoryNode);
+  outLane->startX = (Q12)spawnPoint.xQ12;
+  outLane->startY = (Q12)spawnPoint.yQ12;
+  outLane->endX = (Q12)((int32_t)exitPoint.xQ12 + ((int32_t)exitPoint.xQ12 - (int32_t)spawnPoint.xQ12) / 2);
+  outLane->endY = (Q12)((int32_t)exitPoint.yQ12 + ((int32_t)exitPoint.yQ12 - (int32_t)spawnPoint.yQ12) / 2);
+  return true;
+}
+
+static void ArmyEvade_CollectDoorLanes()
+{
+  if (s_ArmyEvadeDoorLanesKnown && s_ArmyEvadeTicks - s_ArmyEvadeDoorLaneTick < ARMY_EVADE_DOOR_LANE_TICKS) {
+    return;
+  }
+  s_ArmyEvadeDoorLanesKnown = true;
+  s_ArmyEvadeDoorLaneTick = s_ArmyEvadeTicks;
+  s_ArmyEvadeDoorLaneCount = 0;
+  if (g_ArmyRuntimeSlots == nullptr) {
+    return;
+  }
+  for (int slotIndex = 0; slotIndex < ARMY_RUNTIME_SLOT_COUNT; slotIndex++) {
+    ArmyRuntimeSlot *army = &g_ArmyRuntimeSlots[slotIndex];
+    if (army->modelNodeRuntime == nullptr || army->factionIndex < 1 || army->factionIndex > 7) continue;
+    ModelRuntimeSlot *modelRuntime = (army->modelRuntimeOrSavedOffset).modelRuntime;
+    if (modelRuntime == nullptr || modelRuntime->health == 0) continue;
+    ModelDefinition *definition = modelRuntime->definitionOrSavedId.runtimeDefinition;
+    if (definition == nullptr || definition->runtimeClassId != MODEL_RUNTIME_CLASS_13) continue; /* unit factory */
+    if (s_ArmyEvadeDoorLaneCount >= ARMY_EVADE_DOOR_LANE_CAPACITY) break;
+    ArmyEvadeDoorLane *lane = &s_ArmyEvadeDoorLanes[s_ArmyEvadeDoorLaneCount];
+    if (!ArmyEvade_DoorLaneOf(modelRuntime->rootModelNodeOrSavedOffset.modelNode,lane)) continue;
+    lane->factionIndex = (int)army->factionIndex;
+    s_ArmyEvadeDoorLaneCount++;
+  }
+}
+
+/* The point is no farther from the lane's middle line than reachQ12. */
+static bool ArmyEvade_NearDoorLane(const ArmyEvadeDoorLane *lane,Q12 worldXQ12,Q12 worldYQ12,int64_t reachQ12)
+{
+  const int64_t alongX = (int64_t)lane->endX - lane->startX;
+  const int64_t alongY = (int64_t)lane->endY - lane->startY;
+  const int64_t offsetX = (int64_t)worldXQ12 - lane->startX;
+  const int64_t offsetY = (int64_t)worldYQ12 - lane->startY;
+  const int64_t lengthSquared = alongX * alongX + alongY * alongY;
+  int64_t nearestX = lane->startX;
+  int64_t nearestY = lane->startY;
+  if (lengthSquared != 0) {
+    int64_t share = offsetX * alongX + offsetY * alongY;
+    if (share < 0) share = 0;
+    if (share > lengthSquared) share = lengthSquared;
+    nearestX += alongX * share / lengthSquared;
+    nearestY += alongY * share / lengthSquared;
+  }
+  const int64_t dx = (int64_t)worldXQ12 - nearestX;
+  const int64_t dy = (int64_t)worldYQ12 - nearestY;
+  return dx * dx + dy * dy <= reachQ12 * reachQ12;
+}
+
+bool ArmyEvade_InFactoryDoor(int factionIndex,Q12 worldXQ12,Q12 worldYQ12,int radiusQ12)
+{
+  if (!AiImproved_EvasionActive() || ArmyEvade_DoorRulesOff()) {
+    return false;
+  }
+  ArmyEvade_CollectDoorLanes();
+  for (int laneIndex = 0; laneIndex < s_ArmyEvadeDoorLaneCount; laneIndex++) {
+    const ArmyEvadeDoorLane *lane = &s_ArmyEvadeDoorLanes[laneIndex];
+    if (!ArmyEvade_SameOrAllied(factionIndex,lane->factionIndex) ||
+        !ArmyEvade_SameOrAllied(lane->factionIndex,factionIndex)) {
+      continue;
+    }
+    if (ArmyEvade_NearDoorLane(lane,worldXQ12,worldYQ12,(int64_t)radiusQ12 + Q12_ONE / 2)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* Carries out one noted request: picks a free spot next to the unit and sends it there.
    The directions, in this order, relative to where the blocked unit wants to go: to the right, to the left, on
    ahead (in a pass only this one is left, and it moves the queue along), then the two forward diagonals. Each is
-   tried at one and at two step lengths. */
+   tried at one and at two step lengths.
+   Fabriktor (request->door; from Open Thandor Rust, 13.12.2026): the unit stands in the way of one leaving its
+   factory. It goes to the side first - its own axis is the door lane - to a spot outside every door lane, along its
+   axis only when there is none, and it does not come back. For every other request the spots outside the door
+   lanes come first too. */
 static void ArmyEvade_StepAside(const ArmyEvadeRequest *request,WorldRuntimeContext *worldRuntime)
 {
   static const int32_t s_HeadingOffsets[5] = {
@@ -197,14 +351,12 @@ static void ArmyEvade_StepAside(const ArmyEvadeRequest *request,WorldRuntimeCont
   ModelDefinition *blockerDefinition;
   GameEntityRuntime *blockerEntity;
   ModelRuntimeClassId runtimeClassId;
-  FixedSinCos stepOffset;
   Q12 standingWorldX;
   Q12 standingWorldY;
   Q12 candidateWorldX;
   Q12 candidateWorldY;
   bool spotFound;
   int directionIndex;
-  int attemptIndex;
   int slotIndex;
 
   blockerArmy = request->blockerArmy;
@@ -228,8 +380,10 @@ static void ArmyEvade_StepAside(const ArmyEvadeRequest *request,WorldRuntimeCont
     return;
   }
   /* it may have been given an order, or started moving, since the request was noted */
+  const bool door = request->door;
   if (!ArmyEvade_MayBeMoved(blockerArmy) ||
-      !ArmyEvade_IsInTheWay(blockerArmy,&s_ArmyEvadeUnitState[slotIndex])) {
+      (door ? ArmyEvade_IsAdvancing(blockerArmy,blockerModelRuntime)
+            : !ArmyEvade_IsInTheWay(blockerArmy,&s_ArmyEvadeUnitState[slotIndex]))) {
     return;
   }
   blockerDefinition = blockerModelRuntime->definitionOrSavedId.runtimeDefinition;
@@ -243,34 +397,47 @@ static void ArmyEvade_StepAside(const ArmyEvadeRequest *request,WorldRuntimeCont
   spotFound = false;
   candidateWorldX = standingWorldX;
   candidateWorldY = standingWorldY;
-  /* v17t (ki.ini "zuruecksetzen"): first along its own axis, away from the unit it blocks - backwards, without
-     turning round, when it faces that unit - instead of being sent somewhere to the side */
-  {
-    AngleTurn32 axisHeadings[2];
-    bool axisBackwards[2];
-    const int axisCount = Lines_StepBackHeadings(blockerArmy,request->blockedHeading,axisHeadings,axisBackwards);
-    for (int axisIndex = 0; !spotFound && axisIndex < axisCount; axisIndex++) {
-      for (attemptIndex = 1; attemptIndex <= 2; attemptIndex++) {
-        stepOffset = FixedMath_SinCosScaled(axisHeadings[axisIndex],request->stepLengthQ12 * attemptIndex);
-        candidateWorldX = standingWorldX + stepOffset.cosValue;
-        candidateWorldY = standingWorldY + stepOffset.sinValue;
-        if (ArmyEvade_CanStandAt(blockerDefinition,candidateWorldX,candidateWorldY)) {
-          spotFound = true;
-          break;
+  const int blockerFaction = (int)blockerArmy->factionIndex;
+  const int blockerRadius = (int)blockerDefinition->footprintRadius;
+  /* pass 0: only spots outside the door lanes; pass 1 (not for a door request): any free spot, as before */
+  for (int pass = 0; !spotFound && pass < (door ? 1 : 2); pass++) {
+    const bool outsideDoors = pass == 0;
+    auto tryHeading = [&](AngleTurn32 heading) {
+      for (int attempt = 1; attempt <= 2; attempt++) {
+        const FixedSinCos offset = FixedMath_SinCosScaled(heading,request->stepLengthQ12 * attempt);
+        const Q12 worldX = standingWorldX + offset.cosValue;
+        const Q12 worldY = standingWorldY + offset.sinValue;
+        if (ArmyEvade_CanStandAt(blockerDefinition,worldX,worldY) &&
+            !(outsideDoors && ArmyEvade_InFactoryDoor(blockerFaction,worldX,worldY,blockerRadius))) {
+          candidateWorldX = worldX;
+          candidateWorldY = worldY;
+          return true;
         }
       }
-    }
-  }
-  for (directionIndex = 0; !spotFound && directionIndex < 5; directionIndex++) {
-    AngleTurn32 heading = (AngleTurn32)((request->blockedHeading + s_HeadingOffsets[directionIndex]) & FIXED_ANGLE16_MASK);
-    for (attemptIndex = 1; attemptIndex <= 2; attemptIndex++) {
-      stepOffset = FixedMath_SinCosScaled(heading,request->stepLengthQ12 * attemptIndex);
-      candidateWorldX = standingWorldX + stepOffset.cosValue;
-      candidateWorldY = standingWorldY + stepOffset.sinValue;
-      if (ArmyEvade_CanStandAt(blockerDefinition,candidateWorldX,candidateWorldY)) {
-        spotFound = true;
-        break;
+      return false;
+    };
+    /* v17t (ki.ini "zuruecksetzen"): first along its own axis, away from the unit it blocks - backwards, without
+       turning round, when it faces that unit - instead of being sent somewhere to the side */
+    auto tryAxis = [&]() {
+      AngleTurn32 axisHeadings[2];
+      bool axisBackwards[2];
+      const int axisCount = Lines_StepBackHeadings(blockerArmy,request->blockedHeading,axisHeadings,axisBackwards);
+      for (int axisIndex = 0; axisIndex < axisCount; axisIndex++) {
+        if (tryHeading(axisHeadings[axisIndex])) {
+          return true;
+        }
       }
+      return false;
+    };
+    if (!door) {
+      spotFound = tryAxis();
+    }
+    for (directionIndex = 0; !spotFound && directionIndex < 5; directionIndex++) {
+      spotFound = tryHeading(
+          (AngleTurn32)((request->blockedHeading + s_HeadingOffsets[directionIndex]) & FIXED_ANGLE16_MASK));
+    }
+    if (door && !spotFound) {
+      spotFound = tryAxis();
     }
   }
 
@@ -295,6 +462,8 @@ static void ArmyEvade_StepAside(const ArmyEvadeRequest *request,WorldRuntimeCont
   unitState->evadedFromWorldX = standingWorldX;
   unitState->evadedFromWorldY = standingWorldY;
   unitState->cooldownUntilTick = s_ArmyEvadeTicks + (ARMY_EVADE_COOLDOWN_TICKS << (unitState->evadeRepeats - 1));
+  unitState->steppedTick = s_ArmyEvadeTicks;
+  unitState->hasStepped = true;
   unitState->stuckTicks = 0;
   bool standing = ArmyEvade_IsStanding(blockerArmy);
   const bool ownOrder = ArmyEvade_HasOwnOrder(blockerArmy);
@@ -313,17 +482,22 @@ static void ArmyEvade_StepAside(const ArmyEvadeRequest *request,WorldRuntimeCont
     ArmyRuntime_SetPendingMoveTarget(candidateWorldY,candidateWorldX,ArmyEvade_MovementView(blockerArmy));
   }
   /* v17t (ki.ini "zuruecksetzen"): backwards when the spot lies behind it; one without an order goes back to its
-     place afterwards */
-  Lines_NoteStepMove(blockerArmy,candidateWorldX,candidateWorldY,standing && !ownOrder,standingWorldX,standingWorldY);
+     place afterwards - not to a place in front of a factory's door (Fabriktor) */
+  Lines_NoteStepMove(blockerArmy,candidateWorldX,candidateWorldY,standing && !ownOrder && !door,standingWorldX,
+                     standingWorldY);
+  if (door) {
+    Lines_NoteDoorStep(blockerArmy);
+  }
   char forAlly[40] = "";
   if (request->blockedFactionIndex != (int)blockerArmy->factionIndex) {
     snprintf(forAlly,sizeof(forAlly)," fuer Partei %d%s",request->blockedFactionIndex,
              ArmyEvade_HasOwnOrder(blockerArmy) ? " (trotz eigenem Befehl)" : "");
   }
-  AiImproved_Log("Ausweichen: Partei %d macht Platz%s, Einheit %d (ARM %u, KI-Zustand %u) %s von %d/%d nach %d/%d",
+  AiImproved_Log("Ausweichen: Partei %d macht Platz%s, Einheit %d (ARM %u, KI-Zustand %u) %s%s von %d/%d nach %d/%d",
                  (int)blockerArmy->factionIndex,forAlly,slotIndex,(unsigned)blockerArmy->armyAssetId,
-                 (unsigned)blockerArmy->aiUnitState,standing ? "stand" : "steckte fest",standingWorldX >> 12,
-                 standingWorldY >> 12,candidateWorldX >> 12,candidateWorldY >> 12);
+                 (unsigned)blockerArmy->aiUnitState,standing ? "stand" : "steckte fest",
+                 door ? " vor einem Fabriktor" : "",standingWorldX >> 12,standingWorldY >> 12,candidateWorldX >> 12,
+                 candidateWorldY >> 12);
   (void)worldRuntime;
 }
 
@@ -365,7 +539,11 @@ void ArmyEvade_RequestStepAside
   if (!ArmyEvade_MayBeMoved(blockerArmy) || blockerArmy->modelNodeRuntime == nullptr) {
     return; /* a unit rolling out of a factory or a pioneer at work is left alone */
   }
-  if (blockedArmy->factionIndex != blockerArmy->factionIndex && ArmyEvade_HasOwnOrder(blockerArmy)) {
+  /* Fabriktor (from Open Thandor Rust, 13.12.2026): a unit leaving its factory has the right of way over every own
+     or allied vehicle before the door - also an ally with an order of its own, one that has a way but does not get
+     on, and one waiting before a narrow section */
+  const bool door = ArmyEvade_LeavingFactory(blockedArmy);
+  if (!door && blockedArmy->factionIndex != blockerArmy->factionIndex && ArmyEvade_HasOwnOrder(blockerArmy)) {
     /* an ally carrying out an order of its own is never pushed around. v17s (ki.ini "ausweichen_verbuendete"):
        except a unit the computer plays that stands still - the allied AI's units stood in the player's exit and at
        his walls with a target of their own and never moved (the user's reports of 20.11.2026). Its order stays
@@ -381,7 +559,7 @@ void ArmyEvade_RequestStepAside
   }
   blockerState = ArmyEvade_TrackStanding(slotIndex,(blockerArmy->modelNodeRuntime->worldTransform).translation.x,
                                          (blockerArmy->modelNodeRuntime->worldTransform).translation.y);
-  if (s_ArmyEvadeTicks < blockerState->cooldownUntilTick) {
+  if (door ? ArmyEvade_DoorCooldown(blockerState) : s_ArmyEvadeTicks < blockerState->cooldownUntilTick) {
     return; /* it stepped aside a moment ago */
   }
   /* v17h: together with the improved pathing of 1.0.8 ("Verbesserte Wegfindung") instead of side by side. Its P2
@@ -402,7 +580,8 @@ void ArmyEvade_RequestStepAside
       return;
     }
   }
-  if (!ArmyEvade_IsInTheWay(blockerArmy,blockerState)) {
+  if (door ? ArmyEvade_IsAdvancing(blockerArmy,blockingModelRuntime)
+           : !ArmyEvade_IsInTheWay(blockerArmy,blockerState)) {
     return; /* it is driving and getting along; it clears the spot by itself */
   }
   if (s_ArmyEvadeRequestCount >= ARMY_EVADE_REQUEST_CAPACITY) {
@@ -429,9 +608,10 @@ void ArmyEvade_RequestStepAside
   /* v17t (ki.ini "hintereinander"): a unit that waits before a narrow section, or is backing off, is left to the
      own pathing: the ones queueing behind it wait, one coming out of the section towards it makes it back off
      (gameplay/army/lines.cpp) */
-  if (Lines_IsQueued(blockerArmy)) {
+  if (!door && Lines_IsQueued(blockerArmy)) {
     return;
   }
+  s_ArmyEvadeRequests[s_ArmyEvadeRequestCount].door = door;
   s_ArmyEvadeRequests[s_ArmyEvadeRequestCount].blockerArmy = blockerArmy;
   s_ArmyEvadeRequests[s_ArmyEvadeRequestCount].blockerModelRuntime = blockingModelRuntime;
   s_ArmyEvadeRequests[s_ArmyEvadeRequestCount].blockedHeading = headingAndLength.angle;
@@ -463,12 +643,186 @@ void ArmyEvade_RequestStepAsideForMovementTarget
                              blockedMovement->movementWorldYQ12,blockingModelRuntime,worldRuntime);
 }
 
+#ifdef THANDOR_DEV_TOOLS
+/* Test aid OPEN_THANDOR_DOORTEST=<n> (developer tools; Fabriktor): for the first n unit factories whose door opens,
+   a second vehicle of the kind just built is put on the factory's exit point, facing out of the door (odd tests) or
+   into it (even tests), with nothing to do. The log then tells how long the new unit needed to get out, and where
+   the parked one stood 10 and 25 seconds later ("im Tor" = in a door lane), and the same time for the next units
+   of that factory with the number of vehicles standing in its door lane when their door opened. With
+   OPEN_THANDOR_DOORTEST_OLD the same runs without the door rules. */
+struct ArmyEvadeDoorTest {
+  ArmyRuntimeSlot *factory;
+  ModelRuntimeSlot *factoryModel;
+  ArmyRuntimeSlot *leaving;
+  ModelRuntimeSlot *leavingModel;
+  ArmyRuntimeSlot *parked;
+  ModelRuntimeSlot *parkedModel;
+  uint32_t startTick;
+  bool out;
+  bool noted10;
+  bool noted25;
+  /* the units the factory builds after the test's one */
+  ArmyRuntimeSlot *next;
+  ModelRuntimeSlot *nextModel;
+  uint32_t nextStartTick;
+  int nextCount;
+};
+
+static void ArmyEvade_DoorTest(WorldRuntimeContext *worldRuntime)
+{
+  static const int s_wanted = getenv("OPEN_THANDOR_DOORTEST") != nullptr ? atoi(getenv("OPEN_THANDOR_DOORTEST")) : 0;
+  static ArmyEvadeDoorTest s_tests[32];
+  static int s_testCount = 0;
+  if (s_wanted <= 0 || g_ArmyRuntimeSlots == nullptr) {
+    return;
+  }
+  if (s_ArmyEvadeTicks < 40) {
+    s_testCount = 0; /* a new session */
+  }
+  for (int slotIndex = 0; slotIndex < ARMY_RUNTIME_SLOT_COUNT && s_testCount < s_wanted && s_testCount < 32;
+       slotIndex++) {
+    ArmyRuntimeSlot *factory = &g_ArmyRuntimeSlots[slotIndex];
+    if (factory->modelNodeRuntime == nullptr) continue;
+    ModelRuntimeSlot *factoryModel = (factory->modelRuntimeOrSavedOffset).modelRuntime;
+    if (factoryModel == nullptr || factoryModel->health == 0) continue;
+    ModelDefinition *factoryDefinition = factoryModel->definitionOrSavedId.runtimeDefinition;
+    if (factoryDefinition == nullptr || factoryDefinition->runtimeClassId != MODEL_RUNTIME_CLASS_13) continue;
+    ModelRuntimeUpdateView *factoryView = ModelView_Cast<ModelRuntimeUpdateView>(factoryModel);
+    if ((factoryView->classState).behaviorState != ARMY_FACTORY_STATE_OPENING) continue;
+    bool known = false;
+    for (int testIndex = 0; testIndex < s_testCount; testIndex++) {
+      known = known || s_tests[testIndex].factoryModel == factoryModel;
+    }
+    if (known) continue;
+    ArmyRuntimeSlot *leaving = (factoryView->classLinkState).armyLinkOrState.armyRuntime;
+    ArmyEvadeDoorLane lane;
+    if (leaving == nullptr || leaving->modelNodeRuntime == nullptr ||
+        !ArmyEvade_DoorLaneOf(factoryModel->rootModelNodeOrSavedOffset.modelNode,&lane)) continue;
+    ModelRuntimeSlot *leavingModel = (leaving->modelRuntimeOrSavedOffset).modelRuntime;
+    if (!ArmyEvade_IsMovableVehicle(leaving,leavingModel)) continue;
+    const Q12 exitX = (Q12)(factoryView->classLinkState).classState78;
+    const Q12 exitY = (Q12)(factoryView->classLinkState).classState7C;
+    if (!ArmyEvade_CanStandAt(leavingModel->definitionOrSavedId.runtimeDefinition,exitX,exitY)) continue;
+    const bool facingOut = (s_testCount & 1) == 0;
+    uint32_t heading = FixedMath_Atan2Angle16(lane.endY - lane.startY,lane.endX - lane.startX);
+    if (!facingOut) {
+      heading = (heading + FIXED_ANGLE16_HALF_TURN) & FIXED_ANGLE16_MASK;
+    }
+    ArmyRuntimeSlot *parked = ArmyRuntime_CreateInstanceFromAsset(4,heading,exitY,exitX,factory->factionIndex,
+                                                                  leaving->armyAssetId,worldRuntime,nullptr);
+    if (parked == nullptr) continue;
+    ArmyEvadeDoorTest *test = &s_tests[s_testCount++];
+    *test = ArmyEvadeDoorTest{factory,factoryModel,leaving,leavingModel,parked,
+                              (parked->modelRuntimeOrSavedOffset).modelRuntime,s_ArmyEvadeTicks,false,false,false,
+                              nullptr,nullptr,0,0};
+    Thandor_Log("Tortest %d: Fabrik %d der Partei %d, neue Einheit %d (ARM %u); Einheit %d auf den Torpunkt %d/%d "
+                "gestellt, Blick %s%s",
+                s_testCount,slotIndex,(int)factory->factionIndex,ArmyEvade_SlotIndex(leaving),
+                (unsigned)leaving->armyAssetId,ArmyEvade_SlotIndex(parked),exitX / Q12_ONE,exitY / Q12_ONE,
+                facingOut ? "hinaus" : "zur Fabrik",ArmyEvade_DoorRulesOff() ? " (ohne Torregeln)" : "");
+  }
+  for (int testIndex = 0; testIndex < s_testCount; testIndex++) {
+    ArmyEvadeDoorTest *test = &s_tests[testIndex];
+    const uint32_t elapsed = s_ArmyEvadeTicks - test->startTick;
+    const bool leavingThere = test->leaving->modelNodeRuntime != nullptr &&
+                              (test->leaving->modelRuntimeOrSavedOffset).modelRuntime == test->leavingModel;
+    if (!test->out && (!leavingThere || !Any(test->leaving->movementStateFlags & ARMY_MOVEMENT_LOCKED))) {
+      test->out = true;
+      Thandor_Log("Tortest %d: neue Einheit %s nach %.1f s",testIndex + 1,
+                  leavingThere ? "ist draussen" : "ist weg (zerstoert)",elapsed / 20.0);
+    }
+    const bool parkedThere = test->parked->modelNodeRuntime != nullptr &&
+                             (test->parked->modelRuntimeOrSavedOffset).modelRuntime == test->parkedModel;
+    auto note = [&](int seconds) {
+      if (!parkedThere) {
+        Thandor_Log("Tortest %d: nach %d s: abgestellte Einheit ist weg",testIndex + 1,seconds);
+        return;
+      }
+      ArmyEvadeDoorLane lane;
+      const Q12 x = (test->parked->modelNodeRuntime->worldTransform).translation.x;
+      const Q12 y = (test->parked->modelNodeRuntime->worldTransform).translation.y;
+      const bool haveLane = test->factory->modelNodeRuntime != nullptr &&
+                            (test->factory->modelRuntimeOrSavedOffset).modelRuntime == test->factoryModel &&
+                            ArmyEvade_DoorLaneOf(test->factoryModel->rootModelNodeOrSavedOffset.modelNode,&lane);
+      const int radius = (int)test->parkedModel->definitionOrSavedId.runtimeDefinition->footprintRadius;
+      Thandor_Log("Tortest %d: nach %d s: abgestellte Einheit bei %d.%02d/%d.%02d, %s, neue Einheit %s",
+                  testIndex + 1,seconds,x / Q12_ONE,(abs(x) & 0xfff) * 100 >> 12,y / Q12_ONE,
+                  (abs(y) & 0xfff) * 100 >> 12,
+                  !haveLane ? "Fabrik weg"
+                            : (ArmyEvade_NearDoorLane(&lane,x,y,(int64_t)radius + Q12_ONE / 2) ? "im Tor"
+                                                                                               : "neben dem Tor"),
+                  test->out ? "draussen" : "noch in der Fabrik");
+    };
+    if (!test->noted10 && elapsed >= 10 * 20) {
+      test->noted10 = true;
+      note(10);
+    }
+    if (!test->noted25 && elapsed >= 25 * 20) {
+      test->noted25 = true;
+      note(25);
+    }
+    /* the next units of the factory */
+    const bool factoryThere = test->factory->modelNodeRuntime != nullptr &&
+                              (test->factory->modelRuntimeOrSavedOffset).modelRuntime == test->factoryModel &&
+                              test->factoryModel->health != 0;
+    if (!factoryThere || !test->out) {
+      continue;
+    }
+    if (test->next != nullptr) {
+      const bool nextThere = test->next->modelNodeRuntime != nullptr &&
+                             (test->next->modelRuntimeOrSavedOffset).modelRuntime == test->nextModel;
+      if (!nextThere || !Any(test->next->movementStateFlags & ARMY_MOVEMENT_LOCKED)) {
+        Thandor_Log("Tortest %d: Folgeeinheit %d %s nach %.1f s",testIndex + 1,test->nextCount,
+                    nextThere ? "ist draussen" : "ist weg (zerstoert)",
+                    (s_ArmyEvadeTicks - test->nextStartTick) / 20.0);
+        test->next = nullptr;
+      }
+      else if (s_ArmyEvadeTicks - test->nextStartTick == 60 * 20) {
+        Thandor_Log("Tortest %d: Folgeeinheit %d steht nach 60 s noch in der Fabrik",testIndex + 1,test->nextCount);
+      }
+      continue;
+    }
+    ModelRuntimeUpdateView *factoryView = ModelView_Cast<ModelRuntimeUpdateView>(test->factoryModel);
+    ArmyRuntimeSlot *made = (factoryView->classLinkState).armyLinkOrState.armyRuntime;
+    if ((factoryView->classState).behaviorState == ARMY_FACTORY_STATE_OPENING && made != nullptr &&
+        made != test->leaving && made->modelNodeRuntime != nullptr &&
+        (made->modelRuntimeOrSavedOffset).modelRuntime != test->nextModel) {
+      ArmyEvadeDoorLane lane;
+      int standing = 0;
+      if (ArmyEvade_DoorLaneOf(test->factoryModel->rootModelNodeOrSavedOffset.modelNode,&lane)) {
+        for (int otherIndex = 0; otherIndex < ARMY_RUNTIME_SLOT_COUNT; otherIndex++) {
+          ArmyRuntimeSlot *other = &g_ArmyRuntimeSlots[otherIndex];
+          if (other == made || other->modelNodeRuntime == nullptr) continue;
+          ModelRuntimeSlot *otherModel = (other->modelRuntimeOrSavedOffset).modelRuntime;
+          if (!ArmyEvade_IsMovableVehicle(other,otherModel) || ArmyEvade_IsAdvancing(other,otherModel)) continue;
+          if (ArmyEvade_NearDoorLane(&lane,(other->modelNodeRuntime->worldTransform).translation.x,
+                                     (other->modelNodeRuntime->worldTransform).translation.y,
+                                     (int64_t)otherModel->definitionOrSavedId.runtimeDefinition->footprintRadius +
+                                         Q12_ONE / 2)) {
+            standing++;
+          }
+        }
+      }
+      test->next = made;
+      test->nextModel = (made->modelRuntimeOrSavedOffset).modelRuntime;
+      test->nextStartTick = s_ArmyEvadeTicks;
+      test->nextCount++;
+      Thandor_Log("Tortest %d: Folgeeinheit %d (Einheit %d), %d Fahrzeuge stehen in der Torgasse",testIndex + 1,
+                  test->nextCount,ArmyEvade_SlotIndex(made),standing);
+    }
+  }
+}
+#endif
+
 void ArmyEvade_OnSimulationStep(uint32_t stepTicks,WorldRuntimeContext *worldRuntime)
 {
   int requestIndex;
   int pendingCount;
 
   s_ArmyEvadeTicks += stepTicks;
+#ifdef THANDOR_DEV_TOOLS
+  ArmyEvade_DoorTest(worldRuntime);
+#endif
   /* v17t: the own pathing (lines, single file, backing off) - before this step's requests are carried out */
   Lines_OnSimulationStep(stepTicks,worldRuntime);
   /* v17u: the own core of driving (curves, waiting, arriving, gliders) */
@@ -697,6 +1051,9 @@ bool ArmyEvade_HoldForUnitAhead(ModelRuntimeSlot *moverModelRuntime,Q12 nextWorl
   if (moverSlot < 0 || mover->modelNodeRuntime == nullptr || mover->factionIndex < 1 || mover->factionIndex > 7) {
     return false;
   }
+  if (ArmyEvade_LeavingFactory(mover)) {
+    return false; /* Fabriktor: a unit leaving its factory is not held, it owns the door lane */
+  }
   ArmySpacingState *state = &s_ArmySpacingState[moverSlot];
   if ((int32_t)(state->freeUntilTick - s_ArmyEvadeTicks) > 0) {
     return false;
@@ -814,7 +1171,13 @@ bool ArmyEvade_FactoryExitRetry(ArmyRuntimeSlot *leavingArmy,ModelRuntimeSlot *f
   factoryNode = factoryModelRuntime->rootModelNodeOrSavedOffset.modelNode;
   /* Whoever stands on the door point makes room first. The route planner finds no way out of the factory while a
      unit stands there (the start is cut off, EntityPathing_UpdateRouteSegment), so the new unit never drives into
-     it and never asks by itself. Own and allied units without work, and units the computer plays. */
+     it and never asks by itself.
+     Fabriktor (from Open Thandor Rust, 13.12.2026): every own or allied vehicle on the door point or in the door
+     lane that does not get on - also one with an order or a way of its own (until then only units without work
+     and units the computer plays, and only those on the door point). */
+  ArmyEvadeDoorLane doorLane;
+  const bool doorRules = !ArmyEvade_DoorRulesOff();
+  const bool haveLane = doorRules && ArmyEvade_DoorLaneOf(factoryNode,&doorLane);
   if (factoryNode != nullptr && leavingArmy->modelRuntimeOrSavedOffset.modelRuntime != nullptr) {
     const int leavingRadius =
         (int)leavingArmy->modelRuntimeOrSavedOffset.modelRuntime->definitionOrSavedId.runtimeDefinition->footprintRadius;
@@ -827,20 +1190,33 @@ bool ArmyEvade_FactoryExitRetry(ArmyRuntimeSlot *leavingArmy,ModelRuntimeSlot *f
       ModelRuntimeSlot *otherModel = (otherArmy->modelRuntimeOrSavedOffset).modelRuntime;
       if (!ArmyEvade_IsMovableVehicle(otherArmy,otherModel) ||
           !ArmyEvade_SameOrAllied((int)leavingArmy->factionIndex,(int)otherArmy->factionIndex) ||
-          !ArmyEvade_MayBeMoved(otherArmy) || !ArmyEvade_IsStanding(otherArmy)) continue;
-      if (ArmyEvade_HasOwnOrder(otherArmy) && !AiImproved_ComputerPlaysFaction((int)otherArmy->factionIndex)) continue;
-      const int reach = leavingRadius + (int)otherModel->definitionOrSavedId.runtimeDefinition->footprintRadius +
-                        Q12_ONE;
-      const int64_t dx = (int64_t)(otherArmy->modelNodeRuntime->worldTransform).translation.x - doorWorldXQ12;
-      const int64_t dy = (int64_t)(otherArmy->modelNodeRuntime->worldTransform).translation.y - doorWorldYQ12;
-      if (dx * dx + dy * dy > (int64_t)reach * reach) continue;
-      if (s_ArmyEvadeTicks < s_ArmyEvadeUnitState[otherIndex].cooldownUntilTick ||
+          !ArmyEvade_MayBeMoved(otherArmy)) continue;
+      if (doorRules) {
+        if (ArmyEvade_IsAdvancing(otherArmy,otherModel)) continue;
+      }
+      else {
+        /* the rule of v17s: units without work, and standing units the computer plays */
+        if (!ArmyEvade_IsStanding(otherArmy)) continue;
+        if (ArmyEvade_HasOwnOrder(otherArmy) && !AiImproved_ComputerPlaysFaction((int)otherArmy->factionIndex)) continue;
+      }
+      const int otherRadius = (int)otherModel->definitionOrSavedId.runtimeDefinition->footprintRadius;
+      const Q12 otherWorldX = (otherArmy->modelNodeRuntime->worldTransform).translation.x;
+      const Q12 otherWorldY = (otherArmy->modelNodeRuntime->worldTransform).translation.y;
+      const int reach = leavingRadius + otherRadius + Q12_ONE;
+      const int64_t dx = (int64_t)otherWorldX - doorWorldXQ12;
+      const int64_t dy = (int64_t)otherWorldY - doorWorldYQ12;
+      if (dx * dx + dy * dy > (int64_t)reach * reach &&
+          !(haveLane && ArmyEvade_NearDoorLane(&doorLane,otherWorldX,otherWorldY,
+                                               (int64_t)leavingRadius + otherRadius))) continue;
+      if ((doorRules ? ArmyEvade_DoorCooldown(&s_ArmyEvadeUnitState[otherIndex])
+                     : s_ArmyEvadeTicks < s_ArmyEvadeUnitState[otherIndex].cooldownUntilTick) ||
           s_ArmyEvadeRequestCount >= ARMY_EVADE_REQUEST_CAPACITY) continue;
       bool asked = false;
       for (int requestIndex = 0; requestIndex < s_ArmyEvadeRequestCount && !asked; requestIndex++) {
         asked = s_ArmyEvadeRequests[requestIndex].blockerArmy == otherArmy;
       }
       if (asked) continue;
+      s_ArmyEvadeRequests[s_ArmyEvadeRequestCount].door = doorRules;
       s_ArmyEvadeRequests[s_ArmyEvadeRequestCount].blockerArmy = otherArmy;
       s_ArmyEvadeRequests[s_ArmyEvadeRequestCount].blockerModelRuntime = otherModel;
       s_ArmyEvadeRequests[s_ArmyEvadeRequestCount].blockedHeading = outHeading.angle;
@@ -896,6 +1272,8 @@ void ArmyEvade_OnSessionStart()
   memset(s_ArmySpacingState,0,sizeof s_ArmySpacingState);
   s_ArmySpacingHolds = 0;
   s_ArmySpacingReportTick = 0;
+  s_ArmyEvadeDoorLaneCount = 0;
+  s_ArmyEvadeDoorLanesKnown = false;
 }
 
 void ArmyFormation_ReorderSlotsLightFirst(SelectionPointerArray32 *selection,Q12 targetWorldXQ12,Q12 targetWorldYQ12,

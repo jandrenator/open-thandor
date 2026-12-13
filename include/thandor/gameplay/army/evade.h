@@ -81,6 +81,28 @@ void ArmyEvade_OnSessionStart();
 bool ArmyEvade_FactoryExitRetry(ArmyRuntimeSlot *leavingArmy,ModelRuntimeSlot *factoryModelRuntime,Q12 doorWorldXQ12,
                                 Q12 doorWorldYQ12,Q12 *outTargetWorldXQ12,Q12 *outTargetWorldYQ12);
 
+/* ---- Fabriktor (from Open Thandor Rust, 13.12.2026) ---- */
+
+/* Jan, 13.12.2026: "will nicht raus aus der Fabrik, und das Fahrzeug faehrt nicht zur Seite, wenn das naechste
+   kommt". With ki.ini "ausweichen = an" (single player, never with "Original Thandor"):
+   - a vehicle that leaves its factory has the right of way over every own or allied vehicle in front of the door,
+     also over one that has a way or an order of its own but does not get on, and over one that waits before a
+     narrow section (ArmyEvade_RequestStepAside, ArmyEvade_FactoryExitRetry);
+   - the vehicle in front of the door drives to the side, not along its own axis (that is the door lane), to a
+     spot outside every door lane, and does not come back to its place (ArmyEvade_StepAside);
+   - nobody backs up into a door lane or returns to a place in one (lines.cpp, "zuruecksetzen");
+   - "hintereinander" and "abstand" do not hold a vehicle while it leaves its factory (drive_ground.cpp).
+   The door lane of a unit factory: from the spawn point inside the hall (model lookup key 0/5) through the exit
+   point (key 1/5) to half that length beyond the exit. */
+
+/* The point lies in the door lane of a unit factory of the faction or of a party friendly with it (both ways): no
+   farther from the lane's middle line than radiusQ12 (the asking unit's footprint radius) plus half a field. Always
+   false without "ausweichen". */
+bool ArmyEvade_InFactoryDoor(int factionIndex,Q12 worldXQ12,Q12 worldYQ12,int radiusQ12);
+
+/* The unit is still leaving the factory that built it (it takes no orders yet and is linked to the factory). */
+bool ArmyEvade_LeavingFactory(const ArmyRuntimeSlot *armyRuntime);
+
 /* ---- v17j: the gap to the unit ahead in narrow places ---- */
 
 /* The user's idea of 19.11.2026: in the narrow places units drive into each other's back and wedge; keeping a gap

@@ -130,6 +130,10 @@ void Lines_NotePushPrevented(bool standing);
 void Lines_NoteStepMove(ArmyRuntimeSlot *armyRuntime,Q12 worldXQ12,Q12 worldYQ12,bool returnLater,Q12 fromWorldXQ12,
                         Q12 fromWorldYQ12);
 
+/* evade.cpp (Fabriktor, from Open Thandor Rust 13.12.2026): the unit was sent out of a factory's door lane; for the
+   next four seconds it is not held before a narrow section ("hintereinander") and does not queue there. */
+void Lines_NoteDoorStep(ArmyRuntimeSlot *armyRuntime);
+
 /* evade.cpp (zuruecksetzen): the order of the directions for a unit in the way (heading of the unit it blocks):
    first along its own axis away from that unit (backwards when it faces it). Fills up to 2 headings and whether each
    is backwards; returns the number. */
