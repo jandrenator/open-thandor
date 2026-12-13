@@ -261,6 +261,9 @@ struct PendingScene {
      shader filters the textures (texture filter) or takes the nearest texel (only ground or water wanted) */
   bool filtered = false;
   bool textureFilter = false;
+  /* Jdnr Grafik: the scene is the battlefield (it has terrain); only that gets contours, as in Open Thandor Rust.
+     The menu room draws mirrored models below its floor, whose contours would stand on the floor. */
+  bool battlefield = false;
 };
 
 /* A run of 2D draw-list quads with one page and blend mode, or (scene) the place of a 3D scene. */
@@ -2216,6 +2219,7 @@ void GpuRenderer_EndScene()
   scene.clip = s_gpu.sceneClip;
   scene.filtered = s_gpu.sceneFiltered || s_gpu.sceneGround || s_gpu.sceneWater;
   scene.textureFilter = s_gpu.sceneFiltered;
+  scene.battlefield = s_gpu.sceneHasTerrain;
   scene.vertices.swap(s_gpu.vertices);
   scene.runs.swap(s_gpu.runs);
   scene.staging.swap(s_gpu.staging);
@@ -2611,7 +2615,11 @@ bool RecordGrafikScene(SDL_GPUCommandBuffer *&commands, const PendingScene &scen
 {
   int factor = 1;
   bool outlines = false;
-  if (!GrafikWanted(&factor, &outlines) || !EnsureGrafikPipeline()) {
+  if (!GrafikWanted(&factor, &outlines)) {
+    return false;
+  }
+  outlines = outlines && scene.battlefield;
+  if (((factor <= 1) && !outlines) || !EnsureGrafikPipeline()) {
     return false;
   }
   bool targets = EnsureGrafikTargets(factor);
