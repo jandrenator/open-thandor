@@ -415,7 +415,7 @@ inline const ModSetting s_grafik_bild[] = {
 inline const ModSetting s_grafik_umgebung[] = {
     {"boden","Boden ohne Spiegelmuster",ModKind::Switch,nullptr,"an","aus",
      "Boden (wie in Open Thandor Rust): Das Original legt das Bodenbild auf jedes Dreieck der Karte gedreht und\ngespiegelt, darum sieht man ueberall dieselben Sterne und Sechsecke. an = der Boden wird durchgehend ueber die\nKarte gelegt, eine zweite gedrehte Lage blendet grossflaechig ein und sanfte Helligkeits- und Farbflecken\nnehmen das Kachelraster weg. Nur mit Vulkan oder DirectX 12. aus = wie im Original."},
-    {"haenge","Haenge ohne verzogenes Bild",ModKind::Switch,nullptr,"an","aus",
+    {"haenge","H\xe4""nge ohne verzogenes Bild",ModKind::Switch,nullptr,"an","aus",
      "Haenge (wie in Open Thandor Rust): Das Original legt das Bodenbild von oben auf die Karte, an steilen Haengen\nund Klippen wird es darum zu langen Streifen verzogen. an = steiler Boden nimmt das Bild auch von der Seite,\ndie Koernung bleibt ueberall gleich fein. Wirkt nur zusammen mit \"Boden ohne Spiegelmuster\". Nur mit\nVulkan oder DirectX 12. aus = verzogen wie im Original."},
     {"wasser","Wasser bewegt sich",ModKind::Switch,nullptr,"an","aus",
      "Wasser (wie in Open Thandor Rust): an = zwei Lagen des Wasserbildes treiben langsam gegeneinander, wo beide\nhell sind, glitzert es leicht. Nur das Bild, die Schlacht rechnet gleich. Nur mit Vulkan oder DirectX 12.\naus = stehendes Wasser wie im Original."},
