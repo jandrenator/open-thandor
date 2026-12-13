@@ -34,6 +34,23 @@ struct GrafikResolveUniforms {
   Sint32 clipMaxY;
 };
 
+/* The shaders of the filtered scene pipelines (texturfilter; gpu_renderer.cpp, "texture filter"): the pass-through
+   vertex shader with the packet's texel bounds as a fifth attribute, the fragment shader that filters the atlas
+   (bilinear, mip levels, anisotropic taps) and its alpha-test variant for the depth pass. Fragment resources: sampler
+   0 = the atlas, uniform buffer 0 = GrafikSceneUniforms. Vulkan: the SPIR-V of shaders/grafik_scene.vert and .frag
+   (compiled/gpu_shader_grafik_scene_spirv.h); Direct3D 12: compiled from the HLSL text in gpu_grafik.cpp. False when
+   a shader cannot be made (logged); nothing to release then. */
+bool CreateGrafikSceneShaders(SDL_GPUDevice *device, SDL_GPUShaderFormat format, SDL_GPUShader **vertex,
+                              SDL_GPUShader **fragment, SDL_GPUShader **alphaTest) noexcept;
+
+/* The fragment uniforms of the scene pipelines of Jdnr Grafik (std140 / cbuffer: two float4). */
+struct GrafikSceneUniforms {
+  float maxTaps;   /* the most taps along a pixel's footprint, 1..16; 0: the nearest texel (no texture filter) */
+  float levelBias; /* added to the mip level */
+  float seconds;   /* the time for the moving water */
+  float unused[5];
+};
+
 } // namespace thandor::sdl3
 
 #endif

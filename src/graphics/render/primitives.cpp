@@ -299,6 +299,7 @@ bool GraphicsPrimitiveQueue_AppendTriangle(GraphicsPrimitiveDispatchFlags render
     destinationPacket->vertices[1].textureV = vertex1TextureV;
     destinationPacket->vertices[2].textureV = vertex2TextureV;
     destinationPacket->renderFlags = renderFlags;
+    destinationPacket->jdnrSurface = GRAPHICS_PACKET_SURFACE_MODEL; /* Jdnr Grafik: the pool slot may have held terrain */
     return false;
   }
   return true;

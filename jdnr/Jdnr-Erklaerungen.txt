@@ -628,3 +628,27 @@ Datei mods\grafik.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       Konturen (aus Open Thandor Rust): an = wo etwas vor etwas Entfernterem steht (Einheiten, Gebaeude, Baeume,
       Huegelkanten), bekommt die vordere Seite einen dunklen Rand von etwa 2 Bildpunkten. So heben sich
       Einheiten besser vom Boden ab. Nur mit Vulkan oder DirectX 12. aus = wie im Original.
+
+    Glatte Texturen   [texturfilter, ab Werk an]
+      Glatte Texturen (wie in Open Thandor Rust): an = die Bilder auf Boden, Einheiten und Gebaeuden werden weich
+      zwischen ihren Bildpunkten ueberblendet und in der Ferne in kleineren Stufen gezeichnet (bis 16-fach anisotrop).
+      Der Boden flimmert und griesselt beim Fahren der Kamera nicht mehr, nahe Flaechen zeigen keine Kloetzchen.
+      Nur mit Vulkan oder DirectX 12. aus = wie im Original (jeder Bildpunkt einzeln, hart).
+
+  Gruppe "Umgebung"   [gruppe_umgebung, ab Werk an]
+    Boden, Wasser und Himmel.
+
+    Boden ohne Spiegelmuster   [boden, ab Werk an]
+      Boden (wie in Open Thandor Rust): Das Original legt das Bodenbild auf jedes Dreieck der Karte gedreht und
+      gespiegelt, darum sieht man ueberall dieselben Sterne und Sechsecke. an = der Boden wird durchgehend ueber die
+      Karte gelegt, eine zweite gedrehte Lage blendet grossflaechig ein und sanfte Helligkeits- und Farbflecken
+      nehmen das Kachelraster weg. Nur mit Vulkan oder DirectX 12. aus = wie im Original.
+
+    Wasser bewegt sich   [wasser, ab Werk an]
+      Wasser (wie in Open Thandor Rust): an = zwei Lagen des Wasserbildes treiben langsam gegeneinander, wo beide
+      hell sind, glitzert es leicht. Nur das Bild, die Schlacht rechnet gleich. Nur mit Vulkan oder DirectX 12.
+      aus = stehendes Wasser wie im Original.
+
+    Himmel am Kartenrand   [himmel, ab Werk an]
+      Himmel (wie in Open Thandor Rust): an = hinter dem Kartenrand liegt ein dunkles Abendblau statt Schwarz.
+      Unerforschtes Gebiet bleibt schwarz. Nur mit Vulkan oder DirectX 12. aus = Schwarz wie im Original.

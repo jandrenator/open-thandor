@@ -202,7 +202,22 @@ struct GraphicsPrimitivePacket {
     PackedArgb32 modulationColor; 
     Ptr32<struct GraphicsTextureSetEntry> textureEntry; 
     GraphicsPrimitiveDispatchFlags renderFlags; 
-    uint8_t reserved6C_7F[20];
+    /* Open Thandor Jdnr, mod "grafik" (not in the original; the original never reads this tail): what the packet
+       shows, set by the three packet builders (GraphicsPrimitiveQueue_AppendTriangle and the two terrain builders)
+       and read by the SDL_GPU renderer (platform/sdl3/gpu_renderer.cpp) */
+    uint8_t jdnrSurface; /* GraphicsPacketSurface */
+    uint8_t reserved6D;
+    /* terrain packets (ground, water): the world X and Y of the three corners in 1/128 world units (Q12 >> 5);
+       not set for model packets */
+    int16_t jdnrWorld[6];
+    uint8_t reserved7A_7F[6];
+};
+
+/* GraphicsPrimitivePacket.jdnrSurface */
+enum GraphicsPacketSurface : uint8_t {
+    GRAPHICS_PACKET_SURFACE_MODEL = 0,  /* a model's triangle (units, buildings, effects, shadows) */
+    GRAPHICS_PACKET_SURFACE_GROUND = 1, /* the terrain's ground material */
+    GRAPHICS_PACKET_SURFACE_WATER = 2,  /* the terrain's second surface (water) */
 };
 
 union GraphicsPrimitiveRadixBucket {

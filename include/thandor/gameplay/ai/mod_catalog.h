@@ -404,10 +404,24 @@ inline const ModSetting s_grafik_bild[] = {
      "Glaettung (aus Open Thandor Rust): an = die Schlacht wird in doppelter Breite und Hoehe gezeichnet und dann\nauf dein Bild verkleinert (4 Abtastungen je Bildpunkt). Kanten, Kanonenrohre, Zaeune und Baeume treppen\nund flimmern kaum noch. Braucht etwa viermal so viel Grafikleistung fuer die Schlacht. Nur mit Vulkan oder\nDirectX 12, nicht mit dem Software-Renderer. aus = wie im Original."},
     {"konturen","Konturen an Kanten",ModKind::Switch,nullptr,"an","aus",
      "Konturen (aus Open Thandor Rust): an = wo etwas vor etwas Entfernterem steht (Einheiten, Gebaeude, Baeume,\nHuegelkanten), bekommt die vordere Seite einen dunklen Rand von etwa 2 Bildpunkten. So heben sich\nEinheiten besser vom Boden ab. Nur mit Vulkan oder DirectX 12. aus = wie im Original."},
+    {"texturfilter","Glatte Texturen",ModKind::Switch,nullptr,"an","aus",
+     "Glatte Texturen (wie in Open Thandor Rust): an = die Bilder auf Boden, Einheiten und Gebaeuden werden weich\nzwischen ihren Bildpunkten ueberblendet und in der Ferne in kleineren Stufen gezeichnet (bis 16-fach anisotrop).\nDer Boden flimmert und griesselt beim Fahren der Kamera nicht mehr, nahe Flaechen zeigen keine Kloetzchen.\nNur mit Vulkan oder DirectX 12. aus = wie im Original (jeder Bildpunkt einzeln, hart)."},
+};
+
+/* Jdnr (as the mod "Grafik" of Open Thandor Rust, "Boden" and "Umgebung"): what the SDL_GPU renderer changes in the
+   picture of the ground, the water and the sky (gpu_renderer.cpp, "terrain tiles"; shaders/grafik_scene.frag). */
+inline const ModSetting s_grafik_umgebung[] = {
+    {"boden","Boden ohne Spiegelmuster",ModKind::Switch,nullptr,"an","aus",
+     "Boden (wie in Open Thandor Rust): Das Original legt das Bodenbild auf jedes Dreieck der Karte gedreht und\ngespiegelt, darum sieht man ueberall dieselben Sterne und Sechsecke. an = der Boden wird durchgehend ueber die\nKarte gelegt, eine zweite gedrehte Lage blendet grossflaechig ein und sanfte Helligkeits- und Farbflecken\nnehmen das Kachelraster weg. Nur mit Vulkan oder DirectX 12. aus = wie im Original."},
+    {"wasser","Wasser bewegt sich",ModKind::Switch,nullptr,"an","aus",
+     "Wasser (wie in Open Thandor Rust): an = zwei Lagen des Wasserbildes treiben langsam gegeneinander, wo beide\nhell sind, glitzert es leicht. Nur das Bild, die Schlacht rechnet gleich. Nur mit Vulkan oder DirectX 12.\naus = stehendes Wasser wie im Original."},
+    {"himmel","Himmel am Kartenrand",ModKind::Switch,nullptr,"an","aus",
+     "Himmel (wie in Open Thandor Rust): an = hinter dem Kartenrand liegt ein dunkles Abendblau statt Schwarz.\nUnerforschtes Gebiet bleibt schwarz. Nur mit Vulkan oder DirectX 12. aus = Schwarz wie im Original."},
 };
 
 inline const ModGroup s_grafik_groups[] = {
-    {"bild","Bild der Schlacht","Wie fein die Schlacht gezeichnet wird.",true,s_grafik_bild,2},
+    {"bild","Bild der Schlacht","Wie fein die Schlacht gezeichnet wird.",true,s_grafik_bild,3},
+    {"umgebung","Umgebung","Boden, Wasser und Himmel.",true,s_grafik_umgebung,3},
 };
 
 inline const ModEntry MODS[] = {
@@ -423,7 +437,7 @@ inline const ModEntry MODS[] = {
     {"sandkasten",nullptr,"Sandkasten","Sandkasten (seit 18l eine Mod, vorher ein eigenes Testpaket mit sandkasten.ini): freies Bauen, z. B. um\nBasen von Hand zu bauen und zu zeigen, wie die KI sie bauen koennte. aktiv = an: jedes Spiel allein gegen den\nComputer ist ein Sandkasten; aktiv = aus (ab Werk): normales Spiel. Nie im Netzwerk, nie mit \"Original Thandor\".\nStrg+Alt+P: du spielst die naechste Partei (B springt zu ihrem Hauptquartier). Strg+Alt+L: ab da spielt die\nKI weiter (Frieden und unendliche Rohstoffe enden, Forschung bleibt). Strg+Alt+K oder Speichern im Spielmenue:\nKartenabbild (sandkasten_<karte>_<n>.txt und .bmp im Ordner kartenabbilder). Ein Sandkasten-Spiel laesst sich\nnicht speichern, und eine gewonnene Mission bekommt keinen Haken auf der Kampagnenkarte.",
      true,false,nullptr,0,s_sandkasten_groups,3},
     {"grafik",nullptr,"Grafik","Grafik (aus Open Thandor Rust): wie die Schlacht gezeichnet wird. Nur eine Anzeige, am Spiel aendert sie\nnichts; sie gilt darum auch im Netzwerkspiel. Nur mit dem Renderer Vulkan oder DirectX 12, nie mit\n\"Original Thandor\".",
-     true,true,nullptr,0,s_grafik_groups,1},
+     true,true,nullptr,0,s_grafik_groups,2},
 };
 
 inline constexpr int MOD_COUNT = (int)(sizeof MODS / sizeof MODS[0]);

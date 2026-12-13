@@ -98,10 +98,13 @@ int main()
          MOD_COUNT == 7 && ModById("jdnr") == MOD_JDNR && ModById("ki") == MOD_KI && ModById("wegfindung") == 2 &&
          ModById("gefecht") == 3 && ModById("spielhilfen") == 4 && ModById("sandkasten") == MOD_SANDKASTEN &&
          ModById("grafik") == MOD_GRAFIK);
-  Expect("79 Einzelschalter in 20 Gruppen (18n: +11, 18o: +2, Jdnr: kolonne, buendnis_halten, punkte_fenster, maus_im_fenster, glaettung, konturen)",settingTotal == 79 && groupTotal == 20);
-  Expect("Grafik ab Werk an, beide Schalter ohne Datei aus",MODS[MOD_GRAFIK].defaultActive && MODS[MOD_GRAFIK].hasSwitch &&
-         FindSetting("glaettung") != nullptr && std::string(FindSetting("glaettung")->offValue) == "aus" &&
-         FindSetting("konturen") != nullptr && std::string(FindSetting("konturen")->offValue) == "aus");
+  Expect("83 Einzelschalter in 21 Gruppen (18n: +11, 18o: +2, Jdnr: kolonne, buendnis_halten, punkte_fenster, maus_im_fenster, glaettung, konturen, texturfilter, boden, wasser, himmel)",settingTotal == 83 && groupTotal == 21);
+  bool grafikOff = MODS[MOD_GRAFIK].defaultActive && MODS[MOD_GRAFIK].hasSwitch;
+  for (const char *key : {"glaettung","konturen","texturfilter","boden","wasser","himmel"}) {
+    grafikOff = grafikOff && FindSetting(key) != nullptr && std::string(FindSetting(key)->offValue) == "aus" &&
+                std::string(FindSetting(key)->defaultValue) == "an" && ModOfKey(key) == MOD_GRAFIK;
+  }
+  Expect("Grafik ab Werk an, alle sechs Schalter ohne Datei aus, in der Datei an",grafikOff);
   Expect("Sandkasten ab Werk aus",!MODS[MOD_SANDKASTEN].defaultActive && MODS[MOD_SANDKASTEN].hasSwitch);
   Expect("nur ki.ini liegt nicht im Ordner mods",MODS[MOD_KI].file != nullptr && !MODS[MOD_KI].hasSwitch &&
          MODS[MOD_JDNR].file == nullptr);

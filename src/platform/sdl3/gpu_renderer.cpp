@@ -21,7 +21,7 @@
 
    - g_GraphicsSetViewportAndClearDepth: the software clear (black rectangle, new depth epoch) and a new scene.
    - g_GraphicsDrawPrimitiveQueue: copies the sorted queue at once (the packet pool is reused by the next pass) into
-     36-byte vertices and runs of equal pipeline and clip rectangle. How a packet becomes GPU triangles is the
+     64-byte vertices and runs of equal pipeline and clip rectangle. How a packet becomes GPU triangles is the
      rasterization ([graphics] gpu_rasterization, OPEN_THANDOR_GPU_RASTER; see ChooseRasterization):
        smooth (default): the packet's own triangle as the original's Direct3D renderer drew it - corners at their
          Q12 sub-pixel screen position, w = the view depth, so textures and colours are interpolated
@@ -112,13 +112,28 @@ namespace {
 
 constexpr Uint32 kAtlasSize = 4096;
 constexpr uint16_t kUntexturedMask = 0xFFFF;
+/* Jdnr Grafik, texture filter (see "texture filter" below): the atlas has kAtlasLevels mip levels; a texture's place
+   is aligned so that each of its levels starts on a whole texel. Bit 12 of a vertex's height mask (a height mask
+   itself has at most 12 bits): the filtered shader weighs the texels by their alpha. */
+constexpr Uint32 kAtlasLevels = 5;
+constexpr uint32_t kAtlasAlignment = 1u << (kAtlasLevels - 1);
+constexpr uint16_t kFilterFlagWeighted = 0x1000;
+/* Jdnr Grafik, terrain tiles (see "terrain tiles" below), more flags of a vertex's height mask for the scene shader:
+   ground (the colour comes from the soil tile at the world position), water (two drifting layers of the water tile),
+   and ground whose own texture need not be read (the opaque soil packets: their alpha is 1). */
+constexpr uint16_t kSceneFlagGround = 0x2000;
+constexpr uint16_t kSceneFlagWater = 0x4000;
+constexpr uint16_t kSceneFlagOpaqueTile = 0x8000;
+/* the sky behind the map edge ("himmel"): the dim evening blue of Open Thandor Rust (0.105, 0.13, 0.18) */
+constexpr uint32_t kSkyColorArgb = 0xFF1B212E;
 constexpr double kDepthScale = 1.0 / 4294967296.0;
 /* D3D12 copies between buffers and textures need 512-byte aligned offsets and 256-byte aligned row pitches;
    otherwise SDL_GPU copies every upload/download through a temporary buffer. */
 constexpr size_t kUploadPlacementPixels = 512 / 4;
 constexpr uint32_t kUploadPitchPixels = 256 / 4;
 
-/* One packet corner as the vertex shader reads it (primitives.hlsl). */
+/* One packet corner as the vertex shader reads it (primitives.hlsl; the filtered pipelines' grafik_scene.vert reads
+   the bounds too). */
 struct GpuVertex {
   float x; /* clip space: normalized device coordinates times w */
   float y;
@@ -131,8 +146,32 @@ struct GpuVertex {
   uint16_t atlasY;
   uint16_t widthMask;
   uint16_t heightMask;
+  /* Jdnr Grafik, texture filter: the smallest and largest U/V of the packet's corners (read by the filtered
+     pipelines only, attribute 4) */
+  float boundsMinU;
+  float boundsMinV;
+  float boundsMaxU;
+  float boundsMaxV;
+  /* Jdnr Grafik, terrain tiles (attributes 5 and 6 of the scene pipelines): the corner's world position in 1/128
+     world units and the terrain tile's place in the atlas with its wrap masks; 0 for every other packet */
+  int16_t worldX;
+  int16_t worldY;
+  uint16_t tileX;
+  uint16_t tileY;
+  uint16_t tileWidthMask;
+  uint16_t tileHeightMask;
 };
-static_assert(sizeof(GpuVertex) == 36);
+static_assert(sizeof(GpuVertex) == 64);
+
+/* The terrain tile of a ground or water packet (AppendPacket): its atlas place and wrap masks, and the flags that
+   go into the height mask. flags 0: no tile, the packet is drawn from its own texture. */
+struct PacketTile {
+  uint16_t x = 0;
+  uint16_t y = 0;
+  uint16_t widthMask = 0;
+  uint16_t heightMask = 0;
+  uint16_t flags = 0;
+};
 
 enum GpuPipelineIndex : int {
   GPU_PIPELINE_OPAQUE,
@@ -160,16 +199,22 @@ struct GpuRun {
   Uint32 vertexCount;
 };
 
+enum AtlasVariant : uint8_t { ATLAS_PLAIN, ATLAS_WEIGHTED, ATLAS_SOIL_TILE, ATLAS_WATER_TILE };
+
 /* A texture in the atlas, keyed by its texels, palette and size. */
 struct AtlasKey {
   const uint8_t *texels;
   const uint8_t *palette;
   uint32_t widthLog2;
   uint32_t heightLog2;
+  /* ATLAS_PLAIN: the texture as it is. ATLAS_WEIGHTED (texture filter): its smaller levels weigh the texels by
+     their alpha (blended packets). ATLAS_SOIL_TILE / ATLAS_WATER_TILE (terrain tiles): not the texture itself but
+     the seamless tile made from it. */
+  uint8_t variant;
   bool operator==(const AtlasKey &other) const noexcept
   {
     return (texels == other.texels) && (palette == other.palette) && (widthLog2 == other.widthLog2) &&
-           (heightLog2 == other.heightLog2);
+           (heightLog2 == other.heightLog2) && (variant == other.variant);
   }
 };
 struct AtlasKeyHash {
@@ -177,7 +222,7 @@ struct AtlasKeyHash {
   {
     size_t hash = reinterpret_cast<uintptr_t>(key.texels) * 0x9E3779B1u;
     hash ^= reinterpret_cast<uintptr_t>(key.palette) + 0x7F4A7C15u + (hash << 6) + (hash >> 2);
-    return hash ^ (key.widthLog2 << 8) ^ key.heightLog2;
+    return hash ^ (key.widthLog2 << 8) ^ key.heightLog2 ^ (static_cast<size_t>(key.variant) << 16);
   }
 };
 struct AtlasSlot {
@@ -202,6 +247,7 @@ struct PendingUpload {
   uint32_t height;
   size_t stagingOffset; /* in pixels, a multiple of kUploadPlacementPixels */
   uint32_t rowPixels;   /* staging row pitch, a multiple of kUploadPitchPixels */
+  uint32_t level;       /* the atlas mip level (x, y, width and height are texels of that level) */
 };
 
 /* A scene collected in GPU_MODE_ON, drawn into the frame target where the draw list's EXTERNAL_3D item stands. */
@@ -211,6 +257,10 @@ struct PendingScene {
   std::vector<GpuRun> runs;
   std::vector<uint32_t> staging;
   std::vector<PendingUpload> uploads;
+  /* Jdnr Grafik: collected for the scene pipelines of the mod (flags in the height masks), and whether their
+     shader filters the textures (texture filter) or takes the nearest texel (only ground or water wanted) */
+  bool filtered = false;
+  bool textureFilter = false;
 };
 
 /* A run of 2D draw-list quads with one page and blend mode, or (scene) the place of a 3D scene. */
@@ -261,6 +311,22 @@ struct GpuState {
   SDL_GPUShaderFormat shaderFormat = SDL_GPU_SHADERFORMAT_INVALID;
   SDL_Window *window = nullptr; /* the claimed window */
   SDL_GPUGraphicsPipeline *pipelines[GPU_PIPELINE_COUNT] = {};
+  /* Jdnr Grafik, texture filter: the same four pipelines with the filtering shaders, made when first wanted
+     (EnsureFilterPipelines; tried once per device). sceneFiltered: the scene being collected uses them.
+     atlasFiltered: the atlas entries have their smaller levels. */
+  SDL_GPUGraphicsPipeline *filterPipelines[GPU_PIPELINE_COUNT] = {};
+  bool filterTried = false;
+  bool filterReady = false;
+  bool sceneFiltered = false;
+  bool atlasFiltered = false;
+  int loggedFilter = -1;
+  /* Jdnr Grafik, terrain tiles: what the scene being collected wants ("boden", "wasser", "himmel"), whether it has
+     terrain packets (only the battlefield gets the sky), and the last state logged */
+  bool sceneGround = false;
+  bool sceneWater = false;
+  bool sceneSky = false;
+  bool sceneHasTerrain = false;
+  int loggedTerrain = -1;
   SDL_GPUSampler *sampler = nullptr;
   SDL_GPUTexture *atlas = nullptr;
   SDL_GPUTexture *depthTarget = nullptr; /* the scenes draw colour straight into the frame target */
@@ -459,25 +525,91 @@ void ForgetAtlasContent() noexcept
   s_gpu.shelvesBottom = 0;
 }
 
-/* A free width x height rectangle (powers of two) of the atlas, false when there is none. */
+/* A free width x height rectangle (powers of two) of the atlas, false when there is none. Its corner is a multiple
+   of its size or of kAtlasAlignment, whichever is smaller, so each of its mip levels starts on a whole texel and
+   no level of it shares a texel with a neighbour (texture filter). */
 bool AllocateAtlasRectangle(uint32_t width, uint32_t height, uint32_t &outX, uint32_t &outY) noexcept
 {
+  const uint32_t alignX = std::min(width, kAtlasAlignment);
+  const uint32_t alignY = std::min(height, kAtlasAlignment);
   for (AtlasShelf &shelf : s_gpu.shelves) {
-    if ((shelf.height == height) && (shelf.nextX + width <= kAtlasSize)) {
-      outX = shelf.nextX;
+    const uint32_t x = (shelf.nextX + alignX - 1) / alignX * alignX;
+    if ((shelf.height == height) && (x + width <= kAtlasSize)) {
+      outX = x;
       outY = shelf.y;
-      shelf.nextX += width;
+      shelf.nextX = x + width;
       return true;
     }
   }
-  if ((s_gpu.shelvesBottom + height > kAtlasSize) || (width > kAtlasSize)) {
+  const uint32_t y = (s_gpu.shelvesBottom + alignY - 1) / alignY * alignY;
+  if ((y + height > kAtlasSize) || (width > kAtlasSize)) {
     return false;
   }
-  s_gpu.shelves.push_back(AtlasShelf{s_gpu.shelvesBottom, height, width});
+  s_gpu.shelves.push_back(AtlasShelf{y, height, width});
   outX = 0;
-  outY = s_gpu.shelvesBottom;
-  s_gpu.shelvesBottom += height;
+  outY = y;
+  s_gpu.shelvesBottom = y + height;
   return true;
+}
+
+/* Jdnr Grafik, texture filter: the smaller levels of a texture just converted (its level 0 in the staging pixels at
+   stagingOffset), down to the level where its shorter side is one texel, at most kAtlasLevels - 1 of them. Each
+   texel is the average of the 2 x 2 texels below it; textures wrap by their size, so no level reads a neighbour.
+   ATLAS_WEIGHTED (blended packets): the four colours count by their alpha, so the colour of an invisible texel - the
+   original never showed it - does not seep into the visible ones; when all four are invisible the plain average
+   stays. Opaque and additive packets ignore the alpha and get the plain average of every channel. */
+void QueueTextureLevels(const AtlasKey &key, uint32_t x, uint32_t y, size_t sourceOffset,
+                        uint32_t sourceRowPixels) noexcept
+{
+  const uint32_t lastLevel = std::min({kAtlasLevels - 1, key.widthLog2, key.heightLog2});
+  uint32_t sourceWidth = 1u << key.widthLog2;
+  uint32_t sourceHeight = 1u << key.heightLog2;
+  for (uint32_t level = 1; level <= lastLevel; level++) {
+    const uint32_t width = sourceWidth / 2;
+    const uint32_t height = sourceHeight / 2;
+    const uint32_t rowPixels = std::max(width, kUploadPitchPixels);
+    const size_t stagingOffset =
+        (s_gpu.staging.size() + kUploadPlacementPixels - 1) / kUploadPlacementPixels * kUploadPlacementPixels;
+    s_gpu.staging.resize(stagingOffset + static_cast<size_t>(rowPixels) * height);
+    const uint32_t *source = s_gpu.staging.data() + sourceOffset;
+    uint32_t *destination = s_gpu.staging.data() + stagingOffset;
+    for (uint32_t row = 0; row < height; row++, source += sourceRowPixels * 2, destination += rowPixels) {
+      for (uint32_t column = 0; column < width; column++) {
+        const uint32_t texels[4] = {source[column * 2], source[column * 2 + 1], source[sourceRowPixels + column * 2],
+                                    source[sourceRowPixels + column * 2 + 1]};
+        uint32_t alphaSum = 0;
+        for (const uint32_t texel : texels) {
+          alphaSum += texel >> 24;
+        }
+        uint32_t result = ((alphaSum + 2) / 4) << 24;
+        for (int shift = 0; shift < 24; shift += 8) {
+          uint32_t channel = 0;
+          if ((key.variant == ATLAS_WEIGHTED) && (alphaSum != 0)) {
+            uint32_t sum = 0;
+            for (const uint32_t texel : texels) {
+              sum += ((texel >> shift) & 0xFF) * (texel >> 24);
+            }
+            channel = (sum + alphaSum / 2) / alphaSum;
+          }
+          else {
+            uint32_t sum = 0;
+            for (const uint32_t texel : texels) {
+              sum += (texel >> shift) & 0xFF;
+            }
+            channel = (sum + 2) / 4;
+          }
+          result |= channel << shift;
+        }
+        destination[column] = result;
+      }
+    }
+    s_gpu.uploads.push_back(PendingUpload{x >> level, y >> level, width, height, stagingOffset, rowPixels, level});
+    s_gpu.times.uploadedTexels += width * height;
+    sourceOffset = stagingOffset;
+    sourceRowPixels = rowPixels;
+    sourceWidth = width;
+    sourceHeight = height;
+  }
 }
 
 /* Converts the texture to ARGB into the staging pixels and queues its upload to (x, y). */
@@ -509,13 +641,308 @@ void QueueTextureConversion(const AtlasKey &key, uint32_t x, uint32_t y) noexcep
       std::memcpy(destination, source, width * sizeof(uint32_t));
     }
   }
-  s_gpu.uploads.push_back(PendingUpload{x, y, width, height, stagingOffset, rowPixels});
+  s_gpu.uploads.push_back(PendingUpload{x, y, width, height, stagingOffset, rowPixels, 0});
   s_gpu.times.uploadedTexels += static_cast<uint32_t>(texelCount);
+  if (s_gpu.sceneFiltered) {
+    QueueTextureLevels(key, x, y, stagingOffset, rowPixels);
+  }
+}
+
+/* --- terrain tiles (Jdnr Grafik: "boden", "wasser") --------------------------------------------------------- */
+
+/* The original lays the soil picture of a material on every triangle of the map by the texture coordinates of the
+   soil packet table: turned and mirrored from triangle to triangle, because the picture does not repeat seamlessly.
+   The same stars and hexagons show everywhere. With "boden" the scene shader takes the ground's colour from a
+   terrain tile at the world position instead (grafik_scene.frag, Soil): a second atlas entry made here from the
+   same texture - its soil rows (a ground texture holds the ragged, half transparent blend edge in its upper rows
+   and soil alone below), large differences of brightness taken out by three quarters (Open Thandor Rust does the
+   same to its ground pictures, tools/grafik-mod/hochskalieren.py "nahtlos"), and made to repeat seamlessly in both
+   directions. "wasser" takes the whole water picture made seamless the same way. The tiles always have their
+   smaller levels. */
+
+/* Whether the tile (3 floats per texel) already repeats along one axis: the step across the wrap is no larger than
+   the steps between neighbours inside. */
+bool TileAxisWraps(const std::vector<float> &pixels, uint32_t width, uint32_t height, bool alongX) noexcept
+{
+  const uint32_t length = alongX ? width : height;
+  const uint32_t lines = alongX ? height : width;
+  auto at = [&](uint32_t along, uint32_t line) {
+    return alongX ? (static_cast<size_t>(line) * width + along) * 3 : (static_cast<size_t>(along) * width + line) * 3;
+  };
+  double wrap = 0.0;
+  double inner = 0.0;
+  for (uint32_t line = 0; line < lines; line++) {
+    for (int channel = 0; channel < 3; channel++) {
+      wrap += std::fabs(pixels[at(length - 1, line) + channel] - pixels[at(0, line) + channel]);
+      for (uint32_t quarter = 1; quarter <= 3; quarter++) {
+        const uint32_t along = length * quarter / 4;
+        inner += std::fabs(pixels[at(along, line) + channel] - pixels[at(along - 1, line) + channel]) / 3.0;
+      }
+    }
+  }
+  return wrap <= inner * 1.25 + static_cast<double>(lines) * 3.0;
+}
+
+/* Makes the tile repeat along one axis: within an eighth of its length from both ends it fades into itself shifted
+   by half its length (whose own seam lies in the middle, far from there), so the two ends meet as neighbours of the
+   picture's middle; the mix keeps the contrast of one picture. */
+void MakeTileSeamless(std::vector<float> &pixels, uint32_t width, uint32_t height, bool alongX,
+                      const float *mean) noexcept
+{
+  const uint32_t length = alongX ? width : height;
+  const uint32_t lines = alongX ? height : width;
+  const uint32_t margin = std::max<uint32_t>(length / 8, 1);
+  static std::vector<float> s_line;
+  s_line.resize(static_cast<size_t>(length) * 3);
+  for (uint32_t line = 0; line < lines; line++) {
+    auto at = [&](uint32_t along) {
+      return alongX ? (static_cast<size_t>(line) * width + along) * 3
+                    : (static_cast<size_t>(along) * width + line) * 3;
+    };
+    for (uint32_t along = 0; along < length; along++) {
+      for (int channel = 0; channel < 3; channel++) {
+        s_line[static_cast<size_t>(along) * 3 + channel] = pixels[at(along) + channel];
+      }
+    }
+    for (uint32_t along = 0; along < length; along++) {
+      const uint32_t fromEnd = std::min(along, length - 1 - along);
+      if (fromEnd >= margin) {
+        continue;
+      }
+      const double shifted = 0.5 + 0.5 * std::cos(3.141592653589793 * (fromEnd + 0.5) / margin);
+      const double own = 1.0 - shifted;
+      const double norm = std::sqrt(own * own + shifted * shifted);
+      const uint32_t other = (along + length / 2) % length;
+      for (int channel = 0; channel < 3; channel++) {
+        const double mixed = own * s_line[static_cast<size_t>(along) * 3 + channel] +
+                             shifted * s_line[static_cast<size_t>(other) * 3 + channel];
+        pixels[at(along) + channel] = static_cast<float>(mean[channel] + (mixed - mean[channel]) / norm);
+      }
+    }
+  }
+}
+
+/* Takes three quarters of the tile's large differences of brightness out: every texel is scaled towards the mean
+   by the brightness of its surroundings (a box of a quarter of the tile's width, wrapped). */
+void FlattenTile(std::vector<float> &pixels, uint32_t width, uint32_t height) noexcept
+{
+  static std::vector<float> s_light;
+  static std::vector<float> s_blurred;
+  const size_t count = static_cast<size_t>(width) * height;
+  s_light.resize(count);
+  s_blurred.resize(count);
+  double mean = 0.0;
+  for (size_t index = 0; index < count; index++) {
+    s_light[index] = (pixels[index * 3] + pixels[index * 3 + 1] + pixels[index * 3 + 2]) / 3.0f;
+    mean += s_light[index];
+  }
+  mean /= static_cast<double>(count);
+  const int radiusX = static_cast<int>(std::max<uint32_t>(width / 8, 1));
+  const int radiusY = static_cast<int>(std::max<uint32_t>(std::min(width / 8, height / 4), 1));
+  for (uint32_t row = 0; row < height; row++) {
+    for (uint32_t column = 0; column < width; column++) {
+      float sum = 0.0f;
+      for (int offset = -radiusX; offset <= radiusX; offset++) {
+        sum += s_light[static_cast<size_t>(row) * width + ((column + width + offset) % width)];
+      }
+      s_blurred[static_cast<size_t>(row) * width + column] = sum / static_cast<float>(2 * radiusX + 1);
+    }
+  }
+  for (uint32_t row = 0; row < height; row++) {
+    for (uint32_t column = 0; column < width; column++) {
+      float sum = 0.0f;
+      for (int offset = -radiusY; offset <= radiusY; offset++) {
+        sum += s_blurred[static_cast<size_t>((row + height + offset) % height) * width + column];
+      }
+      const float surroundings = std::max(sum / static_cast<float>(2 * radiusY + 1), 1.0f);
+      const float factor = 1.0f + 0.75f * (static_cast<float>(mean) / surroundings - 1.0f);
+      const size_t index = (static_cast<size_t>(row) * width + column) * 3;
+      pixels[index] *= factor;
+      pixels[index + 1] *= factor;
+      pixels[index + 2] *= factor;
+    }
+  }
+}
+
+void QueueTextureLevels(const AtlasKey &key, uint32_t x, uint32_t y, size_t sourceOffset,
+                        uint32_t sourceRowPixels) noexcept;
+
+/* Makes the terrain tile of the texture (see above) in the staging pixels and queues its upload to (x, y) with its
+   smaller levels. The tile has the texture's size. Soil: the soil rows are fewer than the tile is high (160 of 256
+   in the original's pictures), so the tile holds them twice - the second time shifted by three eighths of the
+   width, like bricks - and each copy fades into the other over the rows they share. */
+void QueueTileConversion(const AtlasKey &key, uint32_t x, uint32_t y) noexcept
+{
+  const uint32_t width = 1u << key.widthLog2;
+  const uint32_t height = 1u << key.heightLog2;
+  static std::vector<uint32_t> s_source;
+  static std::vector<float> s_pixels;
+  static std::vector<float> s_band;
+  s_source.resize(static_cast<size_t>(width) * height);
+  if (key.palette != nullptr) {
+    /* a palette entry is 8 bytes, the ARGB colour at +0 */
+    for (size_t index = 0; index < s_source.size(); index++) {
+      s_source[index] = Thandor_LoadU32(key.palette + key.texels[index] * 8);
+    }
+  }
+  else {
+    std::memcpy(s_source.data(), key.texels, s_source.size() * sizeof(uint32_t));
+  }
+  /* the rows the tile is made of: all of the water picture; of a ground picture the soil rows - below the last row
+     with a texel that is not opaque (the blend edge), at least the lower five eighths */
+  uint32_t firstRow = 0;
+  if (key.variant == ATLAS_SOIL_TILE) {
+    firstRow = height * 3 / 8;
+    for (uint32_t row = height; row-- > firstRow;) {
+      bool opaque = true;
+      for (uint32_t column = 0; column < width; column++) {
+        if ((s_source[static_cast<size_t>(row) * width + column] >> 24) != 0xFF) {
+          opaque = false;
+          break;
+        }
+      }
+      if (!opaque) {
+        firstRow = std::min(row + 1, height / 2);
+        break;
+      }
+    }
+  }
+  const uint32_t bandRows = height - firstRow;
+  const size_t bandCount = static_cast<size_t>(width) * bandRows;
+  s_band.resize(bandCount * 3);
+  for (uint32_t row = 0; row < bandRows; row++) {
+    const uint32_t *source = s_source.data() + static_cast<size_t>(firstRow + row) * width;
+    float *destination = s_band.data() + static_cast<size_t>(row) * width * 3;
+    for (uint32_t column = 0; column < width; column++) {
+      destination[column * 3] = static_cast<float>(source[column] & 0xFF);
+      destination[column * 3 + 1] = static_cast<float>((source[column] >> 8) & 0xFF);
+      destination[column * 3 + 2] = static_cast<float>((source[column] >> 16) & 0xFF);
+    }
+  }
+  if (key.variant == ATLAS_SOIL_TILE) {
+    FlattenTile(s_band, width, bandRows);
+  }
+  double sums[3] = {0.0, 0.0, 0.0};
+  for (size_t index = 0; index < bandCount; index++) {
+    sums[0] += s_band[index * 3];
+    sums[1] += s_band[index * 3 + 1];
+    sums[2] += s_band[index * 3 + 2];
+  }
+  const float mean[3] = {static_cast<float>(sums[0] / static_cast<double>(bandCount)),
+                         static_cast<float>(sums[1] / static_cast<double>(bandCount)),
+                         static_cast<float>(sums[2] / static_cast<double>(bandCount))};
+  if (!TileAxisWraps(s_band, width, bandRows, true)) {
+    MakeTileSeamless(s_band, width, bandRows, true, mean);
+  }
+  const size_t count = static_cast<size_t>(width) * height;
+  s_pixels.resize(count * 3);
+  const uint32_t shared = (bandRows >= height) ? 0 : (2 * bandRows - height) / 2; /* rows two copies share */
+  if (bandRows >= height) {
+    s_pixels = s_band;
+    if (!TileAxisWraps(s_pixels, width, height, false)) {
+      MakeTileSeamless(s_pixels, width, height, false, mean);
+    }
+  }
+  else if (shared < 8) {
+    /* hardly more soil rows than half the tile: the lower half of them, made to repeat, twice */
+    const uint32_t half = height / 2;
+    s_pixels.resize(static_cast<size_t>(width) * half * 3);
+    std::memcpy(s_pixels.data(), s_band.data() + static_cast<size_t>(bandRows - half) * width * 3,
+                static_cast<size_t>(width) * half * 3 * sizeof(float));
+    if (!TileAxisWraps(s_pixels, width, half, false)) {
+      MakeTileSeamless(s_pixels, width, half, false, mean);
+    }
+    s_pixels.resize(count * 3);
+    for (uint32_t row = 0; row < half; row++) {
+      for (uint32_t column = 0; column < width; column++) {
+        const float *source = s_pixels.data() + (static_cast<size_t>(row) * width + column) * 3;
+        float *destination =
+            s_pixels.data() + (static_cast<size_t>(row + half) * width + ((column + width * 3 / 8) % width)) * 3;
+        destination[0] = source[0];
+        destination[1] = source[1];
+        destination[2] = source[2];
+      }
+    }
+  }
+  else {
+    /* copy A lies on the tile rows 0 .. bandRows - 1, copy B (shifted by 3/8 of the width) on the rows
+       bandRows - shared .. height + shared - 1, i.e. its last rows wrap to the tile's first */
+    const uint32_t startB = bandRows - shared;
+    for (uint32_t row = 0; row < height; row++) {
+      /* the band row of each copy on this tile row, -1: the copy is not there */
+      const int rowA = (row < bandRows) ? static_cast<int>(row) : -1;
+      int rowB = -1;
+      if (row >= startB) {
+        rowB = static_cast<int>(row - startB);
+      }
+      else if (row < shared) {
+        rowB = static_cast<int>(row + height - startB);
+      }
+      double weightA = (rowA >= 0) ? 1.0 : 0.0;
+      double weightB = (rowB >= 0) ? 1.0 : 0.0;
+      if ((rowA >= 0) && (rowB >= 0)) {
+        /* A fades in over the tile's first shared rows and out over its last shared rows */
+        weightA = (row < shared) ? (row + 0.5) / shared : 1.0 - (row - startB + 0.5) / shared;
+        weightB = 1.0 - weightA;
+      }
+      const double norm = std::sqrt(weightA * weightA + weightB * weightB);
+      for (uint32_t column = 0; column < width; column++) {
+        float *destination = s_pixels.data() + (static_cast<size_t>(row) * width + column) * 3;
+        const float *a =
+            (rowA >= 0) ? s_band.data() + (static_cast<size_t>(rowA) * width + column) * 3 : nullptr;
+        const float *b = (rowB >= 0) ? s_band.data() +
+                                           (static_cast<size_t>(rowB) * width + ((column + width * 3 / 8) % width)) * 3
+                                     : nullptr;
+        for (int channel = 0; channel < 3; channel++) {
+          const double mixed = ((a != nullptr) ? weightA * a[channel] : 0.0) +
+                               ((b != nullptr) ? weightB * b[channel] : 0.0);
+          destination[channel] = static_cast<float>(mean[channel] + (mixed - mean[channel]) / norm);
+        }
+      }
+    }
+  }
+  const uint32_t rowPixels = std::max(width, kUploadPitchPixels);
+  const size_t stagingOffset =
+      (s_gpu.staging.size() + kUploadPlacementPixels - 1) / kUploadPlacementPixels * kUploadPlacementPixels;
+  s_gpu.staging.resize(stagingOffset + static_cast<size_t>(rowPixels) * height);
+  for (uint32_t row = 0; row < height; row++) {
+    const float *source = s_pixels.data() + static_cast<size_t>(row) * width * 3;
+    uint32_t *destination = s_gpu.staging.data() + stagingOffset + static_cast<size_t>(row) * rowPixels;
+    for (uint32_t column = 0; column < width; column++) {
+      uint32_t texel = 0xFF000000u;
+      for (int channel = 0; channel < 3; channel++) {
+        const int value = std::clamp(static_cast<int>(source[column * 3 + channel] + 0.5f), 0, 255);
+        texel |= static_cast<uint32_t>(value) << (8 * channel);
+      }
+      destination[column] = texel;
+    }
+  }
+  s_gpu.uploads.push_back(PendingUpload{x, y, width, height, stagingOffset, rowPixels, 0});
+  s_gpu.times.uploadedTexels += static_cast<uint32_t>(count);
+  AtlasKey levelsKey = key;
+  levelsKey.variant = ATLAS_PLAIN;
+  QueueTextureLevels(levelsKey, x, y, stagingOffset, rowPixels);
+#ifdef THANDOR_DEV_TOOLS
+  /* OPEN_THANDOR_TILEDUMP: the tiles as tile_NN_WxH.raw (B, G, R, A) next to the game, to look at them */
+  static const bool dump = (SDL_getenv("OPEN_THANDOR_TILEDUMP") != nullptr);
+  static int dumped = 0;
+  if (dump && (dumped < 32)) {
+    char path[64];
+    SDL_snprintf(path, sizeof(path), "tile_%02d_%ux%u.raw", dumped++, width, height);
+    if (FILE *file = std::fopen(path, "wb")) {
+      for (uint32_t row = 0; row < height; row++) {
+        std::fwrite(s_gpu.staging.data() + stagingOffset + static_cast<size_t>(row) * rowPixels, 4, width, file);
+      }
+      std::fclose(file);
+    }
+  }
+#endif
 }
 
 /* The atlas slot of a packet's texture, converted (again) when its texels or palette changed since the last
-   scene. False when the texture does not fit. */
-bool AtlasSlotOfTexture(const GraphicsTextureSetEntry *entry, AtlasSlot &outSlot) noexcept
+   scene. False when the texture does not fit. variant: see AtlasKey (a texture drawn several ways has several
+   slots). */
+bool AtlasSlotOfTexture(const GraphicsTextureSetEntry *entry, AtlasVariant variant, AtlasSlot &outSlot) noexcept
 {
   const GraphicsTextureSourceEntry *source = entry->sourceEntry;
   const uint8_t *asset = reinterpret_cast<const uint8_t *>(entry->sourceAsset.get());
@@ -530,6 +957,19 @@ bool AtlasSlotOfTexture(const GraphicsTextureSetEntry *entry, AtlasSlot &outSlot
                     : asset + GFX_ASSET_HEADER_SIZE + static_cast<uint32_t>(paletteIndex) * GFX_PALETTE_BANK_SIZE;
   key.widthLog2 = entry->widthLog2;
   key.heightLog2 = entry->heightLog2;
+  key.variant = variant;
+  const bool tile = (variant == ATLAS_SOIL_TILE) || (variant == ATLAS_WATER_TILE);
+  if (tile && ((key.widthLog2 < 5) || (key.heightLog2 < 6))) {
+    return false; /* too small to hold soil rows worth a tile */
+  }
+  auto convert = [&](uint32_t x, uint32_t y) {
+    if (tile) {
+      QueueTileConversion(key, x, y);
+    }
+    else {
+      QueueTextureConversion(key, x, y);
+    }
+  };
 
   auto found = s_gpu.atlasSlots.find(key);
   if ((found != s_gpu.atlasSlots.end()) && (found->second.validatedScene == s_gpu.sceneSerial)) {
@@ -545,7 +985,7 @@ bool AtlasSlotOfTexture(const GraphicsTextureSetEntry *entry, AtlasSlot &outSlot
     found->second.validatedScene = s_gpu.sceneSerial;
     if (found->second.contentHash != hash) {
       found->second.contentHash = hash;
-      QueueTextureConversion(key, found->second.x, found->second.y);
+      convert(found->second.x, found->second.y);
     }
     outSlot = found->second;
     return true;
@@ -560,7 +1000,7 @@ bool AtlasSlotOfTexture(const GraphicsTextureSetEntry *entry, AtlasSlot &outSlot
   }
   AtlasSlot slot{static_cast<uint16_t>(x), static_cast<uint16_t>(y), hash, s_gpu.sceneSerial};
   s_gpu.atlasSlots.emplace(key, slot);
-  QueueTextureConversion(key, x, y);
+  convert(x, y);
   outSlot = slot;
   return true;
 }
@@ -658,6 +1098,16 @@ GpuVertex SoftwareVertexAt(const SoftwareTriangleSetup &setup, const SoftwarePoi
   vertex.atlasY = slot.y;
   vertex.widthMask = widthMask;
   vertex.heightMask = heightMask;
+  vertex.boundsMinU = 0.0f; /* never filtered (the texture filter draws smooth triangles only) */
+  vertex.boundsMinV = 0.0f;
+  vertex.boundsMaxU = 0.0f;
+  vertex.boundsMaxV = 0.0f;
+  vertex.worldX = 0;
+  vertex.worldY = 0;
+  vertex.tileX = 0;
+  vertex.tileY = 0;
+  vertex.tileWidthMask = 0;
+  vertex.tileHeightMask = 0;
   return vertex;
 }
 
@@ -768,17 +1218,27 @@ double PacketTexel(int coordinate, uint32_t sizeLog2) noexcept
    grid is the software rasterizer's (sample point (px + 1, py) = GPU pixel centre (px + 0.5, py + 0.5)), so the
    picture lines up with the overlays the CPU draws afterwards. Always appends three vertices. */
 Uint32 AppendSmoothTriangle(const GraphicsPrimitivePacket *packet, const AtlasSlot &slot, uint16_t widthMask,
-                            uint16_t heightMask) noexcept
+                            uint16_t heightMask, const PacketTile &tile) noexcept
 {
   uint32_t widthLog2 = 0;
   uint32_t heightLog2 = 0;
   const bool textured = (widthMask != kUntexturedMask);
   const double logicalWidth = static_cast<double>(s_gpu.targetWidth) / s_gpu.targetScale;
   const double logicalHeight = static_cast<double>(s_gpu.targetHeight) / s_gpu.targetScale;
+  float texelU[3] = {};
+  float texelV[3] = {};
   if (textured) {
     widthLog2 = packet->textureEntry->widthLog2;
     heightLog2 = packet->textureEntry->heightLog2;
+    for (int corner = 0; corner < 3; corner++) {
+      texelU[corner] = static_cast<float>(PacketTexel(packet->vertices[corner].textureU, widthLog2));
+      texelV[corner] = static_cast<float>(PacketTexel(packet->vertices[corner].textureV, heightLog2));
+    }
   }
+  const float boundsMinU = std::min({texelU[0], texelU[1], texelU[2]});
+  const float boundsMinV = std::min({texelV[0], texelV[1], texelV[2]});
+  const float boundsMaxU = std::max({texelU[0], texelU[1], texelU[2]});
+  const float boundsMaxV = std::max({texelV[0], texelV[1], texelV[2]});
   for (int corner = 0; corner < 3; corner++) {
     const GraphicsPrimitiveVertexRaw &source = packet->vertices[corner];
     const double pixelX = static_cast<double>(source.screenX) / 4096.0 - 0.5;
@@ -791,13 +1251,24 @@ Uint32 AppendSmoothTriangle(const GraphicsPrimitivePacket *packet, const AtlasSl
     vertex.y = static_cast<float>((1.0 - pixelY * 2.0 / logicalHeight) * w);
     vertex.z = static_cast<float>(depth * kDepthScale * w);
     vertex.w = static_cast<float>(w);
-    vertex.u = textured ? static_cast<float>(PacketTexel(source.textureU, widthLog2)) : 0.0f;
-    vertex.v = textured ? static_cast<float>(PacketTexel(source.textureV, heightLog2)) : 0.0f;
+    vertex.u = texelU[corner];
+    vertex.v = texelV[corner];
     vertex.colorArgb = source.diffuseColor;
     vertex.atlasX = slot.x;
     vertex.atlasY = slot.y;
     vertex.widthMask = widthMask;
     vertex.heightMask = heightMask;
+    vertex.boundsMinU = boundsMinU;
+    vertex.boundsMinV = boundsMinV;
+    vertex.boundsMaxU = boundsMaxU;
+    vertex.boundsMaxV = boundsMaxV;
+    /* terrain tiles: the world position is only there (and only read) for ground and water packets with a tile */
+    vertex.worldX = (tile.flags != 0) ? packet->jdnrWorld[corner * 2] : int16_t{0};
+    vertex.worldY = (tile.flags != 0) ? packet->jdnrWorld[corner * 2 + 1] : int16_t{0};
+    vertex.tileX = tile.x;
+    vertex.tileY = tile.y;
+    vertex.tileWidthMask = tile.widthMask;
+    vertex.tileHeightMask = tile.heightMask;
     s_gpu.vertices.push_back(vertex);
   }
   return 3;
@@ -815,17 +1286,45 @@ void AppendPacket(const GraphicsPrimitivePacket *packet, const SDL_Rect &scissor
   AtlasSlot slot{0, 0, 0, 0};
   uint16_t widthMask = kUntexturedMask;
   uint16_t heightMask = kUntexturedMask;
+  PacketTile tile;
+  if (packet->jdnrSurface != GRAPHICS_PACKET_SURFACE_MODEL) {
+    s_gpu.sceneHasTerrain = true;
+  }
   if (Any(packet->renderFlags & GRAPHICS_PRIMITIVE_FLAG_TEXTURED)) {
     const GraphicsTextureSetEntry *entry = packet->textureEntry;
-    if ((entry == nullptr) || !AtlasSlotOfTexture(entry, slot)) {
+    /* texture filter: the blended kinds show the texels' alpha, so their filter weighs the colours by it */
+    const bool weighted = s_gpu.sceneFiltered && ((kind == GPU_RUN_ALPHA) || (kind == GPU_RUN_ALPHA_WRITES_DEPTH));
+    if ((entry == nullptr) || !AtlasSlotOfTexture(entry, weighted ? ATLAS_WEIGHTED : ATLAS_PLAIN, slot)) {
       return;
     }
     widthMask = static_cast<uint16_t>((1u << entry->widthLog2) - 1);
     heightMask = static_cast<uint16_t>((1u << entry->heightLog2) - 1);
+    if (weighted) {
+      heightMask |= kFilterFlagWeighted;
+    }
+    /* terrain tiles: the soil packets (opaque: the triangle's own material; blended: the edge of a neighbour's)
+       and the water take their colour from the texture's tile at the world position. Without a tile (the atlas is
+       full, the texture too small) the packet is drawn from its own texture as before. */
+    const bool soil = s_gpu.sceneGround && (packet->jdnrSurface == GRAPHICS_PACKET_SURFACE_GROUND) &&
+                      ((kind == GPU_RUN_OPAQUE) || (kind == GPU_RUN_ALPHA));
+    const bool water = s_gpu.sceneWater && (packet->jdnrSurface == GRAPHICS_PACKET_SURFACE_WATER);
+    if (soil || water) {
+      AtlasSlot tileSlot{0, 0, 0, 0};
+      if (AtlasSlotOfTexture(entry, soil ? ATLAS_SOIL_TILE : ATLAS_WATER_TILE, tileSlot)) {
+        tile.x = tileSlot.x;
+        tile.y = tileSlot.y;
+        tile.widthMask = widthMask;
+        tile.heightMask = static_cast<uint16_t>((1u << entry->heightLog2) - 1);
+        tile.flags = water ? kSceneFlagWater
+                           : static_cast<uint16_t>(kSceneFlagGround |
+                                                   ((kind == GPU_RUN_OPAQUE) ? kSceneFlagOpaqueTile : 0));
+        heightMask |= tile.flags;
+      }
+    }
   }
   const Uint32 firstVertex = static_cast<Uint32>(s_gpu.vertices.size());
   const Uint32 vertexCount = (s_gpu.rasterization == GPU_RASTERIZATION_SMOOTH)
-                                 ? AppendSmoothTriangle(packet, slot, widthMask, heightMask)
+                                 ? AppendSmoothTriangle(packet, slot, widthMask, heightMask, tile)
                                  : AppendSoftwareTriangle(packet, slot, widthMask, heightMask);
   if (vertexCount == 0) {
     return;
@@ -910,6 +1409,9 @@ SDL_GPUShader *CreateShader(const ShaderBlobs &blobs, const char *entryPoint, SD
   return thandor::sdl3::CreateGpuShaderLogged(s_gpu.device, &info, entryPoint);
 }
 
+bool CreateScenePipelines(SDL_GPUShader *vertexShader, SDL_GPUShader *fragmentShader, SDL_GPUShader *alphaTestShader,
+                          bool withBounds, SDL_GPUGraphicsPipeline **pipelines) noexcept;
+
 bool CreatePipelines() noexcept
 {
   namespace shaders = thandor::sdl3::gpu_shaders;
@@ -932,7 +1434,88 @@ bool CreatePipelines() noexcept
     SDL_ReleaseGPUShader(s_gpu.device, alphaTestShader);
     return false;
   }
+  const bool created = CreateScenePipelines(vertexShader, fragmentShader, alphaTestShader, false, s_gpu.pipelines);
+  SDL_ReleaseGPUShader(s_gpu.device, vertexShader);
+  SDL_ReleaseGPUShader(s_gpu.device, fragmentShader);
+  SDL_ReleaseGPUShader(s_gpu.device, alphaTestShader);
+  return created;
+}
 
+/* Jdnr Grafik, texture filter: the filtered pipelines, tried once per device (gpu_grafik.cpp makes their shaders;
+   Direct3D 12 compiles them here, so only when the filter is wanted). False when they cannot be had: the scenes are
+   then drawn as without the filter. */
+bool EnsureFilterPipelines() noexcept
+{
+  if (s_gpu.filterTried) {
+    return s_gpu.filterReady;
+  }
+  s_gpu.filterTried = true;
+  SDL_GPUShader *vertexShader = nullptr;
+  SDL_GPUShader *fragmentShader = nullptr;
+  SDL_GPUShader *alphaTestShader = nullptr;
+  if (!thandor::sdl3::CreateGrafikSceneShaders(s_gpu.device, s_gpu.shaderFormat, &vertexShader, &fragmentShader,
+                                               &alphaTestShader)) {
+    Thandor_Log("Jdnr Grafik: keine Shader fuer glatte Texturen - sie bleiben aus");
+    return false;
+  }
+  s_gpu.filterReady =
+      CreateScenePipelines(vertexShader, fragmentShader, alphaTestShader, true, s_gpu.filterPipelines);
+  SDL_ReleaseGPUShader(s_gpu.device, vertexShader);
+  SDL_ReleaseGPUShader(s_gpu.device, fragmentShader);
+  SDL_ReleaseGPUShader(s_gpu.device, alphaTestShader);
+  if (!s_gpu.filterReady) {
+    for (SDL_GPUGraphicsPipeline *&pipeline : s_gpu.filterPipelines) {
+      SDL_ReleaseGPUGraphicsPipeline(s_gpu.device, pipeline);
+      pipeline = nullptr;
+    }
+    Thandor_Log("Jdnr Grafik: Pipelines fuer glatte Texturen nicht angelegt (%s) - sie bleiben aus", SDL_GetError());
+  }
+  return s_gpu.filterReady;
+}
+
+/* Jdnr Grafik: whether the scene that starts now is collected for the filtered pipelines - "texturfilter" on, the
+   GPU frame (not compare mode, whose pictures compare the original's), smooth triangles, and the pipelines there. */
+bool TextureFilterWanted() noexcept
+{
+  const bool wanted = AiImproved_GrafikTextureFilterActive() && (s_gpu.mode == GPU_MODE_ON) &&
+                      (s_gpu.rasterization == GPU_RASTERIZATION_SMOOTH);
+  const bool filtered = wanted && EnsureFilterPipelines();
+  const int state = filtered ? 2 : (wanted ? 1 : 0);
+  if (state != s_gpu.loggedFilter) {
+    s_gpu.loggedFilter = state;
+    Thandor_Log("Jdnr Grafik: glatte Texturen %s",
+                filtered ? "an (bilinear, 5 Stufen, bis 16-fach anisotrop)"
+                         : (wanted ? "gewuenscht, aber nicht moeglich" : "aus"));
+  }
+  return filtered;
+}
+
+/* Jdnr Grafik, terrain tiles: what the scene that starts now wants of "boden", "wasser" and "himmel" - as the
+   texture filter only in the GPU frame with smooth triangles; ground and water need the scene pipelines. */
+void DecideTerrainEffects() noexcept
+{
+  const bool possible = (s_gpu.mode == GPU_MODE_ON) && (s_gpu.rasterization == GPU_RASTERIZATION_SMOOTH);
+  const bool groundWanted = possible && AiImproved_GrafikGroundActive();
+  const bool waterWanted = possible && AiImproved_GrafikWaterActive();
+  const bool pipelines = (groundWanted || waterWanted) && EnsureFilterPipelines();
+  s_gpu.sceneGround = groundWanted && pipelines;
+  s_gpu.sceneWater = waterWanted && pipelines;
+  s_gpu.sceneSky = possible && AiImproved_GrafikSkyActive();
+  const int state = (s_gpu.sceneGround ? 1 : 0) | (s_gpu.sceneWater ? 2 : 0) | (s_gpu.sceneSky ? 4 : 0) |
+                    (((groundWanted || waterWanted) && !pipelines) ? 8 : 0);
+  if (state != s_gpu.loggedTerrain) {
+    s_gpu.loggedTerrain = state;
+    Thandor_Log("Jdnr Grafik: Boden ohne Spiegelmuster %s, bewegtes Wasser %s, Himmel %s%s",
+                s_gpu.sceneGround ? "an" : "aus", s_gpu.sceneWater ? "an" : "aus", s_gpu.sceneSky ? "an" : "aus",
+                ((state & 8) != 0) ? " (Boden/Wasser gewuenscht, aber nicht moeglich)" : "");
+  }
+}
+
+/* The four scene pipelines (GpuPipelineIndex) from their shaders into pipelines; withBounds: the vertex shader reads
+   the packet's texel bounds, world position and terrain tile as well (the pipelines of Jdnr Grafik). */
+bool CreateScenePipelines(SDL_GPUShader *vertexShader, SDL_GPUShader *fragmentShader, SDL_GPUShader *alphaTestShader,
+                          bool withBounds, SDL_GPUGraphicsPipeline **pipelines) noexcept
+{
   SDL_GPUVertexBufferDescription bufferDescription;
   SDL_zero(bufferDescription);
   bufferDescription.slot = 0;
@@ -943,6 +1526,9 @@ bool CreatePipelines() noexcept
       {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(GpuVertex, u)},
       {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(GpuVertex, colorArgb)},
       {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT4, offsetof(GpuVertex, atlasX)},
+      {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(GpuVertex, boundsMinU)},
+      {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, offsetof(GpuVertex, worldX)},
+      {6, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT4, offsetof(GpuVertex, tileX)},
   };
 
   bool created = true;
@@ -983,7 +1569,7 @@ bool CreatePipelines() noexcept
     info.vertex_input_state.vertex_buffer_descriptions = &bufferDescription;
     info.vertex_input_state.num_vertex_buffers = 1;
     info.vertex_input_state.vertex_attributes = attributes;
-    info.vertex_input_state.num_vertex_attributes = SDL_arraysize(attributes);
+    info.vertex_input_state.num_vertex_attributes = withBounds ? 7 : 4;
     info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
     info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
@@ -997,20 +1583,18 @@ bool CreatePipelines() noexcept
     info.target_info.num_color_targets = 1;
     info.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     info.target_info.has_depth_stencil_target = true;
-    s_gpu.pipelines[pipelineIndex] = thandor::sdl3::CreateGpuPipelineLogged(s_gpu.device, &info, "3D scene");
-    if (s_gpu.pipelines[pipelineIndex] == nullptr) {
-      Thandor_Log("SDL_GPU renderer: pipeline %d failed: %s", pipelineIndex, SDL_GetError());
+    pipelines[pipelineIndex] = thandor::sdl3::CreateGpuPipelineLogged(s_gpu.device, &info, "3D scene");
+    if (pipelines[pipelineIndex] == nullptr) {
+      Thandor_Log("SDL_GPU renderer: pipeline %d%s failed: %s", pipelineIndex, withBounds ? " (filtered)" : "",
+                  SDL_GetError());
       created = false;
     }
   }
-  SDL_ReleaseGPUShader(s_gpu.device, vertexShader);
-  SDL_ReleaseGPUShader(s_gpu.device, fragmentShader);
-  SDL_ReleaseGPUShader(s_gpu.device, alphaTestShader);
   return created;
 }
 
 SDL_GPUTexture *CreateTexture(SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, Uint32 width,
-                              Uint32 height, const char *what) noexcept
+                              Uint32 height, const char *what, Uint32 levels = 1) noexcept
 {
   SDL_GPUTextureCreateInfo info;
   SDL_zero(info);
@@ -1020,7 +1604,7 @@ SDL_GPUTexture *CreateTexture(SDL_GPUTextureFormat format, SDL_GPUTextureUsageFl
   info.width = width;
   info.height = height;
   info.layer_count_or_depth = 1;
-  info.num_levels = 1;
+  info.num_levels = levels;
   info.sample_count = SDL_GPU_SAMPLECOUNT_1;
   return thandor::sdl3::CreateGpuTextureLogged(s_gpu.device, &info, what);
 }
@@ -1142,6 +1726,7 @@ bool RecordSceneUploads(SDL_GPUCommandBuffer *commands, const std::vector<GpuVer
     SDL_GPUTextureRegion destination;
     SDL_zero(destination);
     destination.texture = s_gpu.atlas;
+    destination.mip_level = upload.level;
     destination.x = upload.x;
     destination.y = upload.y;
     destination.w = upload.width;
@@ -1229,9 +1814,19 @@ bool SubmitFrame(SDL_GPUCommandBuffer *commands) noexcept
    list cleared the scene's rectangle before), else it is cleared to black. On Direct3D 12 the pass may continue in
    a new command buffer (SplitCommandBuffer): commands is then the new one, nullptr when none could be had. */
 void RecordSceneRuns(SDL_GPUCommandBuffer *&commands, SDL_GPUTexture *colorTexture, bool loadColor,
-                     const std::vector<GpuRun> &runs, bool haveVertices, SDL_GPUTexture *depthTexture = nullptr,
-                     int scissorScale = 1) noexcept
+                     const std::vector<GpuRun> &runs, bool haveVertices, int grafikShader,
+                     SDL_GPUTexture *depthTexture = nullptr, int scissorScale = 1) noexcept
 {
+  /* grafikShader: 0 the standard pipelines, 1 the scene pipelines of Jdnr Grafik taking the nearest texel (only
+     ground or water wanted), 2 the same filtering the textures */
+  const bool filtered = grafikShader != 0;
+  /* Jdnr Grafik, texture filter: a scene collected for the filtered pipelines is drawn with them (its height masks
+     carry their flags); their uniforms go to every command buffer the pass uses */
+  SDL_GPUGraphicsPipeline *const *const pipelines = filtered ? s_gpu.filterPipelines : s_gpu.pipelines;
+  /* half a level sharper than the footprint asks for: the ground keeps its grain without flickering */
+  const thandor::sdl3::GrafikSceneUniforms filterUniforms{
+      (grafikShader == 2) ? 16.0f : 0.0f, -0.5f,
+      static_cast<float>(std::fmod(static_cast<double>(SDL_GetTicks()) / 1000.0, 3600.0)), {}};
   /* Jdnr Grafik (RecordGrafikScene): the large targets - their own depth texture, kept for the resolve pass, and the
      runs' scissors (target pixels of the frame target) x the factor; the clip-space vertices need no change */
   const bool grafik = depthTexture != nullptr;
@@ -1266,7 +1861,10 @@ void RecordSceneRuns(SDL_GPUCommandBuffer *&commands, SDL_GPUTexture *colorTextu
     SDL_GPUBufferBinding binding{s_gpu.vertexBuffer, 0};
     SDL_BindGPUVertexBuffers(renderPass, 0, &binding, 1);
     SDL_GPUTextureSamplerBinding atlasBinding{s_gpu.atlas, s_gpu.sampler};
-    SDL_GPUGraphicsPipeline *const depthPassPipeline = s_gpu.pipelines[GPU_PIPELINE_ALPHA_DEPTH];
+    SDL_GPUGraphicsPipeline *const depthPassPipeline = pipelines[GPU_PIPELINE_ALPHA_DEPTH];
+    if (filtered) {
+      SDL_PushGPUFragmentUniformData(commands, 0, &filterUniforms, sizeof filterUniforms);
+    }
     SDL_GPUGraphicsPipeline *boundPipeline = nullptr;
     /* Every pipeline bind costs a sampler descriptor on Direct3D 12 (see kDescriptorWriteBudget), so as few
        pipeline switches as possible. */
@@ -1289,6 +1887,9 @@ void RecordSceneRuns(SDL_GPUCommandBuffer *&commands, SDL_GPUTexture *colorTextu
         }
         SDL_BindGPUVertexBuffers(renderPass, 0, &binding, 1);
         boundPipeline = nullptr;
+        if (filtered) {
+          SDL_PushGPUFragmentUniformData(commands, 0, &filterUniforms, sizeof filterUniforms);
+        }
       }
       if (scissorScale == 1) {
         SDL_SetGPUScissor(renderPass, &run.scissor);
@@ -1309,13 +1910,13 @@ void RecordSceneRuns(SDL_GPUCommandBuffer *&commands, SDL_GPUTexture *colorTextu
       }
       switch (run.kind) {
       case GPU_RUN_OPAQUE:
-        bind(s_gpu.pipelines[GPU_PIPELINE_OPAQUE]);
+        bind(pipelines[GPU_PIPELINE_OPAQUE]);
         break;
       case GPU_RUN_ADDITIVE:
-        bind(s_gpu.pipelines[GPU_PIPELINE_ADDITIVE]);
+        bind(pipelines[GPU_PIPELINE_ADDITIVE]);
         break;
       default:
-        bind(s_gpu.pipelines[GPU_PIPELINE_ALPHA]);
+        bind(pipelines[GPU_PIPELINE_ALPHA]);
         break;
       }
       SDL_DrawGPUPrimitives(renderPass, run.vertexCount, 1, run.firstVertex, 0);
@@ -1511,6 +2112,21 @@ void GpuRenderer_SetViewportAndClearDepth(GraphicsScreenCoordinate clipMaxY, Gra
   if (s_gpu.shelvesBottom > kAtlasSize / 4 * 3) {
     ResetAtlas();
   }
+  /* Jdnr Grafik, texture filter: decided per scene. The atlas entries of unfiltered scenes have no smaller levels,
+     so when the filter starts or stops every texture is converted again (scenes still waiting keep their texels:
+     each scene's uploads are recorded right before its own draws) */
+  s_gpu.sceneFiltered = s_gpu.sceneOpen && TextureFilterWanted();
+  if (s_gpu.sceneFiltered != s_gpu.atlasFiltered) {
+    s_gpu.atlasFiltered = s_gpu.sceneFiltered;
+    ForgetAtlasContent();
+  }
+  s_gpu.sceneGround = false;
+  s_gpu.sceneWater = false;
+  s_gpu.sceneSky = false;
+  s_gpu.sceneHasTerrain = false;
+  if (s_gpu.sceneOpen) {
+    DecideTerrainEffects();
+  }
   s_gpu.vertices.clear();
   s_gpu.runs.clear();
   s_gpu.runBounds.clear();
@@ -1575,7 +2191,31 @@ void GpuRenderer_EndScene()
     scene = std::move(s_gpu.scenePool.back());
     s_gpu.scenePool.pop_back();
   }
+  /* Jdnr Grafik, "himmel": the battlefield (a scene with terrain) gets a dim evening sky behind everything instead
+     of the black the scene's rectangle was cleared to: one opaque rectangle at the far end of the depth range,
+     drawn first. Unexplored ground is drawn (black) by the original and covers it. */
+  if (s_gpu.sceneSky && s_gpu.sceneHasTerrain && (s_gpu.sceneClip.w > 0) && (s_gpu.sceneClip.h > 0)) {
+    const Uint32 firstVertex = static_cast<Uint32>(s_gpu.vertices.size());
+    static const float corners[6][2] = {{-1.0f, -1.0f}, {1.0f, -1.0f}, {-1.0f, 1.0f},
+                                        {-1.0f, 1.0f},  {1.0f, -1.0f}, {1.0f, 1.0f}};
+    for (const float *corner : corners) {
+      GpuVertex vertex;
+      SDL_zero(vertex);
+      vertex.x = corner[0];
+      vertex.y = corner[1];
+      vertex.z = 1.0f;
+      vertex.w = 1.0f;
+      vertex.colorArgb = kSkyColorArgb;
+      vertex.widthMask = kUntexturedMask;
+      vertex.heightMask = kUntexturedMask;
+      s_gpu.vertices.push_back(vertex);
+    }
+    s_gpu.runs.insert(s_gpu.runs.begin(),
+                      GpuRun{GPU_RUN_OPAQUE, ScaledScissor(s_gpu.sceneClip, s_gpu.targetScale), firstVertex, 6});
+  }
   scene.clip = s_gpu.sceneClip;
+  scene.filtered = s_gpu.sceneFiltered || s_gpu.sceneGround || s_gpu.sceneWater;
+  scene.textureFilter = s_gpu.sceneFiltered;
   scene.vertices.swap(s_gpu.vertices);
   scene.runs.swap(s_gpu.runs);
   scene.staging.swap(s_gpu.staging);
@@ -2010,7 +2650,8 @@ bool RecordGrafikScene(SDL_GPUCommandBuffer *&commands, const PendingScene &scen
   SDL_BlitGPUTexture(commands, &blit);
   s_gpu.descriptorWrites++;
   /* (2) */
-  RecordSceneRuns(commands, s_grafik.color, true, scene.runs, true, s_grafik.depth, factor);
+  RecordSceneRuns(commands, s_grafik.color, true, scene.runs, true,
+                  scene.filtered ? (scene.textureFilter ? 2 : 1) : 0, s_grafik.depth, factor);
   if (commands == nullptr) {
     return true;
   }
@@ -2067,7 +2708,8 @@ void RecordPendingScene(SDL_GPUCommandBuffer *&commands, const PendingScene &sce
   if (draw && !scene.vertices.empty() && (s_gpu.depthTarget != nullptr) &&
       (s_gpu.targetWidth == s_gpu.frameTargetWidth) && (s_gpu.targetHeight == s_gpu.frameTargetHeight) &&
       !RecordGrafikScene(commands, scene)) {
-    RecordSceneRuns(commands, s_gpu.frameTarget, true, scene.runs, true);
+    RecordSceneRuns(commands, s_gpu.frameTarget, true, scene.runs, true,
+                    scene.filtered ? (scene.textureFilter ? 2 : 1) : 0);
   }
 }
 
@@ -2193,6 +2835,10 @@ void ReleaseDevice() noexcept
   SDL_WaitForGPUIdle(s_gpu.device);
   StopGpuFrame();
   for (SDL_GPUGraphicsPipeline *&pipeline : s_gpu.pipelines) {
+    SDL_ReleaseGPUGraphicsPipeline(s_gpu.device, pipeline);
+    pipeline = nullptr;
+  }
+  for (SDL_GPUGraphicsPipeline *&pipeline : s_gpu.filterPipelines) {
     SDL_ReleaseGPUGraphicsPipeline(s_gpu.device, pipeline);
     pipeline = nullptr;
   }
@@ -2442,8 +3088,9 @@ bool StartGpuDevice(uint32_t renderer, SDL_Window *window, bool compare) noexcep
   samplerInfo.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
   samplerInfo.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
   s_gpu.sampler = thandor::sdl3::CreateGpuSamplerLogged(s_gpu.device, &samplerInfo, "3D scene");
+  /* the smaller levels are filled and read by the texture filter of Jdnr Grafik only */
   s_gpu.atlas = CreateTexture(SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER, kAtlasSize,
-                              kAtlasSize, "texture atlas");
+                              kAtlasSize, "texture atlas", kAtlasLevels);
   if ((s_gpu.sampler == nullptr) || (s_gpu.atlas == nullptr) || !CreatePipelines()) {
     Thandor_Log("SDL_GPU: %s setup failed (%s)", DriverName(renderer), SDL_GetError());
     ReleaseDevice();

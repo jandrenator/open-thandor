@@ -133,6 +133,17 @@ bool AiImproved_KeepMouseActive();
    and DirectX 12 only (platform/sdl3/gpu_renderer.cpp, RecordGrafikScene). */
 bool AiImproved_GrafikSmoothingActive();
 bool AiImproved_GrafikOutlinesActive();
+/* Mod "grafik", "texturfilter" (as Open Thandor Rust samples its textures; default on in the file, off without it):
+   the 3D scenes' textures are filtered - bilinear between texels, mip levels and anisotropic taps in the distance -
+   instead of the nearest texel. Display only; Vulkan and DirectX 12 only (gpu_renderer.cpp, "texture filter"). */
+bool AiImproved_GrafikTextureFilterActive();
+/* Mod "grafik", group "umgebung" (as the mod "Grafik" of Open Thandor Rust; default on in the file, off without it):
+   "boden" lays the ground's pictures over the world instead of mirrored on every triangle, "wasser" lets two layers of
+   the water picture drift, "himmel" shows a dim evening sky beyond the map edge. Display only; Vulkan and DirectX 12
+   only (gpu_renderer.cpp, "terrain tiles"). */
+bool AiImproved_GrafikGroundActive();
+bool AiImproved_GrafikWaterActive();
+bool AiImproved_GrafikSkyActive();
 /* v17u: the own core of driving (gameplay/army/drive_own.h), ki.ini "kurven", "warten", "ankommen", "gleiter";
    single player only, never with "Original Thandor", every level */
 bool AiImproved_CurvesActive();

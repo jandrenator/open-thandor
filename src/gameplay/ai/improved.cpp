@@ -193,6 +193,12 @@ struct AiImprovedSettings {
   bool grafikSmoothing; /* grafik.ini glaettung (from Open Thandor Rust): the battle drawn at twice the width and height
                            and averaged down (platform/sdl3/gpu_renderer.cpp, RecordGrafikScene) */
   bool grafikOutlines;  /* grafik.ini konturen (from Open Thandor Rust): dark contours at depth steps */
+  bool grafikTextureFilter; /* grafik.ini texturfilter (as in Open Thandor Rust): textures filtered (bilinear, mip
+                               levels, anisotropic) instead of the nearest texel (gpu_renderer.cpp, "texture filter") */
+  bool grafikGround;    /* grafik.ini boden (as in Open Thandor Rust): the ground follows the world instead of the
+                           triangles' mirrored texture coordinates, with a second layer and soft tone changes */
+  bool grafikWater;     /* grafik.ini wasser (as in Open Thandor Rust): two layers of the water picture drift */
+  bool grafikSky;       /* grafik.ini himmel (as in Open Thandor Rust): a dim evening sky beyond the map edge */
   bool towersOnlyUnits; /* v17i: towers pick units and armed buildings on their own, no other building
                            (AiImproved_TowerSkipsTarget) */
   bool wallsOpen;       /* v17m: walls lower for allied units too; a unit whose march ends at a wall that does not
@@ -295,6 +301,10 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     true,                       /* keepAlliance */
     false,                      /* grafikSmoothing: only with mods\grafik.ini (its offValue without the file) */
     false,                      /* grafikOutlines */
+    false,                      /* grafikTextureFilter */
+    false,                      /* grafikGround */
+    false,                      /* grafikWater */
+    false,                      /* grafikSky */
     true,                       /* towersOnlyUnits */
     true,                       /* wallsOpen */
     true,                       /* tritiumTempoFix */
@@ -687,6 +697,18 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"konturen")) {
     if (AiImproved_ParseBool(value,&flag)) settings->grafikOutlines = flag;
+  }
+  else if (!strcmp(key,"texturfilter")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->grafikTextureFilter = flag;
+  }
+  else if (!strcmp(key,"boden")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->grafikGround = flag;
+  }
+  else if (!strcmp(key,"wasser")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->grafikWater = flag;
+  }
+  else if (!strcmp(key,"himmel")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->grafikSky = flag;
   }
   else if (!strcmp(key,"tuerme_nur_einheiten") || !strcmp(key,"towers_only_units")) {
     if (AiImproved_ParseBool(value,&flag)) settings->towersOnlyUnits = flag;
@@ -1542,6 +1564,10 @@ void AiImproved_LoadSettings()
     settings.keepAlliance = false;
     settings.grafikSmoothing = false;
     settings.grafikOutlines = false;
+    settings.grafikTextureFilter = false;
+    settings.grafikGround = false;
+    settings.grafikWater = false;
+    settings.grafikSky = false;
     settings.towersOnlyUnits = false;
     settings.targetChoice = false;
     settings.wallsOpen = false;
@@ -11212,6 +11238,26 @@ bool AiImproved_GrafikSmoothingActive()
 bool AiImproved_GrafikOutlinesActive()
 {
   return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikOutlines && !OriginalMode_IsOn();
+}
+
+bool AiImproved_GrafikTextureFilterActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikTextureFilter && !OriginalMode_IsOn();
+}
+
+bool AiImproved_GrafikGroundActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikGround && !OriginalMode_IsOn();
+}
+
+bool AiImproved_GrafikWaterActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikWater && !OriginalMode_IsOn();
+}
+
+bool AiImproved_GrafikSkyActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikSky && !OriginalMode_IsOn();
 }
 
 bool AiImproved_KeepAllianceActive()

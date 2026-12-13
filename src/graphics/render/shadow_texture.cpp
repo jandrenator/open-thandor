@@ -583,6 +583,11 @@ void GraphicsShadingGeneratedTexture_ProcessRenderableHierarchy
   reinterpret_cast<GraphicsPrimitivePacket *>(projectedBlocks)->textureEntry =
        g_GraphicsShadingTextureSet->entries + g_GraphicsShadingGeneratedTextureSubresourceIndex;
   GraphicsShadingGeneratedTexture_ShareShadowPatchVertices(projectedBlocks);
+  /* Jdnr Grafik: the 14 blocks are packets of the pool; a slot may have held terrain before */
+  for (int blockIndex = 0; blockIndex < 14; blockIndex++) {
+    reinterpret_cast<GraphicsPrimitivePacket *>(reinterpret_cast<uint8_t *>(projectedBlocks) +
+            blockIndex * GRAPHICS_PROJECTED_BLOCK_BYTES)->jdnrSurface = GRAPHICS_PACKET_SURFACE_MODEL;
+  }
   /* The original tests the result the soft shadow traversal leaves (its return value here). */
   if (GraphicsShadingGeneratedTexture_RasterizeSoftShadowHierarchy(modelNode) != 0) {
     GraphicsShadingGeneratedTexture_FilterGridScratchMmx();

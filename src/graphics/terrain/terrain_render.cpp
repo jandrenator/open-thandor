@@ -760,6 +760,20 @@ void TerrainProjectedGrid_ClipRowSpansAgainstPlane(FieldGridAsset *fieldGrid,Gra
   }
 }
 
+/* Open Thandor Jdnr, mod "grafik": the world X and Y of a terrain packet's three corners for the SDL_GPU renderer
+   (ground variation and moving water follow the world, not the cells' texture coordinates), in 1/128 world units. */
+static void GraphicsPrimitivePacket_SetJdnrWorld(GraphicsPrimitivePacket *packet,
+                                                 const TerrainProjectedVertexWorkRecord *vertex0,
+                                                 const TerrainProjectedVertexWorkRecord *vertex1,
+                                                 const TerrainProjectedVertexWorkRecord *vertex2)
+{
+  const TerrainProjectedVertexWorkRecord *corners[3] = {vertex0,vertex1,vertex2};
+  for (int corner = 0; corner < 3; corner++) {
+    packet->jdnrWorld[corner * 2] = (int16_t)((corners[corner]->sourcePoint).x >> 5);
+    packet->jdnrWorld[corner * 2 + 1] = (int16_t)((corners[corner]->sourcePoint).y >> 5);
+  }
+}
+
 /* Fills one packet vertex from a terrain vertex's second screen/depth block for
    GraphicsPrimitiveQueue_AppendTerrainSecondarySurfaceTriangle; the colour is masked with
    g_UiCommandModeGColorVariantLimit when the vertex's secondary projection depth is negative. */
@@ -832,6 +846,9 @@ GraphicsPrimitivePacket *GraphicsPrimitiveQueue_AppendTerrainSecondarySurfaceTri
             alternateModulationColorArgb;
   }
   newPacket->renderFlags = GRAPHICS_PRIMITIVE_BLEND_ALPHA_DEPTH_WRITE;
+  newPacket->jdnrSurface = GRAPHICS_PACKET_SURFACE_WATER; /* Jdnr Grafik */
+  GraphicsPrimitivePacket_SetJdnrWorld(newPacket,TerrainVertex_FromProjectedSource(vertex0Projected),
+          TerrainVertex_FromProjectedSource(vertex1Projected),TerrainVertex_FromProjectedSource(vertex2Projected));
   newPacket->modulationColor = paletteModulationColor;
   terrainTextureSet = g_TerrainPrimaryTextureSet;
   textureEntryIndex = terrainPacketRecord[6];
@@ -918,6 +935,9 @@ GraphicsPrimitivePacket *GraphicsPrimitiveQueue_AppendTerrainTexturedTriangle
   newPacket->modulationColor = paletteModulationColor;
   materialTextureSet = g_TerrainMaterialTextureSets[terrainPacketRecord[6]];
   newPacket->renderFlags = FromBits<GraphicsPrimitiveDispatchFlags>(g_UiCommandModeGColorVariantFlags);
+  newPacket->jdnrSurface = GRAPHICS_PACKET_SURFACE_GROUND; /* Jdnr Grafik */
+  GraphicsPrimitivePacket_SetJdnrWorld(newPacket,TerrainVertex_FromProjectedSource(vertex0Projected),
+          TerrainVertex_FromProjectedSource(vertex1Projected),TerrainVertex_FromProjectedSource(vertex2Projected));
   newPacket->textureEntry = materialTextureSet->entries;
   return newPacket;
 }
