@@ -40,13 +40,16 @@ cbuffer GrafikResolve : register(b0, space3)
 
 float4 GrafikResolveVertex(uint index : SV_VertexID) : SV_Position
 {
-    const float2 corners[3] = {float2(-1.0, -1.0), float2(3.0, -1.0), float2(-1.0, 3.0)};
-    return float4(corners[index], 0.0, 1.0);
+    /* one triangle over the whole target: (-1,-1), (3,-1), (-1,3) */
+    float x = (index == 1u) ? 3.0 : -1.0;
+    float y = (index == 2u) ? 3.0 : -1.0;
+    return float4(x, y, 0.0, 1.0);
 }
 
-float DepthAt(int2 texel)
+float DepthAt(int2 texel, float center)
 {
-    return g_SceneDepth.Load(int3(clamp(texel, g_Clip.xy, g_Clip.zw), 0));
+    float depth = g_SceneDepth.Load(int3(clamp(texel, g_Clip.xy, g_Clip.zw), 0));
+    return (depth >= 1.0) ? center : depth;
 }
 
 float4 Outlined(int2 texel)
@@ -60,10 +63,10 @@ float4 Outlined(int2 texel)
         return color;
     }
     int radius = g_Params.y;
-    float x = center / max(DepthAt(texel + int2(radius, 0)), 1e-30) +
-              center / max(DepthAt(texel - int2(radius, 0)), 1e-30);
-    float y = center / max(DepthAt(texel + int2(0, radius)), 1e-30) +
-              center / max(DepthAt(texel - int2(0, radius)), 1e-30);
+    float x = center / max(DepthAt(texel + int2(radius, 0), center), 1e-30) +
+              center / max(DepthAt(texel - int2(radius, 0), center), 1e-30);
+    float y = center / max(DepthAt(texel + int2(0, radius), center), 1e-30) +
+              center / max(DepthAt(texel - int2(0, radius), center), 1e-30);
     float rise = max(2.0 - x, 2.0 - y);
     float edge = smoothstep(0.003, 0.012, rise);
     return float4(lerp(color.rgb, color.rgb * 0.25, edge * 0.85), color.a);
@@ -92,7 +95,8 @@ cbuffer SceneParams : register(b0, space3)
 {
     float4 g_Filter; /* x: the most taps along the footprint (1..16; 0: the nearest texel), y: added to the mip
                         level, z: seconds (moving water) */
-    float4 g_Spare;
+    float4 g_MapEdge; /* x, y: the last column and row of the map's grid, z: cells over which the ground fades into
+                         the sky's colour towards the edge of the map (0: no sky) */
 };
 
 struct SceneVertexInput {
@@ -271,7 +275,7 @@ float4 Shade(SceneVertexOutput input)
         int2 origin = int2(input.atlas.xy);
         int2 fullMask = int2(int(input.atlas.z), int(flags & 0x0FFFu));
         int2 tileOrigin = int2(input.tile.xy);
-        int2 tileMask = int2(input.tile.zw);
+        int2 tileMask = int2(int(input.tile.z), int(input.tile.w & 0x0FFFu));
         float4 texel = float4(1.0, 1.0, 1.0, 1.0);
         if ((flags & 0x4000u) != 0u) {
             texel.rgb = Water(input.world, worldX, worldY, tileOrigin, tileMask);
@@ -291,6 +295,13 @@ float4 Shade(SceneVertexOutput input)
             }
         }
         color *= texel;
+    }
+    if (((input.tile.w & 0x8000u) != 0u) && (g_MapEdge.z > 0.0)) {
+        float row = input.world.y / -0.48804;
+        float column = (input.world.x - row * 0.28125) / 0.56274;
+        float cells = min(min(column, g_MapEdge.x - column), min(row, g_MapEdge.y - row));
+        float sky = 1.0 - smoothstep(0.0, g_MapEdge.z, cells);
+        color.rgb = max(color.rgb, float3(27.0, 33.0, 46.0) / 255.0 * sky);
     }
     return color;
 }

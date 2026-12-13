@@ -651,5 +651,6 @@ Datei mods\grafik.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       aus = stehendes Wasser wie im Original.
 
     Himmel am Kartenrand   [himmel, ab Werk an]
-      Himmel (wie in Open Thandor Rust): an = hinter dem Kartenrand liegt ein dunkles Abendblau statt Schwarz.
-      Unerforschtes Gebiet bleibt schwarz. Nur mit Vulkan oder DirectX 12. aus = Schwarz wie im Original.
+      Himmel (wie in Open Thandor Rust): an = hinter dem Kartenrand liegt ein dunkles Abendblau statt Schwarz,
+      und der Boden laeuft am Rand weich in diese Farbe aus. Unerforschtes Gebiet bleibt schwarz. Nur mit
+      Vulkan oder DirectX 12. aus = Schwarz wie im Original.

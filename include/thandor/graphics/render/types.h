@@ -213,6 +213,12 @@ struct GraphicsPrimitivePacket {
     uint8_t reserved7A_7F[6];
 };
 
+/* Open Thandor Jdnr, mod "grafik" ("himmel"): columns and rows of the field grid whose terrain was queued last
+   (TerrainProjectedGrid_TransformShadeAndQueue), for the SDL_GPU renderer: near the edge of the map the ground fades
+   into the sky's colour. The grid's cell (column, row) lies at world X = column * 0x901 + row * 0x480,
+   Y = row * -1999 (Q12, PckCodec_GenerateFieldGridWorldCoordinates). */
+extern int g_JdnrTerrainGridSize[2];
+
 /* GraphicsPrimitivePacket.jdnrSurface */
 enum GraphicsPacketSurface : uint8_t {
     GRAPHICS_PACKET_SURFACE_MODEL = 0,  /* a model's triangle (units, buildings, effects, shadows) */

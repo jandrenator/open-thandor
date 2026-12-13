@@ -79,6 +79,8 @@ void TerrainProjectedGrid_TransformShadeAndQueue
     }
     return;
   }
+  g_JdnrTerrainGridSize[0] = (int)fieldGrid->gridWidth; /* Jdnr Grafik, "himmel" */
+  g_JdnrTerrainGridSize[1] = (int)fieldGrid->gridHeight;
   if (!Any(renderContext->contextFlags & TERRAIN_RENDER_REUSE_PROJECTION)) {
     rowSpan = g_TerrainProjectedRowSpans;
     gridWidth = fieldGrid->gridWidth;
@@ -759,6 +761,8 @@ void TerrainProjectedGrid_ClipRowSpansAgainstPlane(FieldGridAsset *fieldGrid,Gra
     } while (rowsRemaining != 0);
   }
 }
+
+int g_JdnrTerrainGridSize[2];
 
 /* Open Thandor Jdnr, mod "grafik": the world X and Y of a terrain packet's three corners for the SDL_GPU renderer
    (ground variation and moving water follow the world, not the cells' texture coordinates), in 1/128 world units. */

@@ -22,6 +22,10 @@
    Water (flag 14). Two layers of the water tile drift against each other; their mix keeps the contrast of one, and
    where both are bright the water glints a little (water_color of world.wgsl). uFilter.z is the time in seconds.
 
+   Sky (bit 15 of inTile.w, uMapEdge.z > 0). The original never shows the outermost cells of the map, so its ground
+   ends black. With the sky behind the map a black rim would stand against it: towards the edge of the map the
+   terrain (ground, its blends, water) is at least as bright as the sky, at the edge exactly the sky's colour.
+
    ALPHA_TEST (compiled a second time with it): the depth pass of the alpha-blended modes that write depth, as
    FragmentAlphaTestMain. */
 layout(location = 0) in vec2 inTexel;
@@ -39,7 +43,8 @@ layout(std140, set = 3, binding = 0) uniform SceneParams
 {
     vec4 uFilter; /* x: the most taps along the footprint (1..16; 0: the nearest texel as primitives.hlsl), y: added
                      to the mip level, z: seconds (moving water) */
-    vec4 uSpare;
+    vec4 uMapEdge; /* x, y: the last column and row of the map's grid, z: cells over which the ground fades into the
+                      sky's colour towards the edge of the map (0: no sky) */
 };
 
 const uint kUntextured = 0xFFFFu;
@@ -48,6 +53,12 @@ const uint kFlagWeighted = 0x1000u; /* blended packets: texels count by their al
 const uint kFlagGround = 0x2000u;
 const uint kFlagWater = 0x4000u;
 const uint kFlagOpaqueTile = 0x8000u;
+const uint kTileFlagSkyEdge = 0x8000u; /* in inTile.w: terrain, fades into the sky at the edge of the map */
+const vec3 kSkyColor = vec3(27.0, 33.0, 46.0) / 255.0; /* gpu_renderer.cpp kSkyColorArgb */
+/* the field grid in world units: a column, the X shift of a row, a row (PckCodec_GenerateFieldGridWorldCoordinates) */
+const float kColumnStepX = 0.56274;
+const float kRowStepX = 0.28125;
+const float kRowStepY = -0.48804;
 const int kLastLevel = 4;
 /* texels of the soil and water pictures per world unit: the original lays 128 texels on one edge of a map triangle */
 const float kTexelsPerUnit = 227.46;
@@ -196,7 +207,7 @@ void main()
         ivec2 origin = ivec2(inAtlas.xy);
         ivec2 fullMask = ivec2(int(inAtlas.z), int(flags & kHeightMaskBits));
         ivec2 tileOrigin = ivec2(inTile.xy);
-        ivec2 tileMask = ivec2(inTile.zw);
+        ivec2 tileMask = ivec2(int(inTile.z), int(inTile.w & kHeightMaskBits));
         vec4 texel = vec4(1.0);
         if ((flags & kFlagWater) != 0u) {
             texel.rgb = Water(inWorld, worldX, worldY, tileOrigin, tileMask);
@@ -216,6 +227,13 @@ void main()
             }
         }
         color *= texel;
+    }
+    if (((inTile.w & kTileFlagSkyEdge) != 0u) && (uMapEdge.z > 0.0)) {
+        float row = inWorld.y / kRowStepY;
+        float column = (inWorld.x - row * kRowStepX) / kColumnStepX;
+        float cells = min(min(column, uMapEdge.x - column), min(row, uMapEdge.y - row));
+        float sky = 1.0 - smoothstep(0.0, uMapEdge.z, cells);
+        color.rgb = max(color.rgb, kSkyColor * sky);
     }
 #ifdef ALPHA_TEST
     if (color.a * 255.0 < 127.5) {

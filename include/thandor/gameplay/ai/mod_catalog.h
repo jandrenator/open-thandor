@@ -416,7 +416,7 @@ inline const ModSetting s_grafik_umgebung[] = {
     {"wasser","Wasser bewegt sich",ModKind::Switch,nullptr,"an","aus",
      "Wasser (wie in Open Thandor Rust): an = zwei Lagen des Wasserbildes treiben langsam gegeneinander, wo beide\nhell sind, glitzert es leicht. Nur das Bild, die Schlacht rechnet gleich. Nur mit Vulkan oder DirectX 12.\naus = stehendes Wasser wie im Original."},
     {"himmel","Himmel am Kartenrand",ModKind::Switch,nullptr,"an","aus",
-     "Himmel (wie in Open Thandor Rust): an = hinter dem Kartenrand liegt ein dunkles Abendblau statt Schwarz.\nUnerforschtes Gebiet bleibt schwarz. Nur mit Vulkan oder DirectX 12. aus = Schwarz wie im Original."},
+     "Himmel (wie in Open Thandor Rust): an = hinter dem Kartenrand liegt ein dunkles Abendblau statt Schwarz,\nund der Boden laeuft am Rand weich in diese Farbe aus. Unerforschtes Gebiet bleibt schwarz. Nur mit\nVulkan oder DirectX 12. aus = Schwarz wie im Original."},
 };
 
 inline const ModGroup s_grafik_groups[] = {

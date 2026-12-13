@@ -48,7 +48,11 @@ struct GrafikSceneUniforms {
   float maxTaps;   /* the most taps along a pixel's footprint, 1..16; 0: the nearest texel (no texture filter) */
   float levelBias; /* added to the mip level */
   float seconds;   /* the time for the moving water */
-  float unused[5];
+  float unused;
+  float lastColumn; /* "himmel": the last column and row of the map's grid ... */
+  float lastRow;
+  float edgeCells; /* ... and the cells over which the ground fades into the sky's colour (0: no sky) */
+  float unused2;
 };
 
 } // namespace thandor::sdl3

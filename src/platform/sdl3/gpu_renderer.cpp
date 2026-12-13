@@ -126,6 +126,10 @@ constexpr uint16_t kSceneFlagWater = 0x4000;
 constexpr uint16_t kSceneFlagOpaqueTile = 0x8000;
 /* the sky behind the map edge ("himmel"): the dim evening blue of Open Thandor Rust (0.105, 0.13, 0.18) */
 constexpr uint32_t kSkyColorArgb = 0xFF1B212E;
+/* "himmel", in the vertices' tile height mask: terrain; towards the edge of the map it fades into the sky's colour
+   over kSkyEdgeCells cells of the field grid (grafik_scene.frag) */
+constexpr uint16_t kTileFlagSkyEdge = 0x8000;
+constexpr float kSkyEdgeCells = 4.0f;
 constexpr double kDepthScale = 1.0 / 4294967296.0;
 /* D3D12 copies between buffers and textures need 512-byte aligned offsets and 256-byte aligned row pitches;
    otherwise SDL_GPU copies every upload/download through a temporary buffer. */
@@ -264,6 +268,9 @@ struct PendingScene {
   /* Jdnr Grafik: the scene is the battlefield (it has terrain); only that gets contours, as in Open Thandor Rust.
      The menu room draws mirrored models below its floor, whose contours would stand on the floor. */
   bool battlefield = false;
+  /* "himmel": the last column and row of the map's grid and the cells of the fade (all 0: none), see
+     GrafikSceneUniforms */
+  float mapEdge[3] = {0.0f, 0.0f, 0.0f};
 };
 
 /* A run of 2D draw-list quads with one page and blend mode, or (scene) the place of a 3D scene. */
@@ -328,6 +335,7 @@ struct GpuState {
   bool sceneGround = false;
   bool sceneWater = false;
   bool sceneSky = false;
+  bool sceneSkyEdge = false; /* the scene pipelines are there: the terrain fades into the sky's colour */
   bool sceneHasTerrain = false;
   int loggedTerrain = -1;
   SDL_GPUSampler *sampler = nullptr;
@@ -1265,9 +1273,11 @@ Uint32 AppendSmoothTriangle(const GraphicsPrimitivePacket *packet, const AtlasSl
     vertex.boundsMinV = boundsMinV;
     vertex.boundsMaxU = boundsMaxU;
     vertex.boundsMaxV = boundsMaxV;
-    /* terrain tiles: the world position is only there (and only read) for ground and water packets with a tile */
-    vertex.worldX = (tile.flags != 0) ? packet->jdnrWorld[corner * 2] : int16_t{0};
-    vertex.worldY = (tile.flags != 0) ? packet->jdnrWorld[corner * 2 + 1] : int16_t{0};
+    /* terrain tiles and sky: the world position is only there (and only read) for ground and water packets with a
+       tile or the sky's flag */
+    const bool world = (tile.flags != 0) || ((tile.heightMask & kTileFlagSkyEdge) != 0);
+    vertex.worldX = world ? packet->jdnrWorld[corner * 2] : int16_t{0};
+    vertex.worldY = world ? packet->jdnrWorld[corner * 2 + 1] : int16_t{0};
     vertex.tileX = tile.x;
     vertex.tileY = tile.y;
     vertex.tileWidthMask = tile.widthMask;
@@ -1324,6 +1334,9 @@ void AppendPacket(const GraphicsPrimitivePacket *packet, const SDL_Rect &scissor
         heightMask |= tile.flags;
       }
     }
+  }
+  if (s_gpu.sceneSkyEdge && (packet->jdnrSurface != GRAPHICS_PACKET_SURFACE_MODEL)) {
+    tile.heightMask |= kTileFlagSkyEdge;
   }
   const Uint32 firstVertex = static_cast<Uint32>(s_gpu.vertices.size());
   const Uint32 vertexCount = (s_gpu.rasterization == GPU_RASTERIZATION_SMOOTH)
@@ -1500,10 +1513,12 @@ void DecideTerrainEffects() noexcept
   const bool possible = (s_gpu.mode == GPU_MODE_ON) && (s_gpu.rasterization == GPU_RASTERIZATION_SMOOTH);
   const bool groundWanted = possible && AiImproved_GrafikGroundActive();
   const bool waterWanted = possible && AiImproved_GrafikWaterActive();
-  const bool pipelines = (groundWanted || waterWanted) && EnsureFilterPipelines();
+  const bool skyWanted = possible && AiImproved_GrafikSkyActive();
+  const bool pipelines = (groundWanted || waterWanted || skyWanted) && EnsureFilterPipelines();
   s_gpu.sceneGround = groundWanted && pipelines;
   s_gpu.sceneWater = waterWanted && pipelines;
-  s_gpu.sceneSky = possible && AiImproved_GrafikSkyActive();
+  s_gpu.sceneSky = skyWanted; /* without the scene pipelines the sky is still drawn, the ground ends black */
+  s_gpu.sceneSkyEdge = skyWanted && pipelines;
   const int state = (s_gpu.sceneGround ? 1 : 0) | (s_gpu.sceneWater ? 2 : 0) | (s_gpu.sceneSky ? 4 : 0) |
                     (((groundWanted || waterWanted) && !pipelines) ? 8 : 0);
   if (state != s_gpu.loggedTerrain) {
@@ -1817,7 +1832,7 @@ bool SubmitFrame(SDL_GPUCommandBuffer *commands) noexcept
    list cleared the scene's rectangle before), else it is cleared to black. On Direct3D 12 the pass may continue in
    a new command buffer (SplitCommandBuffer): commands is then the new one, nullptr when none could be had. */
 void RecordSceneRuns(SDL_GPUCommandBuffer *&commands, SDL_GPUTexture *colorTexture, bool loadColor,
-                     const std::vector<GpuRun> &runs, bool haveVertices, int grafikShader,
+                     const std::vector<GpuRun> &runs, bool haveVertices, int grafikShader, const float *mapEdge,
                      SDL_GPUTexture *depthTexture = nullptr, int scissorScale = 1) noexcept
 {
   /* grafikShader: 0 the standard pipelines, 1 the scene pipelines of Jdnr Grafik taking the nearest texel (only
@@ -1829,7 +1844,12 @@ void RecordSceneRuns(SDL_GPUCommandBuffer *&commands, SDL_GPUTexture *colorTextu
   /* half a level sharper than the footprint asks for: the ground keeps its grain without flickering */
   const thandor::sdl3::GrafikSceneUniforms filterUniforms{
       (grafikShader == 2) ? 16.0f : 0.0f, -0.5f,
-      static_cast<float>(std::fmod(static_cast<double>(SDL_GetTicks()) / 1000.0, 3600.0)), {}};
+      static_cast<float>(std::fmod(static_cast<double>(SDL_GetTicks()) / 1000.0, 3600.0)),
+      0.0f,
+      mapEdge[0],
+      mapEdge[1],
+      mapEdge[2],
+      0.0f};
   /* Jdnr Grafik (RecordGrafikScene): the large targets - their own depth texture, kept for the resolve pass, and the
      runs' scissors (target pixels of the frame target) x the factor; the clip-space vertices need no change */
   const bool grafik = depthTexture != nullptr;
@@ -2126,6 +2146,7 @@ void GpuRenderer_SetViewportAndClearDepth(GraphicsScreenCoordinate clipMaxY, Gra
   s_gpu.sceneGround = false;
   s_gpu.sceneWater = false;
   s_gpu.sceneSky = false;
+  s_gpu.sceneSkyEdge = false;
   s_gpu.sceneHasTerrain = false;
   if (s_gpu.sceneOpen) {
     DecideTerrainEffects();
@@ -2217,9 +2238,14 @@ void GpuRenderer_EndScene()
                       GpuRun{GPU_RUN_OPAQUE, ScaledScissor(s_gpu.sceneClip, s_gpu.targetScale), firstVertex, 6});
   }
   scene.clip = s_gpu.sceneClip;
-  scene.filtered = s_gpu.sceneFiltered || s_gpu.sceneGround || s_gpu.sceneWater;
+  const bool skyEdge = s_gpu.sceneSkyEdge && s_gpu.sceneHasTerrain && (g_JdnrTerrainGridSize[0] > 1) &&
+                       (g_JdnrTerrainGridSize[1] > 1);
+  scene.filtered = s_gpu.sceneFiltered || s_gpu.sceneGround || s_gpu.sceneWater || skyEdge;
   scene.textureFilter = s_gpu.sceneFiltered;
   scene.battlefield = s_gpu.sceneHasTerrain;
+  scene.mapEdge[0] = skyEdge ? static_cast<float>(g_JdnrTerrainGridSize[0] - 1) : 0.0f;
+  scene.mapEdge[1] = skyEdge ? static_cast<float>(g_JdnrTerrainGridSize[1] - 1) : 0.0f;
+  scene.mapEdge[2] = skyEdge ? kSkyEdgeCells : 0.0f;
   scene.vertices.swap(s_gpu.vertices);
   scene.runs.swap(s_gpu.runs);
   scene.staging.swap(s_gpu.staging);
@@ -2659,7 +2685,7 @@ bool RecordGrafikScene(SDL_GPUCommandBuffer *&commands, const PendingScene &scen
   s_gpu.descriptorWrites++;
   /* (2) */
   RecordSceneRuns(commands, s_grafik.color, true, scene.runs, true,
-                  scene.filtered ? (scene.textureFilter ? 2 : 1) : 0, s_grafik.depth, factor);
+                  scene.filtered ? (scene.textureFilter ? 2 : 1) : 0, scene.mapEdge, s_grafik.depth, factor);
   if (commands == nullptr) {
     return true;
   }
@@ -2717,7 +2743,7 @@ void RecordPendingScene(SDL_GPUCommandBuffer *&commands, const PendingScene &sce
       (s_gpu.targetWidth == s_gpu.frameTargetWidth) && (s_gpu.targetHeight == s_gpu.frameTargetHeight) &&
       !RecordGrafikScene(commands, scene)) {
     RecordSceneRuns(commands, s_gpu.frameTarget, true, scene.runs, true,
-                    scene.filtered ? (scene.textureFilter ? 2 : 1) : 0);
+                    scene.filtered ? (scene.textureFilter ? 2 : 1) : 0, scene.mapEdge);
   }
 }
 

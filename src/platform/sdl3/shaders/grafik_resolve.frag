@@ -14,9 +14,12 @@ layout(set = 3, binding = 0, std140) uniform GrafikResolve {
 };
 layout(location = 0) out vec4 outColor;
 
-float depthAt(ivec2 texel)
+/* The neighbour's depth for the contours; where nothing or only the sky was drawn there (1.0) the centre's own: the
+   edge of the map gets no contour against the sky (the ground has the sky's colour there, a dark line would show). */
+float depthAt(ivec2 texel, float center)
 {
-    return texelFetch(sceneDepth, clamp(texel, clip.xy, clip.zw), 0).r;
+    float depth = texelFetch(sceneDepth, clamp(texel, clip.xy, clip.zw), 0).r;
+    return (depth >= 1.0) ? center : depth;
 }
 
 vec4 outlined(ivec2 texel)
@@ -31,10 +34,10 @@ vec4 outlined(ivec2 texel)
     }
     int radius = params.y;
     /* (2 / c - 1 / a - 1 / b) / (1 / c) for the two neighbours a and b on each axis */
-    float x = center / max(depthAt(texel + ivec2(radius, 0)), 1e-30) +
-              center / max(depthAt(texel - ivec2(radius, 0)), 1e-30);
-    float y = center / max(depthAt(texel + ivec2(0, radius)), 1e-30) +
-              center / max(depthAt(texel - ivec2(0, radius)), 1e-30);
+    float x = center / max(depthAt(texel + ivec2(radius, 0), center), 1e-30) +
+              center / max(depthAt(texel - ivec2(radius, 0), center), 1e-30);
+    float y = center / max(depthAt(texel + ivec2(0, radius), center), 1e-30) +
+              center / max(depthAt(texel - ivec2(0, radius), center), 1e-30);
     float rise = max(2.0 - x, 2.0 - y);
     float edge = smoothstep(0.003, 0.012, rise);
     return vec4(mix(color.rgb, color.rgb * 0.25, edge * 0.85), color.a);
