@@ -41,12 +41,13 @@ Viele Rust-Commits sind selbst Übernahmen aus 1.0.8 Jdnr. Sie sind hier schon d
 | G5 | **Räder drehen sich** (Weasel Jeep, ARV Dingo, AC Wolf, Pionierfahrzeug) | 0068, 0071 | mittel | `grafik.ini` `raeder` |
 | G6 | **Umgebung**: Hänge ohne verzogene Textur, Wasser bewegt sich, Himmel statt Schwarz am Kartenrand, feinere Schatten | 0069 | mittel bis groß | `grafik.ini`, je ein Schalter |
 | G7 | Icons im Forschungs- und Baumenü, Minikarte schärfer | 0061 | mittel | `grafik.ini` |
+| W5 | **Fabriktor**: ein Fahrzeug, das aus der Fabrik kommt, hat Vorfahrt; das Fahrzeug davor tritt zur Seite; niemand setzt in eine Torgasse zurück oder kehrt dorthin zurück; `hintereinander` und `abstand` halten ein ausfahrendes Fahrzeug nicht | 8102a427 (13.12.2026) | mittel | gehört zu `ausweichen` |
 
 Regeln: Ohne Hauptmod Jdnr bleibt alles wie Open Thandor 1.0.8. Jeder Teil ein eigener Commit. Originaldaten werden nie verändert; Zusatzgrafik liegt in einem eigenen Ordner und fehlt sie, gilt die Originalgrafik.
 
 ## Stand der Übernahme
 
-Alles hier ist in der Cloud für Windows gebaut, aber **nicht im Spiel getestet** (dafür braucht es die Spieldaten).
+W1–W4, K1, B1, B2 sind in der Cloud für Windows gebaut, aber **nicht im Spiel getestet**. Seit 13.12.2026 läuft das Spiel in der Cloud mit Jans Spieldaten (wine, Vulkan auf dem Software-Treiber lavapipe, 1280x720): G1, G2, die Teile vom 13.12. (G3a, G4, G6, W5) sind dort in echten Gefechten angesehen bzw. gemessen. Nicht getestet sind: DirectX 12 (die HLSL-Texte sind nur mit zwei HLSL-Übersetzern geprüft, nie auf einer echten Grafikkarte gelaufen), das Tempo auf einer echten Grafikkarte und eine ganze gespielte Partie.
 
 | Nr. | Stand | Was in 1.0.8 Jdnr anders ist als in Rust |
 |---|---|---|
@@ -59,6 +60,12 @@ Alles hier ist in der Cloud für Windows gebaut, aber **nicht im Spiel getestet*
 | B2 | gebaut | Nur im Fenstermodus nötig (im Vollbild fängt 1.0.8 die Maus schon). `SDL_SetWindowMouseGrab`, solange das Fenster vorn ist, kein Fenster des Spielmenüs offen, keine Pause, kein Schlussfilm. |
 | G1 | gebaut | Neue Mod `grafik` (`mods\grafik.ini`, ab Werk an, Gruppe „Bild der Schlacht“), Schalter `glaettung`: jede 3D-Szene wird in eigene Farb- und Tiefenziele doppelter Breite und Höhe gezeichnet (`RecordGrafikScene`, gpu_renderer.cpp), ein Auflöse-Schritt mittelt je 2 x 2 Texel in das Bild. Was unter der Szene liegt, kommt vorher per Blit in das große Ziel. Gilt auch im Netzwerkspiel (nur Anzeige), nie mit „Original Thandor“, nicht im Vergleichsmodus und nicht mit dem Software-Renderer. |
 | G2 | gebaut | Schalter `konturen` im selben Auflöse-Schritt: Laplace von 1/Tiefe, nur die vordere Seite dunkel, etwa 2 Bildpunkte breit (Schwellen wie in Rust). Die Tiefe ist hier die lineare Sichttiefe / 2^32 statt der perspektivischen; auf ebenem Boden bleibt der Wert praktisch 0. Vulkan: SPIR-V aus GLSL (`shaders/grafik_resolve.*`, `tools/grafik/compile_shaders.sh`, im Repo als Header). DirectX 12: das Spiel übersetzt den HLSL-Text beim Start mit `d3dcompiler_47.dll` (fxc gibt es unter Linux nicht). Der Auflöse-Schritt lief in der Cloud mit SDL 3.4.18 auf Vulkan (lavapipe) in einem Testbild richtig; im Spiel nicht getestet. |
+| G3a | gebaut, im Spiel angesehen (13.12.) | Schalter `texturfilter` („Glatte Texturen“): Rust filtert seine Texturen mit dem Sampler der Grafikkarte; hier liegen alle Texturen in einem Atlas, darum filtert der Shader selbst (`shaders/grafik_scene.frag`): bilinear, 5 Stufen (2x2-Mittel auf der CPU, bei durchscheinenden Texturen nach Alpha gewichtet), bis 16 Abtastungen entlang der flachen Richtung. Eine Abtastung verlässt nie den Texturausschnitt ihres Dreiecks. Die hochskalierten Bilder aus Rust (G3) fehlen weiter. |
+| G4 | gebaut, im Spiel angesehen (13.12.) | Schalter `boden` in der neuen Gruppe „Umgebung“. Ursache des Musters hier: Das Original legt das Bodenbild auf jedes Kartendreieck gedreht und gespiegelt (Koordinaten der Boden-Pakettabelle), weil das Bild nicht nahtlos ist. Jetzt bekommt jedes Bodenpaket die Weltkoordinaten seiner Ecken mit (`GraphicsPrimitivePacket.jdnrWorld`), der Renderer baut aus den Bodenzeilen des Originalbilds (ab Zeile 96 von 256) eine nahtlose Kachel (`QueueTileConversion`: große Helligkeitsunterschiede zu drei Vierteln heraus, Ränder überblendet, zwei versetzte Lagen) und der Shader legt sie über die Welt, mit zweiter gedrehter Lage und sanften Helligkeits- und Farbflecken wie `varied_soil` in Rust. Die Übergänge zwischen zwei Böden behalten ihre gezackte Kante aus dem Originalbild. Keine hochskalierten Bodenbilder (Rust: 512/1024), also keine Stufen weich/scharf. |
+| G6 | Wasser und Himmel gebaut, im Spiel angesehen (13.12.); Hänge offen | Schalter `wasser` (zwei Lagen der nahtlosen Wasserkachel treiben gegeneinander, leichtes Glitzern; die Zeit ist die Uhr, auch in der Pause) und `himmel` (dunkles Abendblau hinter dem Kartenrand; unerforschtes Gebiet zeichnet das Original schwarz darüber). „Feinere Schatten“ entfällt: 1.0.8 hat keine Schattenkarten, die Schatten sind Texturen und werden mit `glaettung` und `texturfilter` schon feiner. „Hänge“ (Textur an Steilhängen auch von der Seite) fehlt: dafür braucht der Shader Höhe und Normale je Ecke. |
+| W5 | gebaut, im Spiel gemessen (13.12.) | 1.0.8 Jdnr hatte seit 17s schon `ArmyEvade_FactoryExitRetry` (das Fahrzeug auf dem Torpunkt wird gebeten). Neu aus Rust: Vorfahrt auch vor Fahrzeugen mit Befehl, deren Fahrt nicht vorankommt (`ArmyEvade_IsAdvancing`), und vor allen in der Torgasse (`ArmyEvade_InFactoryDoor`); zur Seite statt entlang der Gasse; kein Zurücksetzen in eine Gasse und keine Rückkehr dorthin (`lines.cpp`); `hintereinander`/`abstand` halten ein ausfahrendes Fahrzeug nicht (`drive_ground.cpp`). Messung mit der Testhilfe `OPEN_THANDOR_DOORTEST` (stellt beim Öffnen des Tors ein zweites Fahrzeug auf den Torpunkt) im Spielstand „Multi Massiver Angriff“, 4 Fabriken: mit alten und neuen Regeln kein Stau, alte Regeln 11,6 / 8,3 / 4,6 / 9,7 s bis draußen, neue 7,5 / 8,3 / 4,6 / 9,7 s; alle Folgefahrzeuge in 4,5 bis 8,3 s. |
+
+Offen aus der Grafik-Mod von Rust: G3 (hochskalierte Texturen, Texturdetail), G5 (Räder), G6 „Hänge“, G7 (Icons, Minikarte), dazu „volle Modelldetails in jeder Entfernung“ und Baumenü-Bilder mit doppelter Pixelzahl.
 
 ## 18o
 
@@ -68,6 +75,7 @@ Seit 08.12.2026 sind `tropfenform` (aus 18n), `tropfenform_ausfahren` und `zweit
 
 ## Reihenfolge
 
-1. W1–W4 (Wegfindung) und B1–B2 (Bedienung)
-2. G1, G2, G4, G5, G6 (Renderer und Spiel)
-3. G3, G7 (Texturen, braucht Zusatzdaten)
+1. W1–W4 (Wegfindung) und B1–B2 (Bedienung): erledigt
+2. G1, G2, G3a, G4, G6 ohne Hänge, W5: erledigt
+3. G6 Hänge, G5 Räder, Modelldetails, Minikarte (Renderer und Spiel)
+4. G3, G7 (Texturen und Icons, braucht Zusatzdaten)
