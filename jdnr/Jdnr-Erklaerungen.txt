@@ -636,6 +636,12 @@ Datei mods\grafik.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       Der Boden flimmert und griesselt beim Fahren der Kamera nicht mehr, nahe Flaechen zeigen keine Kloetzchen.
       Nur mit Vulkan oder DirectX 12. aus = wie im Original (jeder Bildpunkt einzeln, hart).
 
+    Volle Modelldetails in der Ferne   [modelldetails, ab Werk an]
+      Modelldetails (wie in Open Thandor Rust): Das Original zeichnet Einheiten und Gebaeude ab einer Entfernung
+      mit groeberen Modellen (die Entfernung stellt der Detail-Regler der 3D-Einstellungen), Kanonenrohre und
+      Kanten gehen dabei verloren.
+      an = immer das feine Modell, auch weit herausgezoomt. Nur das Bild; kostet etwas Tempo. aus = wie im Original.
+
   Gruppe "Umgebung"   [gruppe_umgebung, ab Werk an]
     Boden, Haenge, Wasser und Himmel.
 

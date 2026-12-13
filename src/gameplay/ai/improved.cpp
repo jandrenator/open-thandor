@@ -200,6 +200,7 @@ struct AiImprovedSettings {
   bool grafikWater;     /* grafik.ini wasser (as in Open Thandor Rust): two layers of the water picture drift */
   bool grafikSky;       /* grafik.ini himmel (as in Open Thandor Rust): a dim evening sky beyond the map edge */
   bool grafikSlopes;    /* grafik.ini haenge (as in Open Thandor Rust): steep ground takes its texture from the side */
+  bool grafikModelDetail; /* grafik.ini modelldetails (as in Open Thandor Rust): models keep their near geometry */
   bool towersOnlyUnits; /* v17i: towers pick units and armed buildings on their own, no other building
                            (AiImproved_TowerSkipsTarget) */
   bool wallsOpen;       /* v17m: walls lower for allied units too; a unit whose march ends at a wall that does not
@@ -307,6 +308,7 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     false,                      /* grafikWater */
     false,                      /* grafikSky */
     false,                      /* grafikSlopes */
+    false,                      /* grafikModelDetail */
     true,                       /* towersOnlyUnits */
     true,                       /* wallsOpen */
     true,                       /* tritiumTempoFix */
@@ -714,6 +716,9 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"haenge")) {
     if (AiImproved_ParseBool(value,&flag)) settings->grafikSlopes = flag;
+  }
+  else if (!strcmp(key,"modelldetails")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->grafikModelDetail = flag;
   }
   else if (!strcmp(key,"tuerme_nur_einheiten") || !strcmp(key,"towers_only_units")) {
     if (AiImproved_ParseBool(value,&flag)) settings->towersOnlyUnits = flag;
@@ -1574,6 +1579,7 @@ void AiImproved_LoadSettings()
     settings.grafikWater = false;
     settings.grafikSky = false;
     settings.grafikSlopes = false;
+    settings.grafikModelDetail = false;
     settings.towersOnlyUnits = false;
     settings.targetChoice = false;
     settings.wallsOpen = false;
@@ -11269,6 +11275,11 @@ bool AiImproved_GrafikSkyActive()
 bool AiImproved_GrafikSlopesActive()
 {
   return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikSlopes && !OriginalMode_IsOn();
+}
+
+bool AiImproved_GrafikModelDetailActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikModelDetail && !OriginalMode_IsOn();
 }
 
 bool AiImproved_KeepAllianceActive()

@@ -146,6 +146,9 @@ bool AiImproved_GrafikWaterActive();
 bool AiImproved_GrafikSkyActive();
 /* "haenge" (with "boden"): steep ground takes the ground picture from the side as well, so it is not stretched */
 bool AiImproved_GrafikSlopesActive();
+/* "modelldetails": models are drawn with their near geometry at every distance (model_draw.cpp); display only, with
+   every renderer */
+bool AiImproved_GrafikModelDetailActive();
 /* v17u: the own core of driving (gameplay/army/drive_own.h), ki.ini "kurven", "warten", "ankommen", "gleiter";
    single player only, never with "Original Thandor", every level */
 bool AiImproved_CurvesActive();

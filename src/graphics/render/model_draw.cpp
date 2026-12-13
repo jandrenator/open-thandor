@@ -12,6 +12,7 @@
 #include <thandor/thandor.h>
 #include <thandor/assets/record_bytes.h>
 #include <thandor/platform/bootstrap/image.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Module data. */
 
@@ -66,8 +67,11 @@ static bool ModelRuntime_ProjectAndDrawNode(ModelRuntimeNode *modelNodeRuntime)
     meshGroupCount = renderView->meshGroupCount;
     meshGroup = &renderView->firstMeshGroupRelativeOffset;
     /* level of detail: the next mesh group beyond g_ModelLodDepthThresholdQ8, the third beyond twice that depth
-       (each group starts with the offset to the next) */
-    if ((uint32_t)g_ModelLodDepthThresholdQ8 < (uint32_t)g_ModelCullViewRelative.z && 1 < meshGroupCount) {
+       (each group starts with the offset to the next). Open Thandor Jdnr, mod "grafik", "modelldetails" (from Open
+       Thandor Rust): the first group, the near geometry, at every distance - the coarser groups lose gun barrels
+       and edges, which shows on today's screens. */
+    if (!AiImproved_GrafikModelDetailActive() &&
+        (uint32_t)g_ModelLodDepthThresholdQ8 < (uint32_t)g_ModelCullViewRelative.z && 1 < meshGroupCount) {
       meshGroup = Asset_RecordAt<ModelMeshGroupRelativeOffset>(meshGroup,*meshGroup);
       if ((uint32_t)g_ModelLodDepthThresholdQ8 < (uint32_t)(g_ModelCullViewRelative.z >> 1) &&
           2 < meshGroupCount) {

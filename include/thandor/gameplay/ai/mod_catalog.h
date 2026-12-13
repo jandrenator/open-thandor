@@ -406,6 +406,8 @@ inline const ModSetting s_grafik_bild[] = {
      "Konturen (aus Open Thandor Rust): an = wo etwas vor etwas Entfernterem steht (Einheiten, Gebaeude, Baeume,\nHuegelkanten), bekommt die vordere Seite einen dunklen Rand von etwa 2 Bildpunkten. So heben sich\nEinheiten besser vom Boden ab. Nur auf dem Schlachtfeld (nicht im Menue-Raum) und nur mit Vulkan\noder DirectX 12. aus = wie im Original."},
     {"texturfilter","Glatte Texturen",ModKind::Switch,nullptr,"an","aus",
      "Glatte Texturen (wie in Open Thandor Rust): an = die Bilder auf Boden, Einheiten und Gebaeuden werden weich\nzwischen ihren Bildpunkten ueberblendet und in der Ferne in kleineren Stufen gezeichnet (bis 16-fach anisotrop).\nDer Boden flimmert und griesselt beim Fahren der Kamera nicht mehr, nahe Flaechen zeigen keine Kloetzchen.\nNur mit Vulkan oder DirectX 12. aus = wie im Original (jeder Bildpunkt einzeln, hart)."},
+    {"modelldetails","Volle Modelldetails in der Ferne",ModKind::Switch,nullptr,"an","aus",
+     "Modelldetails (wie in Open Thandor Rust): Das Original zeichnet Einheiten und Gebaeude ab einer Entfernung\nmit groeberen Modellen (die Entfernung stellt der Detail-Regler der 3D-Einstellungen), Kanonenrohre und\nKanten gehen dabei verloren.\nan = immer das feine Modell, auch weit herausgezoomt. Nur das Bild; kostet etwas Tempo. aus = wie im Original."},
 };
 
 /* Jdnr (as the mod "Grafik" of Open Thandor Rust, "Boden" and "Umgebung"): what the SDL_GPU renderer changes in the
@@ -422,7 +424,7 @@ inline const ModSetting s_grafik_umgebung[] = {
 };
 
 inline const ModGroup s_grafik_groups[] = {
-    {"bild","Bild der Schlacht","Wie fein die Schlacht gezeichnet wird.",true,s_grafik_bild,3},
+    {"bild","Bild der Schlacht","Wie fein die Schlacht gezeichnet wird.",true,s_grafik_bild,4},
     {"umgebung","Umgebung","Boden, Haenge, Wasser und Himmel.",true,s_grafik_umgebung,4},
 };
 
