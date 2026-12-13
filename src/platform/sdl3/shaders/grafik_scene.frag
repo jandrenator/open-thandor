@@ -19,6 +19,10 @@
    wide and a gentle change of brightness and tint follows over still larger areas (varied_soil of Open Thandor
    Rust's world.wgsl). The alpha (the ragged edge of the blend packets) still comes from the packet's own texture.
 
+   Slopes ("haenge", inSlope not 0). The ground picture lies on the map from above, so on steep ground it is drawn
+   out into long streaks. There the picture is also laid on from the two sides (world Y/Z and X/Z) and the three are
+   mixed by the ground's normal (terrain_color of world.wgsl): the grain stays as fine as on level ground.
+
    Water (flag 14). Two layers of the water tile drift against each other; their mix keeps the contrast of one, and
    where both are bright the water glints a little (water_color of world.wgsl). uFilter.z is the time in seconds.
 
@@ -32,8 +36,9 @@ layout(location = 0) in vec2 inTexel;
 layout(location = 1) in vec4 inColor;
 layout(location = 2) flat in uvec4 inAtlas;
 layout(location = 3) flat in vec4 inBounds;
-layout(location = 4) in vec2 inWorld;
+layout(location = 4) in vec3 inWorld;
 layout(location = 5) flat in uvec4 inTile;
+layout(location = 6) in vec2 inSlope; /* X and Y of the ground's unit normal (0: level) */
 
 layout(location = 0) out vec4 outColor;
 
@@ -175,6 +180,33 @@ vec3 Soil(vec2 world, vec2 worldX, vec2 worldY, ivec2 origin, ivec2 mask)
     return max(color, vec3(0.0)) * (0.93 + tone * 0.14) * (vec3(1.0) + tint * vec3(0.05, 0.0, -0.05));
 }
 
+/* The ground's colour on a slope: the soil seen from above and from the two sides, mixed by the fourth power of the
+   normal's parts (planes of world.wgsl land_surface); nearly level ground takes the one from above alone. */
+vec3 SoilOnSlope(vec3 world, vec3 worldX, vec3 worldY, vec2 slope, ivec2 origin, ivec2 mask)
+{
+    vec3 normal = vec3(slope, sqrt(max(1.0 - dot(slope, slope), 0.0)));
+    vec3 planes = normal * normal;
+    planes = max(planes * planes - vec3(0.02), vec3(0.0));
+    planes /= max(planes.x + planes.y + planes.z, 0.00001);
+    if (planes.z >= 0.98) {
+        return Soil(world.xy, worldX.xy, worldY.xy, origin, mask);
+    }
+    vec3 color = vec3(0.0);
+    if (planes.x > 0.0) {
+        color += Soil(world.yz, worldX.yz, worldY.yz, origin, mask) * planes.x;
+    }
+    if (planes.y > 0.0) {
+        color += Soil(world.xz, worldX.xz, worldY.xz, origin, mask) * planes.y;
+    }
+    if (planes.z > 0.0) {
+        color += Soil(world.xy, worldX.xy, worldY.xy, origin, mask) * planes.z;
+    }
+    /* a mix of pictures that do not match is duller than each of them: spread it around the picture's mean again
+       (as Soil does for its two layers) */
+    vec3 mean = Bilinear(world.xy * kTexelsPerUnit, kNoBounds, origin, LastLevelOf(mask), mask, false).rgb;
+    return max(mean + (color - mean) / max(sqrt(dot(planes, planes)), 0.6), vec3(0.0));
+}
+
 vec3 Water(vec2 world, vec2 worldX, vec2 worldY, ivec2 origin, ivec2 mask)
 {
     float seconds = uFilter.z;
@@ -199,8 +231,8 @@ void main()
     /* the steps to the next pixel, taken before any branch */
     vec2 stepX = dFdx(inTexel);
     vec2 stepY = dFdy(inTexel);
-    vec2 worldX = dFdx(inWorld);
-    vec2 worldY = dFdy(inWorld);
+    vec3 worldX = dFdx(inWorld);
+    vec3 worldY = dFdy(inWorld);
     vec4 color = inColor;
     if (inAtlas.z != kUntextured) {
         uint flags = inAtlas.w;
@@ -210,7 +242,7 @@ void main()
         ivec2 tileMask = ivec2(int(inTile.z), int(inTile.w & kHeightMaskBits));
         vec4 texel = vec4(1.0);
         if ((flags & kFlagWater) != 0u) {
-            texel.rgb = Water(inWorld, worldX, worldY, tileOrigin, tileMask);
+            texel.rgb = Water(inWorld.xy, worldX.xy, worldY.xy, tileOrigin, tileMask);
         }
         else {
             if ((flags & kFlagOpaqueTile) == 0u) {
@@ -223,7 +255,7 @@ void main()
                 }
             }
             if ((flags & kFlagGround) != 0u) {
-                texel.rgb = Soil(inWorld, worldX, worldY, tileOrigin, tileMask);
+                texel.rgb = SoilOnSlope(inWorld, worldX, worldY, inSlope, tileOrigin, tileMask);
             }
         }
         color *= texel;

@@ -105,7 +105,7 @@ struct SceneVertexInput {
     float4 colorBgra : TEXCOORD2;
     uint4 atlas : TEXCOORD3;
     float4 bounds : TEXCOORD4;
-    int2 world : TEXCOORD5;
+    int4 world : TEXCOORD5;
     uint4 tile : TEXCOORD6;
 };
 
@@ -115,8 +115,9 @@ struct SceneVertexOutput {
     float4 color : TEXCOORD1;
     nointerpolation uint4 atlas : TEXCOORD2;
     nointerpolation float4 bounds : TEXCOORD3;
-    float2 world : TEXCOORD4;
+    float3 world : TEXCOORD4;
     nointerpolation uint4 tile : TEXCOORD5;
+    float2 slope : TEXCOORD6;
 };
 
 SceneVertexOutput GrafikSceneVertex(SceneVertexInput input)
@@ -127,8 +128,9 @@ SceneVertexOutput GrafikSceneVertex(SceneVertexInput input)
     output.color = input.colorBgra.zyxw;
     output.atlas = input.atlas;
     output.bounds = input.bounds;
-    output.world = float2(input.world) / 128.0;
+    output.world = float3(input.world.xyz) / 128.0;
     output.tile = input.tile;
+    output.slope = float2(float((input.world.w << 24) >> 24), float(input.world.w >> 8)) / 127.0;
     return output;
 }
 
@@ -243,6 +245,29 @@ float3 Soil(float2 world, float2 worldX, float2 worldY, int2 origin, int2 mask)
            (float3(1.0, 1.0, 1.0) + tint * float3(0.05, 0.0, -0.05));
 }
 
+float3 SoilOnSlope(float3 world, float3 worldX, float3 worldY, float2 slope, int2 origin, int2 mask)
+{
+    float3 normal = float3(slope, sqrt(max(1.0 - dot(slope, slope), 0.0)));
+    float3 planes = normal * normal;
+    planes = max(planes * planes - float3(0.02, 0.02, 0.02), float3(0.0, 0.0, 0.0));
+    planes /= max(planes.x + planes.y + planes.z, 0.00001);
+    if (planes.z >= 0.98) {
+        return Soil(world.xy, worldX.xy, worldY.xy, origin, mask);
+    }
+    float3 color = float3(0.0, 0.0, 0.0);
+    if (planes.x > 0.0) {
+        color += Soil(world.yz, worldX.yz, worldY.yz, origin, mask) * planes.x;
+    }
+    if (planes.y > 0.0) {
+        color += Soil(world.xz, worldX.xz, worldY.xz, origin, mask) * planes.y;
+    }
+    if (planes.z > 0.0) {
+        color += Soil(world.xy, worldX.xy, worldY.xy, origin, mask) * planes.z;
+    }
+    float3 mean = Bilinear(world.xy * kTexelsPerUnit, kNoBounds, origin, LastLevelOf(mask), mask, false).rgb;
+    return max(mean + (color - mean) / max(sqrt(dot(planes, planes)), 0.6), float3(0.0, 0.0, 0.0));
+}
+
 float3 Water(float2 world, float2 worldX, float2 worldY, int2 origin, int2 mask)
 {
     float seconds = g_Filter.z;
@@ -267,8 +292,8 @@ float4 Shade(SceneVertexOutput input)
 {
     float2 stepX = ddx(input.texel);
     float2 stepY = ddy(input.texel);
-    float2 worldX = ddx(input.world);
-    float2 worldY = ddy(input.world);
+    float3 worldX = ddx(input.world);
+    float3 worldY = ddy(input.world);
     float4 color = input.color;
     if (input.atlas.z != 0xFFFFu) {
         uint flags = input.atlas.w;
@@ -278,7 +303,7 @@ float4 Shade(SceneVertexOutput input)
         int2 tileMask = int2(int(input.tile.z), int(input.tile.w & 0x0FFFu));
         float4 texel = float4(1.0, 1.0, 1.0, 1.0);
         if ((flags & 0x4000u) != 0u) {
-            texel.rgb = Water(input.world, worldX, worldY, tileOrigin, tileMask);
+            texel.rgb = Water(input.world.xy, worldX.xy, worldY.xy, tileOrigin, tileMask);
         }
         else {
             if ((flags & 0x8000u) == 0u) {
@@ -291,7 +316,7 @@ float4 Shade(SceneVertexOutput input)
                 }
             }
             if ((flags & 0x2000u) != 0u) {
-                texel.rgb = Soil(input.world, worldX, worldY, tileOrigin, tileMask);
+                texel.rgb = SoilOnSlope(input.world, worldX, worldY, input.slope, tileOrigin, tileMask);
             }
         }
         color *= texel;

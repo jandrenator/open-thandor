@@ -199,6 +199,7 @@ struct AiImprovedSettings {
                            triangles' mirrored texture coordinates, with a second layer and soft tone changes */
   bool grafikWater;     /* grafik.ini wasser (as in Open Thandor Rust): two layers of the water picture drift */
   bool grafikSky;       /* grafik.ini himmel (as in Open Thandor Rust): a dim evening sky beyond the map edge */
+  bool grafikSlopes;    /* grafik.ini haenge (as in Open Thandor Rust): steep ground takes its texture from the side */
   bool towersOnlyUnits; /* v17i: towers pick units and armed buildings on their own, no other building
                            (AiImproved_TowerSkipsTarget) */
   bool wallsOpen;       /* v17m: walls lower for allied units too; a unit whose march ends at a wall that does not
@@ -305,6 +306,7 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     false,                      /* grafikGround */
     false,                      /* grafikWater */
     false,                      /* grafikSky */
+    false,                      /* grafikSlopes */
     true,                       /* towersOnlyUnits */
     true,                       /* wallsOpen */
     true,                       /* tritiumTempoFix */
@@ -709,6 +711,9 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"himmel")) {
     if (AiImproved_ParseBool(value,&flag)) settings->grafikSky = flag;
+  }
+  else if (!strcmp(key,"haenge")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->grafikSlopes = flag;
   }
   else if (!strcmp(key,"tuerme_nur_einheiten") || !strcmp(key,"towers_only_units")) {
     if (AiImproved_ParseBool(value,&flag)) settings->towersOnlyUnits = flag;
@@ -1568,6 +1573,7 @@ void AiImproved_LoadSettings()
     settings.grafikGround = false;
     settings.grafikWater = false;
     settings.grafikSky = false;
+    settings.grafikSlopes = false;
     settings.towersOnlyUnits = false;
     settings.targetChoice = false;
     settings.wallsOpen = false;
@@ -11258,6 +11264,11 @@ bool AiImproved_GrafikWaterActive()
 bool AiImproved_GrafikSkyActive()
 {
   return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikSky && !OriginalMode_IsOn();
+}
+
+bool AiImproved_GrafikSlopesActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikSlopes && !OriginalMode_IsOn();
 }
 
 bool AiImproved_KeepAllianceActive()

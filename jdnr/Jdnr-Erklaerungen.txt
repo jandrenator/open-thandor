@@ -637,13 +637,19 @@ Datei mods\grafik.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       Nur mit Vulkan oder DirectX 12. aus = wie im Original (jeder Bildpunkt einzeln, hart).
 
   Gruppe "Umgebung"   [gruppe_umgebung, ab Werk an]
-    Boden, Wasser und Himmel.
+    Boden, Haenge, Wasser und Himmel.
 
     Boden ohne Spiegelmuster   [boden, ab Werk an]
       Boden (wie in Open Thandor Rust): Das Original legt das Bodenbild auf jedes Dreieck der Karte gedreht und
       gespiegelt, darum sieht man ueberall dieselben Sterne und Sechsecke. an = der Boden wird durchgehend ueber die
       Karte gelegt, eine zweite gedrehte Lage blendet grossflaechig ein und sanfte Helligkeits- und Farbflecken
       nehmen das Kachelraster weg. Nur mit Vulkan oder DirectX 12. aus = wie im Original.
+
+    Haenge ohne verzogenes Bild   [haenge, ab Werk an]
+      Haenge (wie in Open Thandor Rust): Das Original legt das Bodenbild von oben auf die Karte, an steilen Haengen
+      und Klippen wird es darum zu langen Streifen verzogen. an = steiler Boden nimmt das Bild auch von der Seite,
+      die Koernung bleibt ueberall gleich fein. Wirkt nur zusammen mit "Boden ohne Spiegelmuster". Nur mit
+      Vulkan oder DirectX 12. aus = verzogen wie im Original.
 
     Wasser bewegt sich   [wasser, ab Werk an]
       Wasser (wie in Open Thandor Rust): an = zwei Lagen des Wasserbildes treiben langsam gegeneinander, wo beide

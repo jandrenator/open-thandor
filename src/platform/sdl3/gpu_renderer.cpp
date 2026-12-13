@@ -157,15 +157,26 @@ struct GpuVertex {
   float boundsMaxU;
   float boundsMaxV;
   /* Jdnr Grafik, terrain tiles (attributes 5 and 6 of the scene pipelines): the corner's world position in 1/128
-     world units and the terrain tile's place in the atlas with its wrap masks; 0 for every other packet */
+     world units, the slope of the ground there ("haenge": the X and Y of its unit normal x 127 in the low and the
+     high byte, 0 = level) and the terrain tile's place in the atlas with its wrap masks; 0 for every other packet */
   int16_t worldX;
   int16_t worldY;
+  int16_t worldZ;
+  int16_t slope;
   uint16_t tileX;
   uint16_t tileY;
   uint16_t tileWidthMask;
   uint16_t tileHeightMask;
 };
-static_assert(sizeof(GpuVertex) == 64);
+static_assert(sizeof(GpuVertex) == 68);
+
+/* Jdnr Grafik, "haenge": the ground at a point of the map - its height in world units and the X and Y of its unit
+   normal (GroundAt). */
+struct GroundPoint {
+  float z;
+  float normalX;
+  float normalY;
+};
 
 /* The terrain tile of a ground or water packet (AppendPacket): its atlas place and wrap masks, and the flags that
    go into the height mask. flags 0: no tile, the packet is drawn from its own texture. */
@@ -175,6 +186,7 @@ struct PacketTile {
   uint16_t widthMask = 0;
   uint16_t heightMask = 0;
   uint16_t flags = 0;
+  bool slopes = false; /* "haenge": the corners get the ground's height and slope */
 };
 
 enum GpuPipelineIndex : int {
@@ -336,6 +348,12 @@ struct GpuState {
   bool sceneWater = false;
   bool sceneSky = false;
   bool sceneSkyEdge = false; /* the scene pipelines are there: the terrain fades into the sky's colour */
+  bool sceneSlopes = false;  /* "haenge" with "boden": the ground packets carry height and slope */
+  /* "haenge": height and slope of the field grid's vertices, worked out once per scene (stamp = sceneSerial) */
+  std::vector<GroundPoint> groundPoints;
+  std::vector<uint32_t> groundStamps;
+  int groundWidth = 0;
+  int groundHeight = 0;
   bool sceneHasTerrain = false;
   int loggedTerrain = -1;
   SDL_GPUSampler *sampler = nullptr;
@@ -1115,6 +1133,8 @@ GpuVertex SoftwareVertexAt(const SoftwareTriangleSetup &setup, const SoftwarePoi
   vertex.boundsMaxV = 0.0f;
   vertex.worldX = 0;
   vertex.worldY = 0;
+  vertex.worldZ = 0;
+  vertex.slope = 0;
   vertex.tileX = 0;
   vertex.tileY = 0;
   vertex.tileWidthMask = 0;
@@ -1228,6 +1248,112 @@ double PacketTexel(int coordinate, uint32_t sizeLog2) noexcept
    packet builders), so the GPU interpolates U/V and colour perspective-correctly instead of affinely. The pixel
    grid is the software rasterizer's (sample point (px + 1, py) = GPU pixel centre (px + 0.5, py + 0.5)), so the
    picture lines up with the overlays the CPU draws afterwards. Always appends three vertices. */
+/* --- Jdnr Grafik, "haenge" (from Open Thandor Rust) ---------------------------------------------------------
+   Steep ground takes the ground picture from the side as well (grafik_scene.frag SoilOnSlope), which needs the
+   height and the smooth normal of the ground at every corner of a ground packet. The packets have no room for them;
+   they are read from the field grid the terrain pass is drawing (g_JdnrTerrainGrid, set by
+   TerrainProjectedGrid_TransformShadeAndQueue in the same pass, under the same render lock as the packets'
+   textures). The grid is a lattice of equilateral triangles: cell (column, row) lies at world
+   X = column * 0x901 + row * 0x480, Y = row * -1999 (Q12). */
+
+constexpr double kGridColumnStepX = 2305.0 / 4096.0;
+constexpr double kGridRowStepX = 1152.0 / 4096.0;
+constexpr double kGridRowStepY = -1999.0 / 4096.0;
+
+/* Height and normal of the grid vertex (column, row), clamped into the grid: the gradient is the least-squares fit
+   through the six neighbours of the lattice (along the columns, the rows and the cells' diagonals). */
+GroundPoint GroundAtVertex(const FieldGridAsset *grid, int column, int row) noexcept
+{
+  const int width = s_gpu.groundWidth;
+  const int height = s_gpu.groundHeight;
+  column = std::clamp(column, 0, width - 1);
+  row = std::clamp(row, 0, height - 1);
+  const size_t index = static_cast<size_t>(row) * width + column;
+  if (s_gpu.groundStamps[index] == s_gpu.sceneSerial) {
+    return s_gpu.groundPoints[index];
+  }
+  auto heightAt = [&](int c, int r) {
+    c = std::clamp(c, 0, width - 1);
+    r = std::clamp(r, 0, height - 1);
+    return static_cast<double>(grid->cells[static_cast<size_t>(r) * width + c].terrainHeight) / 4096.0;
+  };
+  const double alongColumns = heightAt(column + 1, row) - heightAt(column - 1, row);
+  const double alongRows = heightAt(column, row + 1) - heightAt(column, row - 1);
+  const double alongDiagonal = heightAt(column + 1, row - 1) - heightAt(column - 1, row + 1);
+  const double scale = 1.0 / (3.0 * kGridColumnStepX * kGridColumnStepX);
+  const double gradientX = (alongColumns * kGridColumnStepX + alongRows * kGridRowStepX +
+                            alongDiagonal * (kGridColumnStepX - kGridRowStepX)) * scale;
+  const double gradientY = (alongRows - alongDiagonal) * kGridRowStepY * scale;
+  const double length = std::sqrt(gradientX * gradientX + gradientY * gradientY + 1.0);
+  const GroundPoint point{static_cast<float>(heightAt(column, row)), static_cast<float>(-gradientX / length),
+                          static_cast<float>(-gradientY / length)};
+  s_gpu.groundPoints[index] = point;
+  s_gpu.groundStamps[index] = s_gpu.sceneSerial;
+  return point;
+}
+
+/* The ground at a packet corner (world X and Y in 1/128 world units, as the packets carry them). Nearly every corner
+   is a grid vertex; a corner made by clipping lies inside a grid triangle and is interpolated between its three
+   vertices. False without a grid (nothing is written then). */
+bool GroundAt(int worldX, int worldY, GroundPoint *point) noexcept
+{
+  const FieldGridAsset *grid = g_JdnrTerrainGrid;
+  if (grid == nullptr) {
+    return false;
+  }
+  const int width = static_cast<int>(grid->gridWidth);
+  const int height = static_cast<int>(grid->gridHeight);
+  if ((width < 2) || (height < 2)) {
+    return false;
+  }
+  if ((width != s_gpu.groundWidth) || (height != s_gpu.groundHeight)) {
+    s_gpu.groundWidth = width;
+    s_gpu.groundHeight = height;
+    s_gpu.groundPoints.assign(static_cast<size_t>(width) * height, GroundPoint{0.0f, 0.0f, 0.0f});
+    s_gpu.groundStamps.assign(static_cast<size_t>(width) * height, ~s_gpu.sceneSerial);
+  }
+  /* the packets' coordinates dropped five bits of the Q12 position: the middle of what they can stand for */
+  const double row = (worldY * 32.0 + 16.0) / -1999.0;
+  const double column = (worldX * 32.0 + 16.0 - row * 1152.0) / 2305.0;
+  const double nearestRow = std::floor(row + 0.5);
+  const double nearestColumn = std::floor(column + 0.5);
+  if ((std::fabs(row - nearestRow) < 0.02) && (std::fabs(column - nearestColumn) < 0.02)) {
+    *point = GroundAtVertex(grid, static_cast<int>(nearestColumn), static_cast<int>(nearestRow));
+    return true;
+  }
+  const double firstRow = std::floor(row);
+  const double firstColumn = std::floor(column);
+  const double u = column - firstColumn;
+  const double v = row - firstRow;
+  const int c = static_cast<int>(firstColumn);
+  const int r = static_cast<int>(firstRow);
+  /* a cell's two triangles share the short diagonal from (c + 1, r) to (c, r + 1) */
+  const GroundPoint right = GroundAtVertex(grid, c + 1, r);
+  const GroundPoint below = GroundAtVertex(grid, c, r + 1);
+  GroundPoint third;
+  double weightRight;
+  double weightBelow;
+  double weightThird;
+  if (u + v <= 1.0) {
+    third = GroundAtVertex(grid, c, r);
+    weightRight = u;
+    weightBelow = v;
+    weightThird = 1.0 - u - v;
+  }
+  else {
+    third = GroundAtVertex(grid, c + 1, r + 1);
+    weightRight = 1.0 - v;
+    weightBelow = 1.0 - u;
+    weightThird = u + v - 1.0;
+  }
+  point->z = static_cast<float>(right.z * weightRight + below.z * weightBelow + third.z * weightThird);
+  point->normalX =
+      static_cast<float>(right.normalX * weightRight + below.normalX * weightBelow + third.normalX * weightThird);
+  point->normalY =
+      static_cast<float>(right.normalY * weightRight + below.normalY * weightBelow + third.normalY * weightThird);
+  return true;
+}
+
 Uint32 AppendSmoothTriangle(const GraphicsPrimitivePacket *packet, const AtlasSlot &slot, uint16_t widthMask,
                             uint16_t heightMask, const PacketTile &tile) noexcept
 {
@@ -1278,6 +1404,15 @@ Uint32 AppendSmoothTriangle(const GraphicsPrimitivePacket *packet, const AtlasSl
     const bool world = (tile.flags != 0) || ((tile.heightMask & kTileFlagSkyEdge) != 0);
     vertex.worldX = world ? packet->jdnrWorld[corner * 2] : int16_t{0};
     vertex.worldY = world ? packet->jdnrWorld[corner * 2 + 1] : int16_t{0};
+    vertex.worldZ = 0;
+    vertex.slope = 0;
+    GroundPoint ground;
+    if (tile.slopes && GroundAt(vertex.worldX, vertex.worldY, &ground)) {
+      vertex.worldZ = static_cast<int16_t>(std::clamp(std::lround(ground.z * 128.0f), -32767L, 32767L));
+      const int normalX = std::clamp(static_cast<int>(std::lround(ground.normalX * 127.0f)), -127, 127);
+      const int normalY = std::clamp(static_cast<int>(std::lround(ground.normalY * 127.0f)), -127, 127);
+      vertex.slope = static_cast<int16_t>(static_cast<uint16_t>((normalX & 0xFF) | ((normalY & 0xFF) << 8)));
+    }
     vertex.tileX = tile.x;
     vertex.tileY = tile.y;
     vertex.tileWidthMask = tile.widthMask;
@@ -1331,6 +1466,7 @@ void AppendPacket(const GraphicsPrimitivePacket *packet, const SDL_Rect &scissor
         tile.flags = water ? kSceneFlagWater
                            : static_cast<uint16_t>(kSceneFlagGround |
                                                    ((kind == GPU_RUN_OPAQUE) ? kSceneFlagOpaqueTile : 0));
+        tile.slopes = soil && s_gpu.sceneSlopes;
         heightMask |= tile.flags;
       }
     }
@@ -1519,12 +1655,14 @@ void DecideTerrainEffects() noexcept
   s_gpu.sceneWater = waterWanted && pipelines;
   s_gpu.sceneSky = skyWanted; /* without the scene pipelines the sky is still drawn, the ground ends black */
   s_gpu.sceneSkyEdge = skyWanted && pipelines;
+  s_gpu.sceneSlopes = s_gpu.sceneGround && AiImproved_GrafikSlopesActive(); /* the slopes use the ground's tile */
   const int state = (s_gpu.sceneGround ? 1 : 0) | (s_gpu.sceneWater ? 2 : 0) | (s_gpu.sceneSky ? 4 : 0) |
-                    (((groundWanted || waterWanted) && !pipelines) ? 8 : 0);
+                    (((groundWanted || waterWanted) && !pipelines) ? 8 : 0) | (s_gpu.sceneSlopes ? 16 : 0);
   if (state != s_gpu.loggedTerrain) {
     s_gpu.loggedTerrain = state;
-    Thandor_Log("Jdnr Grafik: Boden ohne Spiegelmuster %s, bewegtes Wasser %s, Himmel %s%s",
-                s_gpu.sceneGround ? "an" : "aus", s_gpu.sceneWater ? "an" : "aus", s_gpu.sceneSky ? "an" : "aus",
+    Thandor_Log("Jdnr Grafik: Boden ohne Spiegelmuster %s, Haenge %s, bewegtes Wasser %s, Himmel %s%s",
+                s_gpu.sceneGround ? "an" : "aus", s_gpu.sceneSlopes ? "an" : "aus", s_gpu.sceneWater ? "an" : "aus",
+                s_gpu.sceneSky ? "an" : "aus",
                 ((state & 8) != 0) ? " (Boden/Wasser gewuenscht, aber nicht moeglich)" : "");
   }
 }
@@ -1545,7 +1683,7 @@ bool CreateScenePipelines(SDL_GPUShader *vertexShader, SDL_GPUShader *fragmentSh
       {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(GpuVertex, colorArgb)},
       {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT4, offsetof(GpuVertex, atlasX)},
       {4, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(GpuVertex, boundsMinU)},
-      {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT2, offsetof(GpuVertex, worldX)},
+      {5, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4, offsetof(GpuVertex, worldX)},
       {6, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT4, offsetof(GpuVertex, tileX)},
   };
 
@@ -2147,7 +2285,9 @@ void GpuRenderer_SetViewportAndClearDepth(GraphicsScreenCoordinate clipMaxY, Gra
   s_gpu.sceneWater = false;
   s_gpu.sceneSky = false;
   s_gpu.sceneSkyEdge = false;
+  s_gpu.sceneSlopes = false;
   s_gpu.sceneHasTerrain = false;
+  g_JdnrTerrainGrid = nullptr; /* "haenge": only the grid the terrain pass of this scene draws is read */
   if (s_gpu.sceneOpen) {
     DecideTerrainEffects();
   }

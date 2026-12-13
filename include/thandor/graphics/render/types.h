@@ -219,6 +219,12 @@ struct GraphicsPrimitivePacket {
    Y = row * -1999 (Q12, PckCodec_GenerateFieldGridWorldCoordinates). */
 extern int g_JdnrTerrainGridSize[2];
 
+/* Open Thandor Jdnr, mod "grafik" ("haenge"): the field grid whose terrain is being queued, for the SDL_GPU renderer,
+   which reads the height and the slope of the ground at the packets' corners from it while it takes the packets of
+   the same pass (gpu_renderer.cpp GroundAt). The renderer forgets it when a scene starts. */
+struct FieldGridAsset;
+extern const FieldGridAsset *g_JdnrTerrainGrid;
+
 /* GraphicsPrimitivePacket.jdnrSurface */
 enum GraphicsPacketSurface : uint8_t {
     GRAPHICS_PACKET_SURFACE_MODEL = 0,  /* a model's triangle (units, buildings, effects, shadows) */
