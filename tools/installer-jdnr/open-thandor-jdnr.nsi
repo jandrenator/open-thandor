@@ -4,7 +4,9 @@
 ;                     alle Mods. Das Programm heisst ThJaNDoR.exe, damit es eine vorhandene thandor.exe (z. B.
 ;                     das originale Open Thandor 1.0.8) nie ueberschreibt, auch im selben Ordner nicht.
 ;                     Vorhandene Dateien (Spieldaten, thandor.exe, eigene Einstellungen) bleiben immer, wie sie sind.
-; Update (/DUPDATE):  nur ThJaNDoR.exe, ThJaNDoR.sym, Erklaerungen und neue Mod-Dateien. Ein paar MB, wie ein Patch.
+; Patch (/DUPDATE):   ohne Spieldaten, wie der Patch von Open Thandor: ThJaNDoR.exe, ThJaNDoR.sym, Erklaerungen und
+;                     Mods in einen vorhandenen Thandor-Ordner (mit DATEN.PCK) oder eine ThJaNDoR-Installation.
+;                     Ein paar MB; darf auf GitHub (enthaelt keine Daten des Originalspiels).
 ;
 ; Bauen: tools/installer-jdnr/build.sh (DATEN=<Ordner mit den Spieldaten> fuer das Setup).
 ; Das Setup enthaelt die Daten des Originalspiels: nur fuer den eigenen Gebrauch, nicht weitergeben.
@@ -46,9 +48,9 @@ ManifestDPIAware true
 !include "x64.nsh"
 
 !ifdef UPDATE
-  Name "${PRODUKT} - Update ${STAND}"
-  OutFile "${OUTDIR}\ThJaNDoR-Update-${STAND}.exe"
-  BrandingText "${LANGNAME} - Update ${STAND}"
+  Name "${PRODUKT} - Patch ${STAND}"
+  OutFile "${OUTDIR}\ThJaNDoR-Patch-${STAND}.exe"
+  BrandingText "${LANGNAME} - Patch ${STAND}"
 !else
   Name "${PRODUKT}"
   OutFile "${OUTDIR}\ThJaNDoR-Setup-${STAND}.exe"
@@ -85,8 +87,8 @@ Var DatenVorhanden   ; 1 = im Zielordner lagen schon Spieldaten (DATEN.PCK) vor 
 ; Seiten
 
 !ifdef UPDATE
-  !define MUI_WELCOMEPAGE_TITLE "${PRODUKT}$\r$\nUpdate ${STAND}"
-  !define MUI_WELCOMEPAGE_TEXT "Dieses kleine Update bringt eine vorhandene Installation von ${LANGNAME} auf den Stand vom ${STAND}.$\r$\n$\r$\nErsetzt werden nur ${EXE}, ${SYM} und die Erklärungen. Neue Mod-Dateien kommen dazu; deine Einstellungen, deine Spielstände, die Spieldaten und eine thandor.exe im selben Ordner bleiben, wie sie sind. Die bisherige ${EXE} wird gesichert.$\r$\n$\r$\nBitte beende das Spiel, bevor du fortfährst."
+  !define MUI_WELCOMEPAGE_TITLE "${PRODUKT}$\r$\nPatch ${STAND}"
+  !define MUI_WELCOMEPAGE_TEXT "Dieser Patch macht eine vorhandene Thandor-Installation zu ${LANGNAME} (Open Thandor 1.0.8 mit der Jdnr-KI und allen Mods), oder bringt ThJaNDoR auf den Stand vom ${STAND}.$\r$\n$\r$\nDas Programm kommt als ${EXE} dazu. Eine vorhandene thandor.exe, die Spieldaten, deine Einstellungen und Spielstände bleiben, wie sie sind. Vorhandene Mod-Dateien (deine Werte) werden nicht überschrieben.$\r$\n$\r$\nDu brauchst eine installierte Vollversion von Thandor. Bitte beende das Spiel, bevor du fortfährst."
 !else
   !define MUI_WELCOMEPAGE_TITLE "${PRODUKT}$\r$\nStand ${STAND}"
   !define MUI_WELCOMEPAGE_TEXT "Dieses Setup installiert das komplette Spiel: Thandor - Die Invasion mit allen Spieldaten, dazu Open Thandor 1.0.8 mit der Jdnr-KI und allen Mods als ${EXE}.$\r$\n$\r$\nDas Programm heißt ${EXE}, damit eine vorhandene thandor.exe (z. B. das originale Open Thandor 1.0.8) nie überschrieben wird. Vorhandene Spieldaten und Einstellungen im Zielordner bleiben ebenfalls, wie sie sind.$\r$\n$\r$\nDas Spiel läuft von jedem Laufwerk (C:, D:, ...).$\r$\n$\r$\nBitte beende Thandor, bevor du fortfährst."
@@ -94,9 +96,9 @@ Var DatenVorhanden   ; 1 = im Zielordner lagen schon Spieldaten (DATEN.PCK) vor 
 !insertmacro MUI_PAGE_WELCOME
 
 !ifdef UPDATE
-  !define MUI_PAGE_HEADER_TEXT "Installation wählen"
-  !define MUI_PAGE_HEADER_SUBTEXT "Welche Installation von ${PRODUKT} soll aktualisiert werden?"
-  !define MUI_DIRECTORYPAGE_TEXT_TOP "Wähle den Ordner, in dem ${EXE} liegt."
+  !define MUI_PAGE_HEADER_TEXT "Thandor-Ordner wählen"
+  !define MUI_PAGE_HEADER_SUBTEXT "Wo ist Thandor installiert?"
+  !define MUI_DIRECTORYPAGE_TEXT_TOP "Wähle den Ordner, in dem Thandor installiert ist (er enthält DATEN.PCK), oder deinen ThJaNDoR-Ordner. ${EXE} kommt dorthin, thandor.exe bleibt unberührt."
 !else
   !define MUI_PAGE_HEADER_TEXT "Zielordner"
   !define MUI_PAGE_HEADER_SUBTEXT "Wohin soll ${PRODUKT} installiert werden?"
@@ -150,13 +152,31 @@ Function .onInit
     ${AndIf} ${FileExists} "$0\${SETUPORDNER}\${DEINSTALLER}"
       StrCpy $INSTDIR $0
     ${EndIf}
+!ifdef UPDATE
+    ; Patch ohne ThJaNDoR: der Ordner des originalen Setups (32-Bit-Ansicht)
+    ${IfNot} ${FileExists} "$INSTDIR\${EXE}"
+      SetRegView 32
+      ReadRegStr $0 HKLM "Software\Planet4\Thandor" "Pfad"
+      SetRegView 64
+      StrCpy $1 $0 1 -1
+      ${If} $1 == "\"
+        StrCpy $0 $0 -1
+      ${EndIf}
+      ${If} ${FileExists} "$0\DATEN.PCK"
+        StrCpy $INSTDIR $0
+      ${ElseIf} ${FileExists} "$PROGRAMFILES32\Thandor\DATEN.PCK"
+        StrCpy $INSTDIR "$PROGRAMFILES32\Thandor"
+      ${EndIf}
+    ${EndIf}
+!endif
   ${EndIf}
 FunctionEnd
 
 Function PruefeZiel
 !ifdef UPDATE
   ${IfNot} ${FileExists} "$INSTDIR\${EXE}"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Im Ordner$\r$\n$INSTDIR$\r$\nliegt keine ${EXE}.$\r$\nFür eine neue Installation nimm bitte das Setup." /SD IDOK
+  ${AndIfNot} ${FileExists} "$INSTDIR\DATEN.PCK"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Im Ordner$\r$\n$INSTDIR$\r$\nliegt weder Thandor (DATEN.PCK) noch ${EXE}.$\r$\nBitte wähle den Ordner, in dem Thandor installiert ist." /SD IDOK
     Abort
   ${EndIf}
 !else
@@ -272,7 +292,6 @@ Section "-Mod-Dateien" SEC_MODS
   SetOverwrite on
 SectionEnd
 
-!ifndef UPDATE
 Section "Verknüpfung im Startmenü" SEC_STARTMENUE
   SetShellVarContext all
   CreateDirectory "$SMPROGRAMS\${PRODUKT}"
@@ -289,7 +308,6 @@ Section "Verknüpfung auf dem Desktop" SEC_DESKTOP
   SetOutPath "$INSTDIR"
   CreateShortcut "$DESKTOP\${PRODUKT}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
 SectionEnd
-!endif
 
 Section "-Abschluss"
   ; Ein 64-Bit-Programm bekommt keine UAC-Dateivirtualisierung: das Spiel schreibt thandor.ini, Protokolle und

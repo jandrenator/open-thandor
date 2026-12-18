@@ -22,11 +22,12 @@ ThJaNDoR-Setup-<Stand>.exe
   Das Setup enthaelt die Daten des Originalspiels: nur fuer dich, nicht
   weitergeben oder hochladen.
 
-ThJaNDoR-Update-<Stand>.exe
-  Klein wie ein Patch: ersetzt nur ThJaNDoR.exe, ThJaNDoR.sym und die
-  Erklaerungen. Neue Mod-Dateien kommen dazu, vorhandene (deine Werte)
-  bleiben. Die bisherige ThJaNDoR.exe liegt danach in
-  ThJaNDoR-Setup\ThJaNDoR-vorher.exe.
+ThJaNDoR-Patch-<Stand>.exe  (auch auf GitHub, ohne Spieldaten)
+  Wie der Patch von Open Thandor: macht eine vorhandene Thandor-Vollversion
+  (Ordner mit DATEN.PCK) zu ThJaNDoR, oder bringt ThJaNDoR auf den neuesten
+  Stand. ThJaNDoR.exe kommt dazu, eine thandor.exe bleibt unberuehrt. Neue
+  Mod-Dateien kommen dazu, vorhandene (deine Werte) bleiben. Eine fruehere
+  ThJaNDoR.exe liegt danach in ThJaNDoR-Setup\ThJaNDoR-vorher.exe.
 
 Beide Programme sind nicht signiert. Windows SmartScreen warnt deshalb
 vielleicht ("Weitere Informationen" -> "Trotzdem ausfuehren").

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Baut das Setup und das kleine Update von Open Thandor Jdnr (NSIS, laeuft unter Linux).
+# Baut das Setup und den kleinen Patch von ThJaNDoR (Open Thandor Jdnr) (NSIS, laeuft unter Linux).
 #
 #   tools/installer-jdnr/build.sh [BUILD_DIR] [AUSGABE_ORDNER]
 #
 # BUILD_DIR: Release-Bau von tools/build-linux-mingw.sh release (Standard build-linux-mingw-release; nimmt dist/).
 # Braucht: makensis (apt nsis), ImageMagick (convert), x86_64-w64-mingw32-strip.
 # Ergebnis: ThJaNDoR-Setup-<Stand>.exe (nur mit DATEN=..., enthaelt die Spieldaten: nicht weitergeben) und
-# ThJaNDoR-Update-<Stand>.exe
+# ThJaNDoR-Patch-<Stand>.exe
 set -euo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -55,7 +55,7 @@ convert -size 150x57 xc:black \( "$IMG/wizard-small-image-55.bmp" -resize 50x50 
     -fill '#c0c0c0' -font DejaVu-Sans -pointsize 11 -annotate +6+10 'Jdnr' \
     -type TrueColor "BMP3:$STAGE/setup/bild-kopf.bmp"
 
-# Setup nur mit DATEN=<Ordner mit den Spieldaten> (PCKs, thandor.dat, flm\ ...); ohne nur das Update.
+# Setup nur mit DATEN=<Ordner mit den Spieldaten> (PCKs, thandor.dat, flm\ ...); ohne nur der Patch.
 # Programmdateien im Datenordner werden nicht mitgenommen.
 varianten=(update)
 if [[ -n "${DATEN:-}" ]]; then
