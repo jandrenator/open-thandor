@@ -73,7 +73,11 @@ VIAddVersionKey /LANG=1031 "LegalCopyright" "Open Thandor: MIT-Lizenz (idkFoxes 
 
 !define MUI_ICON "${STAGE}\setup\thjandor.ico"
 !define MUI_UNICON "${STAGE}\setup\thjandor.ico"
-!define MUI_WELCOMEFINISHPAGE_BITMAP "${STAGE}\setup\bild-gross.bmp"
+!ifdef STIL
+  !define MUI_WELCOMEFINISHPAGE_BITMAP "${STAGE}\setup\stil\willkommen.bmp"
+!else
+  !define MUI_WELCOMEFINISHPAGE_BITMAP "${STAGE}\setup\bild-gross.bmp"
+!endif
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${STAGE}\setup\bild-gross.bmp"
 !define MUI_HEADERIMAGE
 !define MUI_HEADERIMAGE_RIGHT
@@ -81,6 +85,28 @@ VIAddVersionKey /LANG=1031 "LegalCopyright" "Open Thandor: MIT-Lizenz (idkFoxes 
 !define MUI_HEADERIMAGE_UNBITMAP "${STAGE}\setup\bild-kopf.bmp"
 !define MUI_ABORTWARNING
 !define MUI_COMPONENTSPAGE_SMALLDESC
+
+!ifdef STIL
+  ; Thandor-Stil: keine weissen Seiten, goldene Thandor-Schrift auf Dunkel, Bilder aus dem Spiel,
+  ; klassische Knoepfe wie unter Windows 95 (XPStyle off, siehe unten)
+  !define STIL_TEXT "E8D8A8"
+  !define STIL_GRUND "0E1114"
+  !define STIL_FELD "1A1E22"
+  !define MUI_BGCOLOR "${STIL_GRUND}"
+  !define MUI_TEXTCOLOR "${STIL_TEXT}"
+  !define MUI_FINISHPAGE_LINK_COLOR "${STIL_TEXT}"
+  !define MUI_WELCOMEPAGE_TITLE_3LINES
+  !define MUI_CUSTOMFUNCTION_GUIINIT StilInit
+  !define MUI_CUSTOMFUNCTION_UNGUIINIT un.StilInit
+  InstallColors ${STIL_TEXT} ${STIL_GRUND}
+  InstProgressFlags smooth colored
+  Var StilSchrift
+  Var StilTitel
+  Var StilKopf
+  Var StilKopfB
+  Var StilKopfH
+  Var StilFertigBild
+!endif
 
 Var StartDlg
 Var StartBild
@@ -93,14 +119,17 @@ Var DatenVorhanden   ; 1 = im Zielordner lagen schon Spieldaten (DATEN.PCK) vor 
 
 !ifdef UPDATE
   !define MUI_WELCOMEPAGE_TITLE "${PRODUKT}$\r$\nPatch ${STAND}"
-  !define MUI_WELCOMEPAGE_TEXT "Dieser Patch macht eine vorhandene Thandor-Installation zu ${PRODUKT} (Open Thandor 1.0.8 mit der Jdnr-KI und allen Mods), oder bringt ThJaNDoR auf den Stand vom ${STAND}.$\r$\n$\r$\nDas Programm kommt als ${EXE} dazu. Eine vorhandene thandor.exe, die Spieldaten, deine Einstellungen und Spielstände bleiben, wie sie sind. Vorhandene Mod-Dateien (deine Werte) werden nicht überschrieben.$\r$\n$\r$\nDu brauchst eine installierte Vollversion von Thandor. Bitte beende das Spiel, bevor du fortfährst."
+  !define MUI_WELCOMEPAGE_TEXT "Dieser Patch macht eine vorhandene Thandor-Vollversion zu ${PRODUKT}: Open Thandor 1.0.8 mit der Jdnr-KI und allen Mods, oder bringt ${PRODUKT} auf den Stand vom ${STAND}.$\r$\n$\r$\nDas Programm kommt als ${EXE} dazu. thandor.exe, Spieldaten, Einstellungen, Spielstände und deine Mod-Werte bleiben, wie sie sind.$\r$\n$\r$\nBitte beende das Spiel, bevor du fortfährst."
 !else
   !define MUI_WELCOMEPAGE_TITLE "${PRODUKT}$\r$\nStand ${STAND}"
-  !define MUI_WELCOMEPAGE_TEXT "Dieses Setup installiert das komplette Spiel: Thandor - Die Invasion mit allen Spieldaten, dazu Open Thandor 1.0.8 mit der Jdnr-KI und allen Mods als ${EXE}.$\r$\n$\r$\nDas Programm heißt ${EXE}, damit eine vorhandene thandor.exe (z. B. das originale Open Thandor 1.0.8) nie überschrieben wird. Vorhandene Spieldaten und Einstellungen im Zielordner bleiben ebenfalls, wie sie sind.$\r$\n$\r$\nDas Spiel läuft von jedem Laufwerk (C:, D:, ...).$\r$\n$\r$\nBitte beende Thandor, bevor du fortfährst."
+  !define MUI_WELCOMEPAGE_TEXT "Dieses Setup installiert das komplette Spiel Thandor - Die Invasion mit allen Spieldaten, dazu Open Thandor 1.0.8 mit der Jdnr-KI und allen Mods.$\r$\n$\r$\nDas Programm heißt ${EXE}, damit eine vorhandene thandor.exe nie überschrieben wird. Vorhandene Spieldaten und Einstellungen bleiben ebenfalls.$\r$\n$\r$\nDas Spiel läuft von jedem Laufwerk (C:, D:, ...)."
 !endif
 ; Startbild wie das Autostart-Fenster der Original-CD: Knoepfe auf dem Titelbild, fuellt das ganze Fenster
 !ifdef STARTBMP
 Page custom StartSeite StartSeiteVerlassen
+!endif
+!ifdef STIL
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW StilWillkommen
 !endif
 !insertmacro MUI_PAGE_WELCOME
 
@@ -115,13 +144,22 @@ Page custom StartSeite StartSeiteVerlassen
 !endif
 !define MUI_DIRECTORYPAGE_TEXT_DESTINATION "Ordner für ${PRODUKT}"
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE PruefeZiel
+!ifdef STIL
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW StilZiel
+!endif
 !insertmacro MUI_PAGE_DIRECTORY
 
 !ifndef UPDATE
   !define MUI_COMPONENTSPAGE_TEXT_TOP "Spiel, Spieldaten und Mods werden immer installiert."
+  !ifdef STIL
+    !define MUI_PAGE_CUSTOMFUNCTION_SHOW StilAuswahl
+  !endif
   !insertmacro MUI_PAGE_COMPONENTS
 !endif
 
+!ifdef STIL
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW StilInstallation
+!endif
 !insertmacro MUI_PAGE_INSTFILES
 
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
@@ -130,13 +168,199 @@ Page custom StartSeite StartSeiteVerlassen
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\LIESMICH-Jdnr.txt"
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "LIESMICH anzeigen"
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
-!define MUI_FINISHPAGE_TEXT "${PRODUKT} ist installiert in$\r$\n$INSTDIR$\r$\n$\r$\nDu startest es über das Startmenü (${PRODUKT}), das Desktop-Symbol oder mit ${EXE} in diesem Ordner. Alle Schalter findest du im Spiel unter Optionen > Jdnr, erklärt in Jdnr-Erklaerungen.txt."
+!define MUI_FINISHPAGE_TITLE "Fertig!"
+!define MUI_FINISHPAGE_BUTTON "Fertig"
+!define MUI_FINISHPAGE_TEXT "${PRODUKT} ist installiert in$\r$\n$INSTDIR$\r$\nStart über Startmenü, Desktop oder ${EXE}."
+!ifdef STIL
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW StilFertig
+!endif
 !insertmacro MUI_PAGE_FINISH
 
+!ifdef STIL
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.StilDeinstallation
+!endif
+UninstallButtonText "Entfernen"
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "${PRODUKT} wird aus diesem Ordner entfernt. Ob Spielstände und Einstellungen bleiben sollen, fragt die Deinstallation gleich. Klicke auf Entfernen."
+!define MUI_UNCONFIRMPAGE_TEXT_LOCATION "Ordner"
 !insertmacro MUI_UNPAGE_CONFIRM
+!ifdef STIL
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.StilDeinstallation
+!endif
 !insertmacro MUI_UNPAGE_INSTFILES
 
 !insertmacro MUI_LANGUAGE "German"
+
+!ifdef STIL
+; MUI schaltet XP-Stil ein; klassische Knoepfe und Felder wie unter Windows 95 (und nur so nehmen Haekchen die Farben an)
+XPStyle off
+
+; ---------------------------------------------------------------------------
+; Thandor-Stil
+
+!macro StilFunktionen UN
+Function ${UN}StilInit
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File "${STAGE}\setup\stil\*.bmp"
+  File "${STAGE}\setup\stil\thandor.ttf"
+  ; Thandor-Schrift nur fuer dieses Programm (FR_PRIVATE); scharf bei 15 Pixel, ab 200 % Anzeige doppelt so gross
+  System::Call 'gdi32::AddFontResourceExW(w "$PLUGINSDIR\thandor.ttf", i 0x10, p 0)'
+  System::Call 'user32::GetDC(p 0) p .r1'
+  System::Call 'gdi32::GetDeviceCaps(p r1, i 90) i .r2'
+  System::Call 'user32::ReleaseDC(p 0, p r1)'
+  IntOp $2 $2 + 24
+  IntOp $2 $2 / 96
+  ${If} $2 < 1
+    StrCpy $2 1
+  ${EndIf}
+  IntOp $3 $2 * -15
+  System::Call 'gdi32::CreateFontW(i r3, i 0, i 0, i 0, i 400, i 0, i 0, i 0, i 1, i 0, i 0, i 3, i 0, w "Thandor") p .r4'
+  StrCpy $StilSchrift $4
+  IntOp $3 $2 * -30
+  System::Call 'gdi32::CreateFontW(i r3, i 0, i 0, i 0, i 400, i 0, i 0, i 0, i 1, i 0, i 0, i 3, i 0, w "Thandor") p .r4'
+  StrCpy $StilTitel $4
+
+  ; Fenster dunkel, Knoepfe und Schriftzug unten in der Thandor-Schrift
+  SetCtlColors $HWNDPARENT ${STIL_TEXT} ${STIL_GRUND}
+  SetCtlColors $mui.Branding.Text 77705E ${STIL_GRUND}
+  SetCtlColors $mui.Branding.Background 77705E ${STIL_GRUND}
+  SendMessage $mui.Branding.Text ${WM_SETFONT} $StilSchrift 0
+  SendMessage $mui.Branding.Background ${WM_SETFONT} $StilSchrift 0
+  GetDlgItem $0 $HWNDPARENT 1
+  SendMessage $0 ${WM_SETFONT} $StilSchrift 0
+  GetDlgItem $0 $HWNDPARENT 2
+  SendMessage $0 ${WM_SETFONT} $StilSchrift 0
+  GetDlgItem $0 $HWNDPARENT 3
+  SendMessage $0 ${WM_SETFONT} $StilSchrift 0
+
+  ; Kopfleiste: ein Bild (Szene aus dem Spiel mit Titel und Logo) ueber dem ganzen Kopfbereich
+  System::Call '*(i,i,i,i) p .r1'
+  System::Call 'user32::GetWindowRect(p $mui.Header.Background, p r1)'
+  System::Call 'user32::MapWindowPoints(p 0, p $HWNDPARENT, p r1, i 2)'
+  System::Call '*$1(i .r4, i .r5, i .r6, i .r7)'
+  System::Free $1
+  IntOp $StilKopfB $6 - $4
+  IntOp $StilKopfH $7 - $5
+  System::Call 'user32::CreateWindowExW(i 0, w "STATIC", w "", i 0x4000000E, i r4, i r5, i $StilKopfB, i $StilKopfH, p $HWNDPARENT, p 0, p 0, p 0) p .r0'
+  StrCpy $StilKopf $0
+  System::Call 'user32::SetWindowPos(p $StilKopf, p 0, i 0, i 0, i 0, i 0, i 0x13)'
+FunctionEnd
+
+; Kopfbild wechseln (Stack: Dateiname im Plugin-Ordner)
+Function ${UN}StilKopfbild
+  Exch $0
+  Push $1
+  Push $2
+  System::Call 'user32::LoadImageW(p 0, w "$PLUGINSDIR\$0", i 0, i $StilKopfB, i $StilKopfH, i 0x10) p .r1'
+  SendMessage $StilKopf 0x172 0 $1 $2
+  ${If} $2 <> 0
+    System::Call 'gdi32::DeleteObject(p r2)'
+  ${EndIf}
+  ShowWindow $StilKopf ${SW_SHOW}
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; innere Seite einfaerben (Stack: Kopfbild)
+Function ${UN}StilSeite
+  Call ${UN}StilKopfbild
+  Push $0
+  Push $1
+  Push $2
+  ShowWindow $mui.Header.Text ${SW_HIDE}
+  ShowWindow $mui.Header.SubText ${SW_HIDE}
+  ShowWindow $mui.Header.Image ${SW_HIDE}
+  ShowWindow $mui.Header.Background ${SW_HIDE}
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  SetCtlColors $0 ${STIL_TEXT} ${STIL_GRUND}
+  StrCpy $1 0
+  ${Do}
+    FindWindow $1 "" "" $0 $1
+    ${If} $1 == 0
+      ${ExitDo}
+    ${EndIf}
+    SendMessage $1 ${WM_SETFONT} $StilSchrift 1
+    System::Call 'user32::GetClassNameW(p r1, w .r2, i 64)'
+    ${If} $2 == "Edit"
+      SetCtlColors $1 ${STIL_TEXT} ${STIL_FELD}
+    ${ElseIf} $2 == "SysTreeView32"
+      SendMessage $1 0x111D 0 0x00221E1A  ; TVM_SETBKCOLOR (BGR von STIL_FELD)
+      SendMessage $1 0x111E 0 0x00A8D8E8  ; TVM_SETTEXTCOLOR (BGR von STIL_TEXT)
+    ${ElseIf} $2 == "SysListView32"
+      SendMessage $1 0x1001 0 0x00141110  ; LVM_SETBKCOLOR (BGR von STIL_GRUND)
+      SendMessage $1 0x1026 0 0x00141110  ; LVM_SETTEXTBKCOLOR
+      SendMessage $1 0x1024 0 0x00A8D8E8  ; LVM_SETTEXTCOLOR
+    ${ElseIf} $2 == "msctls_progress32"
+      SendMessage $1 0x0409 0 0x0040A0C8  ; PBM_SETBARCOLOR: Thandor-Gold
+      SendMessage $1 0x2001 0 0x00221E1A  ; PBM_SETBKCOLOR
+    ${Else}
+      SetCtlColors $1 ${STIL_TEXT} ${STIL_GRUND}
+    ${EndIf}
+  ${Loop}
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+!macroend
+!insertmacro StilFunktionen ""
+!insertmacro StilFunktionen "un."
+
+Function StilWillkommen
+  ShowWindow $StilKopf ${SW_HIDE}
+  SendMessage $mui.WelcomePage.Title ${WM_SETFONT} $StilTitel 1
+  SendMessage $mui.WelcomePage.Text ${WM_SETFONT} $StilSchrift 1
+FunctionEnd
+
+Function StilZiel
+!ifdef UPDATE
+  Push "kopf-patchziel.bmp"
+!else
+  Push "kopf-ziel.bmp"
+!endif
+  Call StilSeite
+FunctionEnd
+
+!ifndef UPDATE
+Function StilAuswahl
+  Push "kopf-auswahl.bmp"
+  Call StilSeite
+FunctionEnd
+!endif
+
+Function StilInstallation
+!ifdef UPDATE
+  Push "kopf-patchinstall.bmp"
+!else
+  Push "kopf-install.bmp"
+!endif
+  Call StilSeite
+FunctionEnd
+
+; am Ende der Installation (aus dem letzten Abschnitt)
+Function StilInstallationFertig
+!ifdef UPDATE
+  Push "kopf-patchfertig.bmp"
+!else
+  Push "kopf-fertig.bmp"
+!endif
+  Call StilKopfbild
+FunctionEnd
+
+Function StilFertig
+  ShowWindow $StilKopf ${SW_HIDE}
+  SendMessage $mui.FinishPage.Title ${WM_SETFONT} $StilTitel 1
+  SendMessage $mui.FinishPage.Text ${WM_SETFONT} $StilSchrift 1
+  SendMessage $mui.FinishPage.Run ${WM_SETFONT} $StilSchrift 1
+  SendMessage $mui.FinishPage.ShowReadme ${WM_SETFONT} $StilSchrift 1
+  ${NSD_SetStretchedImage} $mui.FinishPage.Image "$PLUGINSDIR\fertig.bmp" $StilFertigBild
+FunctionEnd
+
+Function un.StilDeinstallation
+  Push "kopf-deinstall.bmp"
+  Call un.StilSeite
+FunctionEnd
+!endif
 
 !ifdef STARTBMP
 ; ---------------------------------------------------------------------------
@@ -183,6 +407,9 @@ Function StartSeite
   ShowWindow $mui.Header.Background ${SW_HIDE}
   GetDlgItem $0 $HWNDPARENT 1036
   ShowWindow $0 ${SW_HIDE}
+!ifdef STIL
+  ShowWindow $StilKopf ${SW_HIDE}
+!endif
   System::Call '*(i,i,i,i) p .r1'
   System::Call 'user32::GetClientRect(p $HWNDPARENT, p r1)'
   System::Call '*$1(i,i,i .R8,i .R9)'
@@ -449,6 +676,11 @@ Section "-Abschluss"
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKLM "${UNINST_KEY}" "EstimatedSize" "$0"
+!ifdef STIL
+  ${IfNot} ${Silent}
+    Call StilInstallationFertig
+  ${EndIf}
+!endif
 SectionEnd
 
 !ifndef UPDATE

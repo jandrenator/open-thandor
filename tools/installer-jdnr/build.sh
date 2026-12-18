@@ -69,13 +69,20 @@ if [[ -n "${DATEN:-}" ]]; then
         while IFS= read -r -d '' f; do mkdir -p "$DSTAGE/$(dirname "$f")"; ln "$f" "$DSTAGE/$f" 2>/dev/null || cp "$f" "$DSTAGE/$f"; done)
     varianten=(setup update)
 fi
-# STARTBILD=<Titelbild der CD als PNG>: Startfenster wie der Autostart der Original-CD (sonst ohne)
-if [[ -n "${STARTBILD:-}" ]]; then
+# SETUPBILDER=<Ordner mit Vorlagen, siehe setupbilder.sh>: Thandor-Stil (dunkle Seiten, Thandor-Schrift, Bilder aus
+# dem Spiel, Startfenster wie der Autostart der CD). Die Vorlagen sind Grafik des Originalspiels: nicht ins Repo.
+stil=()
+if [[ -n "${SETUPBILDER:-}" ]]; then
+    bash "$HERE/setupbilder.sh" "$SETUPBILDER" "$STAGE/setup/stil"
+    mv "$STAGE/setup/stil/start-setup.bmp" "$STAGE/setup/stil/start-update.bmp" "$STAGE/setup/"
+    stil=(-DSTIL)
+# STARTBILD=<Titelbild der CD als PNG>: nur das Startfenster wie der Autostart der Original-CD
+elif [[ -n "${STARTBILD:-}" ]]; then
     bash "$HERE/startbild.sh" "$STARTBILD" "Installieren" "$STAGE/setup/start-setup.bmp"
     bash "$HERE/startbild.sh" "$STARTBILD" "Patch installieren" "$STAGE/setup/start-update.bmp"
 fi
 for variante in "${varianten[@]}"; do
-    defs=(-DSTAGE="$STAGE" -DOUTDIR="$OUT" -DSTAND="$STAND" -DVERSION4="$VERSION4")
+    defs=(-DSTAGE="$STAGE" -DOUTDIR="$OUT" -DSTAND="$STAND" -DVERSION4="$VERSION4" "${stil[@]}")
     [[ -f "$STAGE/setup/start-$variante.bmp" ]] && defs+=(-DSTARTBMP="$STAGE/setup/start-$variante.bmp")
     if [[ "$variante" == update ]]; then defs+=(-DUPDATE); else defs+=(-DDATEN="$DSTAGE"); fi
     makensis -V2 "${defs[@]}" "$HERE/open-thandor-jdnr.nsi"
