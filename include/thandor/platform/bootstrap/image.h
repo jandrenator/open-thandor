@@ -35,6 +35,8 @@ unsigned Thandor_TickCount();
 void Thandor_SleepMs(unsigned milliseconds);
 /* Returns nonzero when the UTF-16 path names an existing directory. */
 int Thandor_DirectoryExistsW(const unsigned short *path);
+/* Jdnr: changes to the game directory when the working directory holds no DATEN.PCK but that one does. */
+void Thandor_MoveToGameDirectoryIfNeeded(const unsigned short *executableDirectoryUtf16);
 /* Full path of the running executable (ANSI), independent of how it was started. */
 void Thandor_GetExecutablePathA(char *out, unsigned capacity);
 

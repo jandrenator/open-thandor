@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Baut das Setup und das kleine Update von Open Thandor Jdnr (NSIS, laeuft unter Linux).
+#
+#   tools/installer-jdnr/build.sh [BUILD_DIR] [AUSGABE_ORDNER]
+#
+# BUILD_DIR: Release-Bau von tools/build-linux-mingw.sh release (Standard build-linux-mingw-release; nimmt dist/).
+# Braucht: makensis (apt nsis), ImageMagick (convert), x86_64-w64-mingw32-strip.
+# Ergebnis: Open-Thandor-Jdnr-Setup-<Stand>.exe und Open-Thandor-Jdnr-Update-<Stand>.exe
+set -euo pipefail
+
+HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd -- "$HERE/../.." && pwd)"
+BUILD="${1:-$ROOT/build-linux-mingw-release}"
+OUT="${2:-$BUILD/installer-jdnr}"
+STAND="${STAND:-$(date +%d.%m.%Y)}"
+# vierteilige Versionsnummer fuer die Dateieigenschaften: 1.0.8.MMTT
+VERSION4="${VERSION4:-1.0.8.$(date +%m%d | sed 's/^0*//')}"
+DIST="$BUILD/dist"
+[[ -f "$DIST/thandor.exe" ]] || DIST="$BUILD"
+for f in thandor.exe SDL3.dll thandor.sym; do
+    [[ -f "$DIST/$f" ]] || { echo "build.sh: $DIST/$f fehlt (erst tools/build-linux-mingw.sh release)" >&2; exit 1; }
+done
+if grep -q 'THANDOR_DEV_TOOLS:BOOL=ON' "$BUILD/CMakeCache.txt" 2>/dev/null; then
+    echo "build.sh: $BUILD ist ein Bau mit Entwicklerwerkzeugen, bitte den Release-Bau nehmen" >&2; exit 1
+fi
+
+STAGE="$OUT/stage"
+rm -rf "$STAGE"
+mkdir -p "$STAGE/mods" "$STAGE/ki-plaetze" "$STAGE/OpenThandorJdnr" "$STAGE/setup"
+
+cp "$DIST/thandor.exe" "$DIST/thandor.sym" "$DIST/SDL3.dll" "$STAGE/"
+x86_64-w64-mingw32-strip --strip-debug "$STAGE/SDL3.dll" "$STAGE/thandor.exe" 2>/dev/null || true
+cp "$ROOT/jdnr/Jdnr-Erklaerungen.txt" "$ROOT/jdnr/ki.ini" "$ROOT/jdnr/ki-werte.ini" "$STAGE/"
+cp "$ROOT/jdnr/mods/"*.ini "$STAGE/mods/"
+cp "$ROOT/jdnr/ki-plaetze/"*.txt "$STAGE/ki-plaetze/"
+# Windows-Zeilenenden fuer Notepad
+sed 's/\r*$/\r/' "$HERE/LIESMICH-Jdnr.txt" > "$STAGE/LIESMICH-Jdnr.txt"
+
+cp "$ROOT/LICENSE" "$STAGE/OpenThandorJdnr/LICENSE-OpenThandor.txt"
+cp "$ROOT/third_party/miniz/LICENSE" "$STAGE/OpenThandorJdnr/LICENSE-miniz.txt"
+SDL_LICENSE="$(find "$ROOT/.cross-deps" -path '*x86_64-w64-mingw32/share/licenses/SDL3/LICENSE.txt' 2>/dev/null | head -n1 || true)"
+[[ -n "$SDL_LICENSE" ]] && cp "$SDL_LICENSE" "$STAGE/OpenThandorJdnr/LICENSE-SDL3.txt"
+COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unbekannt)"
+EXE_SHA="$(sha256sum "$STAGE/thandor.exe" | cut -c1-16)"
+printf 'Open Thandor Jdnr, Stand %s\r\nQuelltext: jandrenator/open-thandor, Commit %s\r\nthandor.exe sha256 %s...\r\n' \
+    "$STAND" "$COMMIT" "$EXE_SHA" > "$STAGE/OpenThandorJdnr/stand.txt"
+
+# Bilder: das grosse Bild (Willkommen/Fertig) und das Kopfbild, aus den Bildern des 1.0.8-Patch-Installers
+IMG="$ROOT/tools/installer/images"
+cp "$ROOT/src/platform/bootstrap/thandor.ico" "$STAGE/setup/thandor.ico"
+convert "$IMG/wizard-image-164x314.bmp" -type TrueColor "BMP3:$STAGE/setup/bild-gross.bmp"
+convert -size 150x57 xc:black \( "$IMG/wizard-small-image-55.bmp" -resize 50x50 \) -gravity east -geometry +2+0 -composite \
+    -gravity west -fill '#d8b45a' -font DejaVu-Sans-Bold -pointsize 12 -annotate +6-8 'OPEN THANDOR' \
+    -fill '#c0c0c0' -font DejaVu-Sans -pointsize 11 -annotate +6+10 'Jdnr' \
+    -type TrueColor "BMP3:$STAGE/setup/bild-kopf.bmp"
+
+for variante in setup update; do
+    defs=(-DSTAGE="$STAGE" -DOUTDIR="$OUT" -DSTAND="$STAND" -DVERSION4="$VERSION4")
+    [[ "$variante" == update ]] && defs+=(-DUPDATE)
+    makensis -V2 "${defs[@]}" "$HERE/open-thandor-jdnr.nsi"
+done
+ls -la "$OUT"/*.exe

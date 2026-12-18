@@ -130,6 +130,7 @@ uintptr_t FileSystem_Init()
   /* the leaf (the executable name) lands in the path scratch buffer, which is reused as UTF-16 */
   WidePath_SplitParentAndLeaf
             (Win32Path_ScratchUtf16(),g_ExecutableDirectoryUtf16,g_PackageLastErrorPath);
+  Thandor_MoveToGameDirectoryIfNeeded(g_ExecutableDirectoryUtf16);
   g_FileSystemOpen = Win32File_Open;
   g_FileSystemClose = Win32File_Close;
   g_FileSystemReadExact = Win32File_ReadExact;

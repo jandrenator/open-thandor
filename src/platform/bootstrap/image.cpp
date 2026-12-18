@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/core/ptr32.h>
@@ -949,6 +950,46 @@ unsigned Thandor_TickCount()
 void Thandor_SleepMs(unsigned milliseconds)
 {
     Sleep(milliseconds);
+}
+
+/* Jdnr: true when directory (UTF-16, without a trailing backslash or with one) holds DATEN.PCK. */
+static bool Jdnr_DirectoryHasGameData(const wchar_t *directory)
+{
+  wchar_t path[MAX_PATH];
+  size_t length = wcslen(directory);
+  if (length == 0 || length + 12 >= MAX_PATH) {
+    return false;
+  }
+  wcscpy(path,directory);
+  if (path[length - 1] != L'\\' && path[length - 1] != L'/') {
+    path[length++] = L'\\';
+    path[length] = 0;
+  }
+  wcscat(path,L"DATEN.PCK");
+  const DWORD attributes = GetFileAttributesW(path);
+  return (attributes != INVALID_FILE_ATTRIBUTES) && ((attributes & FILE_ATTRIBUTE_DIRECTORY) == 0);
+}
+
+/* Jdnr: many files are found relative to the working directory (thandor.ini, mods\*.ini, ki.ini, ki-plaetze,
+   shots, a new thandor.ini is written there). Started through a shortcut whose "Ausführen in" points elsewhere,
+   from a console on another drive or from a launcher, the game then read and wrote its settings in a foreign
+   folder (and only the copy next to the exe looked "right", which worked best when everything sat on C:). When the
+   working directory holds no DATEN.PCK but the executable directory does, change to the executable directory.
+   A working directory with its own DATEN.PCK (test copies, the developer tools) is left alone. */
+void Thandor_MoveToGameDirectoryIfNeeded(const unsigned short *executableDirectoryUtf16)
+{
+  wchar_t current[MAX_PATH];
+  const wchar_t *executableDirectory = reinterpret_cast<const wchar_t *>(executableDirectoryUtf16);
+  const DWORD length = GetCurrentDirectoryW(MAX_PATH,current);
+  if (length == 0 || length >= MAX_PATH || executableDirectory[0] == 0) {
+    return;
+  }
+  if (Jdnr_DirectoryHasGameData(current) || !Jdnr_DirectoryHasGameData(executableDirectory)) {
+    return;
+  }
+  if (SetCurrentDirectoryW(executableDirectory)) {
+    Thandor_Log("working directory had no DATEN.PCK, changed to the game directory");
+  }
 }
 
 int Thandor_DirectoryExistsW(const unsigned short *path)
