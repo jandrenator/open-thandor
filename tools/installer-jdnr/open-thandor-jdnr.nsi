@@ -1,16 +1,17 @@
-﻿; Open Thandor Jdnr - Installationsprogramm (Setup) und kleines Update (Patch)
+﻿; ThJaNDoR (Open Thandor Jdnr) - komplettes Setup wie das originale Thandor-Setup, und ein kleines Update
 ;
-; Setup  (Standard):        legt einen EIGENEN Spielordner an. Die Spieldaten (*.PCK, thandor.dat, Filme, Karten)
-;                           werden aus einer vorhandenen Thandor-Installation KOPIERT. Der alte Ordner (z. B. das
-;                           originale Open Thandor 1.0.8) wird nur gelesen, nie veraendert.
-; Update (/DUPDATE):        nur Programm, Erklaerungen und neue Mod-Dateien in einen Ordner, den das Setup
-;                           angelegt hat. Ein paar MB, wie ein Patch.
+; Setup  (Standard):  das ganze Spiel: alle Spieldaten (*.PCK, thandor.dat, Filme), das Programm ThJaNDoR.exe,
+;                     alle Mods. Das Programm heisst ThJaNDoR.exe, damit es eine vorhandene thandor.exe (z. B.
+;                     das originale Open Thandor 1.0.8) nie ueberschreibt, auch im selben Ordner nicht.
+;                     Vorhandene Dateien (Spieldaten, thandor.exe, eigene Einstellungen) bleiben immer, wie sie sind.
+; Update (/DUPDATE):  nur ThJaNDoR.exe, ThJaNDoR.sym, Erklaerungen und neue Mod-Dateien. Ein paar MB, wie ein Patch.
 ;
-; Bauen: tools/installer-jdnr/build.sh (stellt stage\ zusammen und ruft makensis zweimal auf).
-; Im Setup stecken keine Spieldaten des Originals.
+; Bauen: tools/installer-jdnr/build.sh (DATEN=<Ordner mit den Spieldaten> fuer das Setup).
+; Das Setup enthaelt die Daten des Originalspiels: nur fuer den eigenen Gebrauch, nicht weitergeben.
 
 Unicode true
 SetCompressor /SOLID lzma
+SetCompressorDictSize 64
 ManifestDPIAware true
 
 !ifndef STAGE
@@ -22,12 +23,21 @@ ManifestDPIAware true
 !ifndef VERSION4
   !define VERSION4 "1.0.8.1218"
 !endif
+!ifndef UPDATE
+  !ifndef DATEN
+    !error "Setup braucht /DDATEN=<Ordner mit den Spieldaten>"
+  !endif
+!endif
 
-!define PRODUKT "Open Thandor Jdnr"
-!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenThandorJdnr"
-!define APP_KEY "Software\Open Thandor Jdnr"
-!define SETUPORDNER "OpenThandorJdnr"
+!define PRODUKT "ThJaNDoR"
+!define LANGNAME "ThJaNDoR (Open Thandor Jdnr)"
+!define EXE "ThJaNDoR.exe"
+!define SYM "ThJaNDoR.sym"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ThJaNDoR"
+!define APP_KEY "Software\ThJaNDoR"
+!define SETUPORDNER "ThJaNDoR-Setup"
 !define DEINSTALLER "Deinstallieren.exe"
+!define DATENMARKE "daten-vom-setup.txt"
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -37,21 +47,21 @@ ManifestDPIAware true
 
 !ifdef UPDATE
   Name "${PRODUKT} - Update ${STAND}"
-  OutFile "${OUTDIR}\Open-Thandor-Jdnr-Update-${STAND}.exe"
-  BrandingText "${PRODUKT} - Update ${STAND}"
+  OutFile "${OUTDIR}\ThJaNDoR-Update-${STAND}.exe"
+  BrandingText "${LANGNAME} - Update ${STAND}"
 !else
   Name "${PRODUKT}"
-  OutFile "${OUTDIR}\Open-Thandor-Jdnr-Setup-${STAND}.exe"
-  BrandingText "${PRODUKT} - Stand ${STAND}"
+  OutFile "${OUTDIR}\ThJaNDoR-Setup-${STAND}.exe"
+  BrandingText "${LANGNAME} - Stand ${STAND}"
 !endif
 Caption "$(^Name) Setup"
-InstallDir "$PROGRAMFILES32\Open Thandor Jdnr"
+InstallDir "$PROGRAMFILES32\ThJaNDoR"
 RequestExecutionLevel admin
 ShowInstDetails show
 ShowUninstDetails show
 
 VIProductVersion "${VERSION4}"
-VIAddVersionKey /LANG=1031 "ProductName" "${PRODUKT}"
+VIAddVersionKey /LANG=1031 "ProductName" "${LANGNAME}"
 VIAddVersionKey /LANG=1031 "FileDescription" "$(^Name) Setup"
 VIAddVersionKey /LANG=1031 "FileVersion" "${VERSION4}"
 VIAddVersionKey /LANG=1031 "ProductVersion" "${VERSION4}"
@@ -68,62 +78,48 @@ VIAddVersionKey /LANG=1031 "LegalCopyright" "Open Thandor: MIT-Lizenz (idkFoxes 
 !define MUI_ABORTWARNING
 !define MUI_COMPONENTSPAGE_SMALLDESC
 
-!ifndef UPDATE
-Var QuellOrdner      ; Setup: Thandor-Ordner, aus dem die Spieldaten kopiert werden
-!endif
-Var Neuinstallation  ; 1 = im Zielordner gab es noch kein Open Thandor Jdnr
+Var Neuinstallation  ; 1 = im Zielordner gab es noch kein ThJaNDoR
+Var DatenVorhanden   ; 1 = im Zielordner lagen schon Spieldaten (DATEN.PCK) vor der Installation
 
 ; ---------------------------------------------------------------------------
 ; Seiten
 
 !ifdef UPDATE
   !define MUI_WELCOMEPAGE_TITLE "${PRODUKT}$\r$\nUpdate ${STAND}"
-  !define MUI_WELCOMEPAGE_TEXT "Dieses kleine Update bringt eine vorhandene Installation von ${PRODUKT} auf den Stand vom ${STAND}.$\r$\n$\r$\nErsetzt werden nur das Programm (thandor.exe, thandor.sym, SDL3.dll) und die Erklärungen. Neue Mod-Dateien kommen dazu; deine eigenen Einstellungen in thandor.ini und mods\*.ini, deine Spielstände und die Spieldaten bleiben, wie sie sind. Die bisherige thandor.exe wird gesichert.$\r$\n$\r$\nBitte beende Thandor, bevor du fortfährst."
+  !define MUI_WELCOMEPAGE_TEXT "Dieses kleine Update bringt eine vorhandene Installation von ${LANGNAME} auf den Stand vom ${STAND}.$\r$\n$\r$\nErsetzt werden nur ${EXE}, ${SYM} und die Erklärungen. Neue Mod-Dateien kommen dazu; deine Einstellungen, deine Spielstände, die Spieldaten und eine thandor.exe im selben Ordner bleiben, wie sie sind. Die bisherige ${EXE} wird gesichert.$\r$\n$\r$\nBitte beende das Spiel, bevor du fortfährst."
 !else
   !define MUI_WELCOMEPAGE_TITLE "${PRODUKT}$\r$\nStand ${STAND}"
-  !define MUI_WELCOMEPAGE_TEXT "Dieses Setup installiert ${PRODUKT} (Open Thandor 1.0.8 mit der Jdnr-KI und allen Mods) in einen EIGENEN Ordner.$\r$\n$\r$\nDie Spieldaten werden aus deiner vorhandenen Thandor-Installation kopiert. Dieser Ordner wird dabei nur gelesen: dein originales Thandor bzw. Open Thandor 1.0.8 bleibt unverändert und lässt sich weiter spielen.$\r$\n$\r$\nDu brauchst rund 1 GB freien Platz. Das Spiel läuft auf jedem Laufwerk (C:, D:, ...).$\r$\n$\r$\nBitte beende Thandor, bevor du fortfährst."
+  !define MUI_WELCOMEPAGE_TEXT "Dieses Setup installiert das komplette Spiel: Thandor - Die Invasion mit allen Spieldaten, dazu Open Thandor 1.0.8 mit der Jdnr-KI und allen Mods als ${EXE}.$\r$\n$\r$\nDas Programm heißt ${EXE}, damit eine vorhandene thandor.exe (z. B. das originale Open Thandor 1.0.8) nie überschrieben wird. Vorhandene Spieldaten und Einstellungen im Zielordner bleiben ebenfalls, wie sie sind.$\r$\n$\r$\nDas Spiel läuft von jedem Laufwerk (C:, D:, ...).$\r$\n$\r$\nBitte beende Thandor, bevor du fortfährst."
 !endif
 !insertmacro MUI_PAGE_WELCOME
 
-!ifndef UPDATE
-  ; 1. Quelle: die vorhandene Thandor-Installation
-  !define MUI_PAGE_HEADER_TEXT "Vorhandenes Thandor"
-  !define MUI_PAGE_HEADER_SUBTEXT "Woher sollen die Spieldaten kommen?"
-  !define MUI_DIRECTORYPAGE_TEXT_TOP "Wähle den Ordner deiner vorhandenen Thandor-Installation (mit DATEN.PCK). Aus ihm werden die Spieldaten, auf Wunsch auch Spielstände und Einstellungen, KOPIERT. Der Ordner selbst wird nicht verändert."
-  !define MUI_DIRECTORYPAGE_TEXT_DESTINATION "Ordner der vorhandenen Thandor-Installation"
-  !define MUI_DIRECTORYPAGE_VARIABLE $QuellOrdner
-  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE PruefeQuelle
-  !insertmacro MUI_PAGE_DIRECTORY
-!endif
-
-; 2. Ziel
 !ifdef UPDATE
   !define MUI_PAGE_HEADER_TEXT "Installation wählen"
   !define MUI_PAGE_HEADER_SUBTEXT "Welche Installation von ${PRODUKT} soll aktualisiert werden?"
-  !define MUI_DIRECTORYPAGE_TEXT_TOP "Wähle den Ordner, in den das Setup von ${PRODUKT} installiert hat."
+  !define MUI_DIRECTORYPAGE_TEXT_TOP "Wähle den Ordner, in dem ${EXE} liegt."
 !else
   !define MUI_PAGE_HEADER_TEXT "Zielordner"
   !define MUI_PAGE_HEADER_SUBTEXT "Wohin soll ${PRODUKT} installiert werden?"
-  !define MUI_DIRECTORYPAGE_TEXT_TOP "Wähle einen eigenen, neuen Ordner für ${PRODUKT}. Jedes Laufwerk geht. Ein Ordner mit einer anderen Thandor-Installation wird abgelehnt, damit nichts überschrieben wird. Liegt hier schon ${PRODUKT}, wird es aktualisiert."
+  !define MUI_DIRECTORYPAGE_TEXT_TOP "Wähle den Ordner für ${PRODUKT}. Jedes Laufwerk geht. Ein neuer Ordner ist am saubersten. Wählst du einen Ordner, in dem schon Thandor liegt, kommt ${EXE} nur dazu: thandor.exe und die vorhandenen Spieldaten werden nicht angefasst."
 !endif
 !define MUI_DIRECTORYPAGE_TEXT_DESTINATION "Ordner für ${PRODUKT}"
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE PruefeZiel
 !insertmacro MUI_PAGE_DIRECTORY
 
 !ifndef UPDATE
-  !define MUI_COMPONENTSPAGE_TEXT_TOP "Programm, Mods und Spieldaten werden immer installiert. Übernommen wird nur, was es im neuen Ordner noch nicht gibt."
+  !define MUI_COMPONENTSPAGE_TEXT_TOP "Spiel, Spieldaten und Mods werden immer installiert."
   !insertmacro MUI_PAGE_COMPONENTS
 !endif
 
 !insertmacro MUI_PAGE_INSTFILES
 
-!define MUI_FINISHPAGE_RUN "$INSTDIR\thandor.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "${PRODUKT} jetzt starten"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\LIESMICH-Jdnr.txt"
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "LIESMICH anzeigen"
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
-!define MUI_FINISHPAGE_TEXT "${PRODUKT} ist installiert in$\r$\n$INSTDIR$\r$\n$\r$\nDu startest es ueber das Startmenü (Open Thandor Jdnr) oder mit thandor.exe in diesem Ordner. Alle Schalter findest du im Spiel unter Optionen > Jdnr, erklaert in Jdnr-Erklaerungen.txt."
+!define MUI_FINISHPAGE_TEXT "${PRODUKT} ist installiert in$\r$\n$INSTDIR$\r$\n$\r$\nDu startest es über das Startmenü (${PRODUKT}), das Desktop-Symbol oder mit ${EXE} in diesem Ordner. Alle Schalter findest du im Spiel unter Optionen > Jdnr, erklärt in Jdnr-Erklaerungen.txt."
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -134,188 +130,106 @@ Var Neuinstallation  ; 1 = im Zielordner gab es noch kein Open Thandor Jdnr
 ; ---------------------------------------------------------------------------
 ; Hilfen
 
-; $0 = Ordner. $1 = 1, wenn dort ein von diesem Setup angelegtes Open Thandor Jdnr liegt
-!macro IstJdnrOrdner ORDNER ERGEBNIS
+!macro IstThJaNDoROrdner ORDNER ERGEBNIS
   StrCpy ${ERGEBNIS} 0
   ${If} ${FileExists} "${ORDNER}\${SETUPORDNER}\${DEINSTALLER}"
     StrCpy ${ERGEBNIS} 1
   ${EndIf}
 !macroend
 
-Function WaehleStandardordner
-  ; ein mit /D= gegebener Ordner gilt
-  ${If} $INSTDIR != "$PROGRAMFILES32\Open Thandor Jdnr"
-    Return
-  ${EndIf}
-  SetRegView 64
-  ReadRegStr $0 HKLM "${APP_KEY}" "Ordner"
-  ${If} $0 != ""
-  ${AndIf} ${FileExists} "$0\${SETUPORDNER}\${DEINSTALLER}"
-    StrCpy $INSTDIR $0
-  ${EndIf}
-FunctionEnd
-
 Function .onInit
   ${IfNot} ${RunningX64}
     MessageBox MB_OK|MB_ICONSTOP "${PRODUKT} braucht ein 64-Bit-Windows (Windows 10 oder 11)." /SD IDOK
     Abort
   ${EndIf}
-  Call WaehleStandardordner
-!ifndef UPDATE
-  ; Quelle vorschlagen: zuerst die Eintraege des originalen Setups (32-Bit-Ansicht), dann der uebliche Ordner
-  SetRegView 32
-  ReadRegStr $0 HKLM "Software\Planet4\Thandor" "Pfad"
-  ${If} ${FileExists} "$0\DATEN.PCK"
-    StrCpy $QuellOrdner $0
-  ${Else}
-    ReadRegStr $0 HKLM "Software\Thandor" "GamePath"
-    ${If} ${FileExists} "$0\DATEN.PCK"
-      StrCpy $QuellOrdner $0
-    ${Else}
-      StrCpy $QuellOrdner "$PROGRAMFILES32\Thandor"
+  ; eine fruehere Installation vorschlagen (ein mit /D= gegebener Ordner gilt)
+  ${If} $INSTDIR == "$PROGRAMFILES32\ThJaNDoR"
+    SetRegView 64
+    ReadRegStr $0 HKLM "${APP_KEY}" "Ordner"
+    ${If} $0 != ""
+    ${AndIf} ${FileExists} "$0\${SETUPORDNER}\${DEINSTALLER}"
+      StrCpy $INSTDIR $0
     ${EndIf}
   ${EndIf}
-  SetRegView 64
-  ; stilles Setup (/S): /QUELLE=<Ordner> gibt die vorhandene Installation an
-  ${GetParameters} $0
-  ClearErrors
-  ${GetOptions} $0 "/QUELLE=" $1
-  ${IfNot} ${Errors}
-    StrCpy $QuellOrdner $1
-  ${EndIf}
-  ; "Pfad" kann mit \ enden
-  ${If} $QuellOrdner != ""
-    StrCpy $1 $QuellOrdner 1 -1
-    ${If} $1 == "\"
-      StrCpy $QuellOrdner $QuellOrdner -1
-    ${EndIf}
-  ${EndIf}
-!endif
 FunctionEnd
-
-!ifndef UPDATE
-Function PruefeQuelle
-  ${IfNot} ${FileExists} "$QuellOrdner\DATEN.PCK"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Im Ordner$\r$\n$QuellOrdner$\r$\nliegt keine DATEN.PCK. Bitte wähle den Ordner, in dem Thandor installiert ist." /SD IDOK
-    Abort
-  ${EndIf}
-FunctionEnd
-!endif
 
 Function PruefeZiel
-  !insertmacro IstJdnrOrdner $INSTDIR $1
 !ifdef UPDATE
-  ${If} $1 != 1
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Im Ordner$\r$\n$INSTDIR$\r$\nwurde keine Installation von ${PRODUKT} gefunden (das Setup legt den Unterordner ${SETUPORDNER} an).$\r$\nFür eine neue Installation nimm bitte das Setup." /SD IDOK
+  ${IfNot} ${FileExists} "$INSTDIR\${EXE}"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Im Ordner$\r$\n$INSTDIR$\r$\nliegt keine ${EXE}.$\r$\nFür eine neue Installation nimm bitte das Setup." /SD IDOK
     Abort
   ${EndIf}
 !else
-  ; nie in den Quellordner und nie in eine andere Thandor-Installation
-  ${If} $INSTDIR == $QuellOrdner
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Der Zielordner ist der Ordner deiner vorhandenen Thandor-Installation. Bitte wähle einen eigenen Ordner, damit dort nichts überschrieben wird." /SD IDOK
-    Abort
-  ${EndIf}
-  ${If} $1 != 1
-  ${AndIf} ${FileExists} "$INSTDIR\DATEN.PCK"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Im Ordner$\r$\n$INSTDIR$\r$\nliegt schon eine andere Thandor-Installation. Bitte wähle einen eigenen, neuen Ordner, damit dort nichts überschrieben wird." /SD IDOK
-    Abort
-  ${EndIf}
-  ${If} $1 != 1
-  ${AndIf} ${FileExists} "$INSTDIR\thandor.exe"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Im Ordner$\r$\n$INSTDIR$\r$\nliegt schon eine thandor.exe. Bitte wähle einen eigenen, neuen Ordner." /SD IDOK
+  ; der Ordner darf nicht der Windows- oder Programme-Ordner selbst sein
+  ${If} $INSTDIR == $WINDIR
+  ${OrIf} $INSTDIR == $PROGRAMFILES32
+  ${OrIf} $INSTDIR == $PROGRAMFILES64
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Bitte wähle einen eigenen Ordner für ${PRODUKT}." /SD IDOK
     Abort
   ${EndIf}
 !endif
 FunctionEnd
 
 Function PruefeLaeuft
-  ${If} ${FileExists} "$INSTDIR\thandor.exe"
+  ${If} ${FileExists} "$INSTDIR\${EXE}"
     ClearErrors
-    FileOpen $0 "$INSTDIR\thandor.exe" a
+    FileOpen $0 "$INSTDIR\${EXE}" a
     ${If} ${Errors}
-      MessageBox MB_OK|MB_ICONSTOP "Thandor läuft noch (thandor.exe ist gesperrt).$\r$\nBitte das Spiel beenden und das Setup erneut starten." /SD IDOK
+      MessageBox MB_OK|MB_ICONSTOP "${PRODUKT} läuft noch (${EXE} ist gesperrt).$\r$\nBitte das Spiel beenden und das Setup erneut starten." /SD IDOK
       Abort
     ${EndIf}
     FileClose $0
   ${EndIf}
 FunctionEnd
 
-!ifndef UPDATE
-; $R0 = Muster relativ zum Quellordner (z. B. "*.pck"), $R1 = Unterordner im Ziel ("" = Spielordner).
-; Kopiert jede passende Datei, die es im Ziel noch nicht gibt.
-Function KopiereFehlende
-  ${If} $R1 == ""
-    StrCpy $R3 "$INSTDIR"
-    StrCpy $R4 "$QuellOrdner"
-  ${Else}
-    StrCpy $R3 "$INSTDIR\$R1"
-    StrCpy $R4 "$QuellOrdner\$R1"
-    CreateDirectory "$R3"
-  ${EndIf}
-  ClearErrors
-  FindFirst $R5 $R6 "$R4\$R0"
-  ${DoWhile} $R6 != ""
-    ${If} $R6 != "."
-    ${AndIf} $R6 != ".."
-    ${AndIfNot} ${FileExists} "$R4\$R6\*.*"
-      ${IfNot} ${FileExists} "$R3\$R6"
-        DetailPrint "Kopiere $R1\$R6"
-        ClearErrors
-        CopyFiles /SILENT /FILESONLY "$R4\$R6" "$R3"
-        ${If} ${Errors}
-          DetailPrint "  FEHLER beim Kopieren von $R4\$R6"
-          StrCpy $R9 1
-        ${EndIf}
-      ${EndIf}
-    ${EndIf}
-    FindNext $R5 $R6
-  ${Loop}
-  FindClose $R5
-FunctionEnd
-!endif
-
 ; ---------------------------------------------------------------------------
 ; Abschnitte
 
-Section "Programm und Mods (Open Thandor Jdnr)" SEC_PROGRAMM
+Section "Spiel ${LANGNAME}" SEC_PROGRAMM
   SectionIn RO
   ${If} ${Silent}
-!ifndef UPDATE
-    Call PruefeQuelle
-!endif
     Call PruefeZiel
   ${EndIf}
   Call PruefeLaeuft
-  !insertmacro IstJdnrOrdner $INSTDIR $1
+  !insertmacro IstThJaNDoROrdner $INSTDIR $1
   ${If} $1 == 1
     StrCpy $Neuinstallation 0
   ${Else}
     StrCpy $Neuinstallation 1
   ${EndIf}
+  StrCpy $DatenVorhanden 0
+  ${If} ${FileExists} "$INSTDIR\DATEN.PCK"
+    StrCpy $DatenVorhanden 1
+  ${EndIf}
 
   SetOutPath "$INSTDIR"
   CreateDirectory "$INSTDIR\${SETUPORDNER}"
 
-  ; bisherige exe einmal je Update sichern (nur die letzte)
-  ${If} ${FileExists} "$INSTDIR\thandor.exe"
-    Delete "$INSTDIR\${SETUPORDNER}\thandor-vorher.exe"
-    CopyFiles /SILENT "$INSTDIR\thandor.exe" "$INSTDIR\${SETUPORDNER}\thandor-vorher.exe"
-    DetailPrint "Bisherige thandor.exe gesichert: ${SETUPORDNER}\thandor-vorher.exe"
+  ; bisherige ThJaNDoR.exe sichern (nur die letzte); eine thandor.exe wird nie angefasst
+  ${If} ${FileExists} "$INSTDIR\${EXE}"
+    Delete "$INSTDIR\${SETUPORDNER}\ThJaNDoR-vorher.exe"
+    CopyFiles /SILENT "$INSTDIR\${EXE}" "$INSTDIR\${SETUPORDNER}\ThJaNDoR-vorher.exe"
+    DetailPrint "Bisherige ${EXE} gesichert: ${SETUPORDNER}\ThJaNDoR-vorher.exe"
   ${EndIf}
 
   ; Programm: immer ersetzen
   SetOverwrite on
-  File "${STAGE}\thandor.exe"
-  File "${STAGE}\thandor.sym"
-  File "${STAGE}\SDL3.dll"
+  File "/oname=${EXE}" "${STAGE}\thandor.exe"
+  File "/oname=${SYM}" "${STAGE}\thandor.sym"
   File "${STAGE}\Jdnr-Erklaerungen.txt"
   File "${STAGE}\LIESMICH-Jdnr.txt"
-  File "${STAGE}\setup\thandor.ico"
   SetOutPath "$INSTDIR\${SETUPORDNER}"
-  File "${STAGE}\${SETUPORDNER}\LICENSE-OpenThandor.txt"
-  File /nonfatal "${STAGE}\${SETUPORDNER}\LICENSE-SDL3.txt"
-  File "${STAGE}\${SETUPORDNER}\LICENSE-miniz.txt"
-  File "${STAGE}\${SETUPORDNER}\stand.txt"
+  File "${STAGE}\setup\thandor.ico"
+  File "${STAGE}\OpenThandorJdnr\LICENSE-OpenThandor.txt"
+  File /nonfatal "${STAGE}\OpenThandorJdnr\LICENSE-SDL3.txt"
+  File "${STAGE}\OpenThandorJdnr\LICENSE-miniz.txt"
+  File "${STAGE}\OpenThandorJdnr\stand.txt"
+  ; SDL3.dll: nur wenn keine da ist (eine vorhandene gehoert vielleicht zu einer thandor.exe daneben)
+  SetOutPath "$INSTDIR"
+  SetOverwrite off
+  File "${STAGE}\SDL3.dll"
+  File "${STAGE}\setup\thandor.ico"
+  SetOverwrite on
 
   CreateDirectory "$INSTDIR\save"
   CreateDirectory "$INSTDIR\protokolle"
@@ -323,66 +237,20 @@ Section "Programm und Mods (Open Thandor Jdnr)" SEC_PROGRAMM
 SectionEnd
 
 !ifndef UPDATE
-Section "Spieldaten aus dem vorhandenen Thandor kopieren" SEC_DATEN
+Section "Spieldaten (alle PCK-Dateien, Filme)" SEC_DATEN
   SectionIn RO
-  StrCpy $R9 0
-  DetailPrint "Kopiere die Spieldaten aus $QuellOrdner (das kann ein paar Minuten dauern) ..."
-  StrCpy $R1 ""
-  StrCpy $R0 "*.pck"
-  Call KopiereFehlende
-  StrCpy $R0 "thandor.dat"
-  Call KopiereFehlende
-  StrCpy $R0 "thandor.url"
-  Call KopiereFehlende
-  ; ungekuerzte Filme der CD, Karteneditor-Karten, eigene Level
-  ${If} ${FileExists} "$QuellOrdner\flm\*.*"
-    StrCpy $R1 "flm"
-    StrCpy $R0 "*.*"
-    Call KopiereFehlende
+  ; vorhandene Dateien bleiben (eigene oder veraenderte PCKs, z. B. vom Karteneditor)
+  ${If} $DatenVorhanden == 1
+    DetailPrint "Im Ordner liegen schon Spieldaten; es kommen nur fehlende Dateien dazu."
+  ${Else}
+    FileOpen $0 "$INSTDIR\${SETUPORDNER}\${DATENMARKE}" w
+    FileWrite $0 "Die Spieldaten in diesem Ordner hat das Setup von ${PRODUKT} installiert; die Deinstallation entfernt sie.$\r$\n"
+    FileClose $0
   ${EndIf}
-  ${If} ${FileExists} "$QuellOrdner\maps\*.*"
-    StrCpy $R1 "maps"
-    StrCpy $R0 "*.*"
-    Call KopiereFehlende
-  ${EndIf}
-  ${If} ${FileExists} "$QuellOrdner\level\*.*"
-    StrCpy $R1 "level"
-    StrCpy $R0 "*.*"
-    Call KopiereFehlende
-  ${EndIf}
-  ${IfNot} ${FileExists} "$INSTDIR\DATEN.PCK"
-    MessageBox MB_OK|MB_ICONSTOP "DATEN.PCK konnte nicht kopiert werden. Ist auf dem Ziellaufwerk genug Platz?" /SD IDOK
-    Abort
-  ${EndIf}
-  ${If} $R9 == 1
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Nicht alle Dateien ließen sich kopieren (siehe Liste). Ist auf dem Ziellaufwerk genug Platz?" /SD IDOK
-  ${EndIf}
-SectionEnd
-
-Section "Spielstände übernehmen (Kopie)" SEC_SPIELSTAENDE
-  StrCpy $R1 "save"
-  StrCpy $R0 "*.*"
-  Call KopiereFehlende
-SectionEnd
-
-Section "Einstellungen und Mod-Werte übernehmen (Kopie)" SEC_EINSTELLUNGEN
-  StrCpy $R1 ""
-  StrCpy $R0 "thandor.ini"
-  Call KopiereFehlende
-  StrCpy $R0 "ki.ini"
-  Call KopiereFehlende
-  StrCpy $R0 "ki-werte.ini"
-  Call KopiereFehlende
-  ${If} ${FileExists} "$QuellOrdner\mods\*.ini"
-    StrCpy $R1 "mods"
-    StrCpy $R0 "*.ini"
-    Call KopiereFehlende
-  ${EndIf}
-  ${If} ${FileExists} "$QuellOrdner\ki-plaetze\*.txt"
-    StrCpy $R1 "ki-plaetze"
-    StrCpy $R0 "*.txt"
-    Call KopiereFehlende
-  ${EndIf}
+  SetOverwrite off
+  SetOutPath "$INSTDIR"
+  File /r "${DATEN}\*.*"
+  SetOverwrite on
 SectionEnd
 !endif
 
@@ -395,8 +263,8 @@ Section "-Mod-Dateien" SEC_MODS
   File "${STAGE}\ki-plaetze\*.txt"
   SetOutPath "$INSTDIR"
   File "${STAGE}\ki-werte.ini"
-  ; ki.ini nur bei einem neuen Ordner ohne eigene thandor.ini: das Spiel uebernimmt sie beim ersten Start in
-  ; thandor.ini [ki] und loescht sie; bei einem Update wuerde sie die eigenen KI-Einstellungen ersetzen
+  ; ki.ini nur in einem Ordner ohne thandor.ini: das Spiel uebernimmt sie beim ersten Start in thandor.ini [ki]
+  ; und loescht sie; sonst wuerde sie die eigenen KI-Einstellungen ersetzen
   ${If} $Neuinstallation == 1
   ${AndIfNot} ${FileExists} "$INSTDIR\thandor.ini"
     File "${STAGE}\ki.ini"
@@ -409,8 +277,8 @@ Section "Verknüpfung im Startmenü" SEC_STARTMENUE
   SetShellVarContext all
   CreateDirectory "$SMPROGRAMS\${PRODUKT}"
   SetOutPath "$INSTDIR"
-  CreateShortcut "$SMPROGRAMS\${PRODUKT}\${PRODUKT}.lnk" "$INSTDIR\thandor.exe" "" "$INSTDIR\thandor.exe" 0
-  CreateShortcut "$SMPROGRAMS\${PRODUKT}\Jdnr-Erklaerungen.lnk" "$INSTDIR\Jdnr-Erklaerungen.txt"
+  CreateShortcut "$SMPROGRAMS\${PRODUKT}\${PRODUKT}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
+  CreateShortcut "$SMPROGRAMS\${PRODUKT}\Jdnr-Erklärungen.lnk" "$INSTDIR\Jdnr-Erklaerungen.txt"
   CreateShortcut "$SMPROGRAMS\${PRODUKT}\LIESMICH.lnk" "$INSTDIR\LIESMICH-Jdnr.txt"
   CreateShortcut "$SMPROGRAMS\${PRODUKT}\Spielordner.lnk" "$INSTDIR"
   CreateShortcut "$SMPROGRAMS\${PRODUKT}\${PRODUKT} deinstallieren.lnk" "$INSTDIR\${SETUPORDNER}\${DEINSTALLER}"
@@ -419,7 +287,7 @@ SectionEnd
 Section "Verknüpfung auf dem Desktop" SEC_DESKTOP
   SetShellVarContext all
   SetOutPath "$INSTDIR"
-  CreateShortcut "$DESKTOP\${PRODUKT}.lnk" "$INSTDIR\thandor.exe" "" "$INSTDIR\thandor.exe" 0
+  CreateShortcut "$DESKTOP\${PRODUKT}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
 SectionEnd
 !endif
 
@@ -432,16 +300,13 @@ Section "-Abschluss"
 
   WriteUninstaller "$INSTDIR\${SETUPORDNER}\${DEINSTALLER}"
   SetRegView 64
-!ifndef UPDATE
-  WriteRegStr HKLM "${APP_KEY}" "Quelle" "$QuellOrdner"
-!endif
   WriteRegStr HKLM "${APP_KEY}" "Ordner" "$INSTDIR"
   WriteRegStr HKLM "${APP_KEY}" "Stand" "${STAND}"
-  WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${PRODUKT}"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${LANGNAME}"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "1.0.8 Jdnr, Stand ${STAND}"
   WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "Open Thandor Jdnr"
   WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\thandor.exe"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\${SETUPORDNER}\${DEINSTALLER}$\""
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
@@ -452,20 +317,17 @@ SectionEnd
 
 !ifndef UPDATE
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_PROGRAMM} "thandor.exe (64 Bit, Vulkan/DirectX 12), Erklärungen und alle Mods: Jdnr, Gefecht, Grafik, Sandkasten, Spielhilfen, Wegfindung."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_DATEN} "Kopiert *.PCK, thandor.dat, Filme und Karten aus dem vorhandenen Thandor. Dort wird nichts verändert."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_SPIELSTAENDE} "Kopiert save\ (Spielstände, Kampagnenfortschritt) in den neuen Ordner."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_EINSTELLUNGEN} "Kopiert thandor.ini (Grafik, Tasten, KI) und deine mods\*.ini. Ohne Haken startet das Spiel mit den Werten des Pakets."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_STARTMENUE} "Startmenü-Ordner Open Thandor Jdnr mit Spiel, Erklärungen und Deinstallation."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_DESKTOP} "Symbol Open Thandor Jdnr auf dem Desktop."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_PROGRAMM} "${EXE} (64 Bit, Vulkan/DirectX 12), Erklärungen und alle Mods: Jdnr, Gefecht, Grafik, Sandkasten, Spielhilfen, Wegfindung."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_DATEN} "Alle Spieldaten von Thandor. Dateien, die schon im Ordner liegen, bleiben."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_STARTMENUE} "Startmenü-Ordner ${PRODUKT} mit Spiel, Erklärungen und Deinstallation."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_DESKTOP} "Symbol ${PRODUKT} auf dem Desktop."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 !endif
 
 ; ---------------------------------------------------------------------------
-; Deinstallation: entfernt nur den Ordner von Open Thandor Jdnr; das originale Thandor bleibt unberuehrt.
+; Deinstallation: entfernt nur, was ThJaNDoR gehoert; eine thandor.exe und fremde Spieldaten bleiben.
 
 Section "Uninstall"
-  ; $INSTDIR ist hier der Unterordner OpenThandorJdnr
   GetFullPathName $0 "$INSTDIR\.."
   StrCpy $INSTDIR $0
   ${IfNot} ${FileExists} "$INSTDIR\${SETUPORDNER}\${DEINSTALLER}"
@@ -473,41 +335,39 @@ Section "Uninstall"
     Abort
   ${EndIf}
   ClearErrors
-  FileOpen $1 "$INSTDIR\thandor.exe" a
+  FileOpen $1 "$INSTDIR\${EXE}" a
   ${If} ${Errors}
-    MessageBox MB_OK|MB_ICONSTOP "Thandor läuft noch. Bitte das Spiel beenden." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "${PRODUKT} läuft noch. Bitte das Spiel beenden." /SD IDOK
     Abort
   ${EndIf}
   FileClose $1
 
-  MessageBox MB_YESNO|MB_ICONQUESTION "Spielstände, Einstellungen und Mod-Werte behalten?$\r$\n$\r$\nJa: save\, thandor.ini, mods\ und die Protokolle bleiben im Ordner$\r$\n$INSTDIR$\r$\nNein: alles von ${PRODUKT} wird gelöscht." /SD IDYES IDYES behalten
-    RMDir /r "$INSTDIR\save"
-    RMDir /r "$INSTDIR\mods"
-    RMDir /r "$INSTDIR\protokolle"
-    RMDir /r "$INSTDIR\ki-plaetze"
-    Delete "$INSTDIR\thandor.ini"
-    Delete "$INSTDIR\thandor.ini.tmp"
-    Delete "$INSTDIR\ki.ini"
-    Delete "$INSTDIR\ki.ini.alt"
-    Delete "$INSTDIR\ki-werte.ini"
-    Delete "$INSTDIR\thandor.log"
-  behalten:
-
-  ; Programm
-  Delete "$INSTDIR\thandor.exe"
-  Delete "$INSTDIR\thandor.sym"
-  Delete "$INSTDIR\SDL3.dll"
+  Delete "$INSTDIR\${EXE}"
+  Delete "$INSTDIR\${SYM}"
   Delete "$INSTDIR\Jdnr-Erklaerungen.txt"
   Delete "$INSTDIR\LIESMICH-Jdnr.txt"
-  Delete "$INSTDIR\thandor.ico"
-  ; die kopierten Spieldaten (Kopien, das Original liegt im alten Ordner)
-  Delete "$INSTDIR\*.pck"
-  Delete "$INSTDIR\thandor.dat"
-  Delete "$INSTDIR\thandor.url"
-  RMDir /r "$INSTDIR\flm"
-  RMDir /r "$INSTDIR\level"
-  RMDir /r "$INSTDIR\maps"
-  RMDir /r "$INSTDIR\shots"
+
+  ; Spieldaten nur, wenn das Setup sie in einen leeren Ordner gelegt hat und keine thandor.exe daneben liegt
+  ${If} ${FileExists} "$INSTDIR\${SETUPORDNER}\${DATENMARKE}"
+  ${AndIfNot} ${FileExists} "$INSTDIR\thandor.exe"
+    MessageBox MB_YESNO|MB_ICONQUESTION "Spielstände, Einstellungen und Mod-Werte behalten?$\r$\n$\r$\nJa: save\, thandor.ini, mods\ und die Protokolle bleiben im Ordner$\r$\n$INSTDIR$\r$\nNein: der ganze Ordner wird geleert." /SD IDYES IDYES behalten
+      RMDir /r "$INSTDIR\save"
+      RMDir /r "$INSTDIR\mods"
+      RMDir /r "$INSTDIR\protokolle"
+      RMDir /r "$INSTDIR\ki-plaetze"
+      Delete "$INSTDIR\thandor.ini"
+      Delete "$INSTDIR\thandor.ini.tmp"
+      Delete "$INSTDIR\ki.ini"
+      Delete "$INSTDIR\ki.ini.alt"
+      Delete "$INSTDIR\ki-werte.ini"
+      Delete "$INSTDIR\thandor.log"
+    behalten:
+    Delete "$INSTDIR\*.pck"
+    Delete "$INSTDIR\thandor.dat"
+    Delete "$INSTDIR\SDL3.dll"
+    RMDir /r "$INSTDIR\flm"
+    RMDir /r "$INSTDIR\shots"
+  ${EndIf}
   RMDir /r "$INSTDIR\${SETUPORDNER}"
 
   SetShellVarContext all
@@ -517,6 +377,5 @@ Section "Uninstall"
   SetRegView 64
   DeleteRegKey HKLM "${UNINST_KEY}"
   DeleteRegKey HKLM "${APP_KEY}"
-  ; nur wenn leer
   RMDir "$INSTDIR"
 SectionEnd

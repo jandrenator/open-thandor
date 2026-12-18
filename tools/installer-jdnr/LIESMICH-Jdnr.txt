@@ -11,7 +11,7 @@ Quelltext: https://github.com/jandrenator/open-thandor
 
 Installation
 ------------
-Open-Thandor-Jdnr-Setup-<Stand>.exe
+ThJaNDoR-Setup-<Stand>.exe (komplett, mit allen Spieldaten; nur fuer dich, nicht weitergeben)
   Legt einen EIGENEN Ordner an (Standard: C:\Program Files (x86)\Open Thandor
   Jdnr, jedes andere Laufwerk geht auch). Die Spieldaten (*.PCK, thandor.dat,
   Filme, Karten) werden aus deiner vorhandenen Thandor-Installation KOPIERT,
@@ -21,7 +21,7 @@ Open-Thandor-Jdnr-Setup-<Stand>.exe
   wird als Ziel abgelehnt.
   Platzbedarf: etwa so viel wie dein Thandor-Ordner (rund 1 GB).
 
-Open-Thandor-Jdnr-Update-<Stand>.exe
+ThJaNDoR-Update-<Stand>.exe
   Klein wie ein Patch: ersetzt in einem Ordner, den das Setup angelegt hat,
   nur thandor.exe, thandor.sym, SDL3.dll und die Erklaerungen. Neue Mod-Dateien
   kommen dazu, vorhandene (deine Werte) bleiben. Die bisherige thandor.exe

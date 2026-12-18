@@ -5,7 +5,8 @@
 #
 # BUILD_DIR: Release-Bau von tools/build-linux-mingw.sh release (Standard build-linux-mingw-release; nimmt dist/).
 # Braucht: makensis (apt nsis), ImageMagick (convert), x86_64-w64-mingw32-strip.
-# Ergebnis: Open-Thandor-Jdnr-Setup-<Stand>.exe und Open-Thandor-Jdnr-Update-<Stand>.exe
+# Ergebnis: ThJaNDoR-Setup-<Stand>.exe (nur mit DATEN=..., enthaelt die Spieldaten: nicht weitergeben) und
+# ThJaNDoR-Update-<Stand>.exe
 set -euo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -54,9 +55,21 @@ convert -size 150x57 xc:black \( "$IMG/wizard-small-image-55.bmp" -resize 50x50 
     -fill '#c0c0c0' -font DejaVu-Sans -pointsize 11 -annotate +6+10 'Jdnr' \
     -type TrueColor "BMP3:$STAGE/setup/bild-kopf.bmp"
 
-for variante in setup update; do
+# Setup nur mit DATEN=<Ordner mit den Spieldaten> (PCKs, thandor.dat, flm\ ...); ohne nur das Update.
+# Programmdateien im Datenordner werden nicht mitgenommen.
+varianten=(update)
+if [[ -n "${DATEN:-}" ]]; then
+    [[ -f "$DATEN/DATEN.PCK" || -f "$DATEN/daten.pck" ]] || { echo "build.sh: $DATEN ohne DATEN.PCK" >&2; exit 1; }
+    DSTAGE="$OUT/daten-stage"
+    rm -rf "$DSTAGE"; mkdir -p "$DSTAGE"
+    # harte Links, wo moeglich (kein zweites GB auf der Platte)
+    (cd "$DATEN" && find . -type f \( -iname '*.pck' -o -iname 'thandor.dat' -o -iname 'liesmich.txt' -o -iname '*.url' -o -ipath './flm/*' \) -print0 |
+        while IFS= read -r -d '' f; do mkdir -p "$DSTAGE/$(dirname "$f")"; ln "$f" "$DSTAGE/$f" 2>/dev/null || cp "$f" "$DSTAGE/$f"; done)
+    varianten=(setup update)
+fi
+for variante in "${varianten[@]}"; do
     defs=(-DSTAGE="$STAGE" -DOUTDIR="$OUT" -DSTAND="$STAND" -DVERSION4="$VERSION4")
-    [[ "$variante" == update ]] && defs+=(-DUPDATE)
+    if [[ "$variante" == update ]]; then defs+=(-DUPDATE); else defs+=(-DDATEN="$DSTAGE"); fi
     makensis -V2 "${defs[@]}" "$HERE/open-thandor-jdnr.nsi"
 done
 ls -la "$OUT"/*.exe

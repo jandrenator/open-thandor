@@ -273,12 +273,27 @@ static void symbol_table_load()
     const SymbolTableEntry *self;
     WORD sectionIndex;
 
-    executable_directory(path, sizeof path);
-    if (strlen(path) + sizeof "thandor.sym" > sizeof path) {
-        return;
+    /* Jdnr: first <exe name>.sym (ThJaNDoR.exe -> ThJaNDoR.sym, so it can sit beside an original thandor.exe with
+       its own thandor.sym), then thandor.sym */
+    file = INVALID_HANDLE_VALUE;
+    {
+        DWORD length = GetModuleFileNameA(nullptr, path, sizeof path);
+        char *dot = (length != 0 && length < sizeof path) ? strrchr(path, '.') : nullptr;
+        char *slash = (dot != nullptr) ? strrchr(path, '\\') : nullptr;
+        if (dot != nullptr && (slash == nullptr || dot > slash) && (size_t)(dot - path) + sizeof ".sym" <= sizeof path) {
+            strcpy(dot, ".sym");
+            file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                               nullptr);
+        }
     }
-    strcat(path, "thandor.sym");
-    file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        executable_directory(path, sizeof path);
+        if (strlen(path) + sizeof "thandor.sym" > sizeof path) {
+            return;
+        }
+        strcat(path, "thandor.sym");
+        file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    }
     if (file == INVALID_HANDLE_VALUE) {
         return;
     }
