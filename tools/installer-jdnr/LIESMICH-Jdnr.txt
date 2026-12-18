@@ -1,57 +1,58 @@
 THANDOR - DIE INVASION
-Open Thandor Jdnr (Open Thandor 1.0.8 mit Jdnr-KI und allen Mods)
-==================================================================
+ThJaNDoR (Open Thandor 1.0.8 mit Jdnr-KI und allen Mods)
+=========================================================
 
 Was ist das?
 ------------
-Open Thandor Jdnr ist Jans eigene Ausgabe von Open Thandor 1.0.8 (quelloffene
+ThJaNDoR ist Jans eigene Ausgabe von Open Thandor 1.0.8 (quelloffene
 Neuumsetzung von Thandor in C++ fuer 64-Bit-Windows) mit der Jdnr-KI und den
 Mods Jdnr, Gefecht, Grafik, Sandkasten, Spielhilfen und Wegfindung.
-Quelltext: https://github.com/jandrenator/open-thandor
+Das Programm heisst ThJaNDoR.exe, damit es eine thandor.exe (z. B. das
+originale Open Thandor 1.0.8) nie ueberschreibt.
 
 Installation
 ------------
-ThJaNDoR-Setup-<Stand>.exe (komplett, mit allen Spieldaten; nur fuer dich, nicht weitergeben)
-  Legt einen EIGENEN Ordner an (Standard: C:\Program Files (x86)\Open Thandor
-  Jdnr, jedes andere Laufwerk geht auch). Die Spieldaten (*.PCK, thandor.dat,
-  Filme, Karten) werden aus deiner vorhandenen Thandor-Installation KOPIERT,
-  auf Wunsch auch Spielstaende, thandor.ini und deine mods\*.ini.
-  Die vorhandene Installation (z. B. das originale Open Thandor 1.0.8) wird nur
-  gelesen und nie veraendert. Ein Ordner mit einer anderen Thandor-Installation
-  wird als Ziel abgelehnt.
-  Platzbedarf: etwa so viel wie dein Thandor-Ordner (rund 1 GB).
+ThJaNDoR-Setup-<Stand>.exe
+  Das komplette Spiel: alle Spieldaten (PCK-Dateien, Filme), ThJaNDoR.exe
+  und alle Mods. Standardordner: C:\Program Files (x86)\ThJaNDoR, jedes andere
+  Laufwerk geht auch.
+  Waehlst du einen Ordner, in dem schon Thandor liegt, kommt ThJaNDoR.exe nur
+  dazu: thandor.exe, vorhandene Spieldaten und deine Einstellungen bleiben,
+  wie sie sind.
+  Das Setup enthaelt die Daten des Originalspiels: nur fuer dich, nicht
+  weitergeben oder hochladen.
 
 ThJaNDoR-Update-<Stand>.exe
-  Klein wie ein Patch: ersetzt in einem Ordner, den das Setup angelegt hat,
-  nur thandor.exe, thandor.sym, SDL3.dll und die Erklaerungen. Neue Mod-Dateien
-  kommen dazu, vorhandene (deine Werte) bleiben. Die bisherige thandor.exe
-  liegt danach in OpenThandorJdnr\thandor-vorher.exe.
+  Klein wie ein Patch: ersetzt nur ThJaNDoR.exe, ThJaNDoR.sym und die
+  Erklaerungen. Neue Mod-Dateien kommen dazu, vorhandene (deine Werte)
+  bleiben. Die bisherige ThJaNDoR.exe liegt danach in
+  ThJaNDoR-Setup\ThJaNDoR-vorher.exe.
 
 Beide Programme sind nicht signiert. Windows SmartScreen warnt deshalb
 vielleicht ("Weitere Informationen" -> "Trotzdem ausfuehren").
 
 Starten
 -------
-Startmenue -> Open Thandor Jdnr, das Desktop-Symbol oder thandor.exe im
-Spielordner. Alle Schalter: im Spiel Optionen > Jdnr, erklaert in
-Jdnr-Erklaerungen.txt.
+Startmenue -> ThJaNDoR, das Desktop-Symbol oder ThJaNDoR.exe im Spielordner.
+Alle Schalter: im Spiel Optionen > Jdnr, erklaert in Jdnr-Erklaerungen.txt.
+Liegen ThJaNDoR.exe und thandor.exe im selben Ordner, teilen sie sich
+thandor.ini und die Spielstaende.
 
 Laufwerk
 --------
-Das Spiel laeuft von jedem Laufwerk. Neu seit diesem Stand: wird es mit einem
-fremden Arbeitsordner gestartet (Verknuepfung mit falschem "Ausfuehren in",
-Start aus einer Konsole auf einem anderen Laufwerk, Starter-Programme), dann
-wechselt es selbst in seinen Spielordner. Vorher las und schrieb es thandor.ini
-und die Mod-Dateien in diesem fremden Ordner.
+Das Spiel laeuft von jedem Laufwerk. Wird es mit einem fremden Arbeitsordner
+gestartet (Verknuepfung mit falschem "Ausfuehren in", Start aus einer Konsole
+auf einem anderen Laufwerk), wechselt es selbst in seinen Spielordner. Vorher
+las und schrieb es thandor.ini und die Mod-Dateien in diesem fremden Ordner.
 
 Deinstallieren
 --------------
-Windows-Einstellungen -> Apps -> Open Thandor Jdnr, oder im Startmenue.
-Auf Wunsch bleiben Spielstaende, thandor.ini und mods\ erhalten. Entfernt wird
-nur der Ordner von Open Thandor Jdnr; das vorhandene Thandor bleibt, wie es ist.
+Windows-Einstellungen -> Apps -> ThJaNDoR, oder im Startmenue. Entfernt
+werden ThJaNDoR.exe und was dazugehoert. Die Spieldaten nur, wenn das Setup
+sie in einen leeren Ordner gelegt hat und dort keine thandor.exe liegt; auf
+Wunsch bleiben Spielstaende, thandor.ini und mods\ erhalten.
 
 Rechtliches
 -----------
-Open Thandor steht unter der MIT-Lizenz (OpenThandorJdnr\LICENSE-*.txt). Das
-Originalspiel und seine Daten gehoeren den Rechteinhabern und sind nicht Teil
-des Setups; du brauchst eine eigene Thandor-Installation.
+Open Thandor steht unter der MIT-Lizenz (ThJaNDoR-Setup\LICENSE-*.txt). Das
+Originalspiel und seine Daten gehoeren den Rechteinhabern.
