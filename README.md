@@ -8,6 +8,18 @@ Crankerer und den Open-Thandor-Mitwirkenden ([idkFoxes/open-thandor](https://git
 Dazu kommt die **Hauptmod Jdnr**: Ist sie aus, spielt sich alles wie Open Thandor 1.0.8. Ist sie an, gibt es in den
 Optionen den Knopf **Jdnr** mit den Mods und den Computergegnern.
 
+### Herunterladen / Download
+
+**[ThJaNDoR – Patch und Mods herunterladen](https://github.com/jandrenator/open-thandor/releases/latest)**
+(*download the ThJaNDoR patch and mods*)
+
+- **ThJaNDoR-Patch-<Stand>.zip**: entpacken, `ThJaNDoR-Patch-<Stand>.exe` starten und den Thandor-Ordner wählen (der mit
+  `DATEN.PCK`). Das Programm kommt als zweite exe **`ThJaNDoR.exe`** dazu; eine vorhandene `thandor.exe` (z. B. Open
+  Thandor 1.0.8), Spieldaten, Spielstände und eigene Einstellungen bleiben, wie sie sind.
+- **ThJaNDoR-Mods-<Stand>.zip**: der Ordner `mods` zum Einspielen von Hand (der Patch legt ihn auch selbst an).
+- Windows zeigt bei nicht signierten Programmen beim ersten Start manchmal eine Warnung oder blockiert kurz; dann
+  „Weitere Informationen“ → „Trotzdem ausführen“ bzw. in den Datei-Eigenschaften „Zulassen“ anhaken.
+
 | Mod | Inhalt |
 |---|---|
 | Jdnr (Hauptmod) | Fehlerbehebungen, Protokolle |
