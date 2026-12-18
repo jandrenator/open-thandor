@@ -69,8 +69,8 @@ VIAddVersionKey /LANG=1031 "FileVersion" "${VERSION4}"
 VIAddVersionKey /LANG=1031 "ProductVersion" "${VERSION4}"
 VIAddVersionKey /LANG=1031 "LegalCopyright" "Open Thandor: MIT-Lizenz (idkFoxes und Mitwirkende); Spieldaten gehoeren den Rechteinhabern"
 
-!define MUI_ICON "${STAGE}\setup\thandor.ico"
-!define MUI_UNICON "${STAGE}\setup\thandor.ico"
+!define MUI_ICON "${STAGE}\setup\thjandor.ico"
+!define MUI_UNICON "${STAGE}\setup\thjandor.ico"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "${STAGE}\setup\bild-gross.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${STAGE}\setup\bild-gross.bmp"
 !define MUI_HEADERIMAGE
@@ -239,7 +239,7 @@ Section "Spiel ${LANGNAME}" SEC_PROGRAMM
   File "${STAGE}\Jdnr-Erklaerungen.txt"
   File "${STAGE}\LIESMICH-Jdnr.txt"
   SetOutPath "$INSTDIR\${SETUPORDNER}"
-  File "${STAGE}\setup\thandor.ico"
+  File "/oname=ThJaNDoR.ico" "${STAGE}\setup\thjandor.ico"
   File "${STAGE}\OpenThandorJdnr\LICENSE-OpenThandor.txt"
   File /nonfatal "${STAGE}\OpenThandorJdnr\LICENSE-SDL3.txt"
   File "${STAGE}\OpenThandorJdnr\LICENSE-miniz.txt"
@@ -296,7 +296,7 @@ Section "Verknüpfung im Startmenü" SEC_STARTMENUE
   SetShellVarContext all
   CreateDirectory "$SMPROGRAMS\${PRODUKT}"
   SetOutPath "$INSTDIR"
-  CreateShortcut "$SMPROGRAMS\${PRODUKT}\${PRODUKT}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
+  CreateShortcut "$SMPROGRAMS\${PRODUKT}\${PRODUKT}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${SETUPORDNER}\ThJaNDoR.ico" 0
   CreateShortcut "$SMPROGRAMS\${PRODUKT}\Jdnr-Erklärungen.lnk" "$INSTDIR\Jdnr-Erklaerungen.txt"
   CreateShortcut "$SMPROGRAMS\${PRODUKT}\LIESMICH.lnk" "$INSTDIR\LIESMICH-Jdnr.txt"
   CreateShortcut "$SMPROGRAMS\${PRODUKT}\Spielordner.lnk" "$INSTDIR"
@@ -306,7 +306,7 @@ SectionEnd
 Section "Verknüpfung auf dem Desktop" SEC_DESKTOP
   SetShellVarContext all
   SetOutPath "$INSTDIR"
-  CreateShortcut "$DESKTOP\${PRODUKT}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
+  CreateShortcut "$DESKTOP\${PRODUKT}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${SETUPORDNER}\ThJaNDoR.ico" 0
 SectionEnd
 
 Section "-Abschluss"
@@ -324,7 +324,7 @@ Section "-Abschluss"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "1.0.8 Jdnr, Stand ${STAND}"
   WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "Open Thandor Jdnr"
   WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${EXE}"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${SETUPORDNER}\ThJaNDoR.ico"
   WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\${SETUPORDNER}\${DEINSTALLER}$\""
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1

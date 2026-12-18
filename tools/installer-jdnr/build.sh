@@ -49,6 +49,7 @@ printf 'Open Thandor Jdnr, Stand %s\r\nQuelltext: jandrenator/open-thandor, Comm
 # Bilder: das grosse Bild (Willkommen/Fertig) und das Kopfbild, aus den Bildern des 1.0.8-Patch-Installers
 IMG="$ROOT/tools/installer/images"
 cp "$ROOT/src/platform/bootstrap/thandor.ico" "$STAGE/setup/thandor.ico"
+cp "$HERE/thjandor.ico" "$STAGE/setup/thjandor.ico"
 convert "$IMG/wizard-image-164x314.bmp" -type TrueColor "BMP3:$STAGE/setup/bild-gross.bmp"
 convert -size 150x57 xc:black \( "$IMG/wizard-small-image-55.bmp" -resize 50x50 \) -gravity east -geometry +2+0 -composite \
     -gravity west -fill '#d8b45a' -font DejaVu-Sans-Bold -pointsize 12 -annotate +6-8 'OPEN THANDOR' \
