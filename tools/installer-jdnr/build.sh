@@ -51,14 +51,15 @@ IMG="$ROOT/tools/installer/images"
 cp "$ROOT/src/platform/bootstrap/thandor.ico" "$STAGE/setup/thandor.ico"
 cp "$HERE/thjandor.ico" "$STAGE/setup/thjandor.ico"
 convert "$IMG/wizard-image-164x314.bmp" -type TrueColor "BMP3:$STAGE/setup/bild-gross.bmp"
-convert -size 150x57 xc:black \( "$IMG/wizard-small-image-55.bmp" -resize 50x50 \) -gravity east -geometry +2+0 -composite \
-    -gravity west -fill '#d8b45a' -font DejaVu-Sans-Bold -pointsize 12 -annotate +6-8 'OPEN THANDOR' \
-    -fill '#c0c0c0' -font DejaVu-Sans -pointsize 11 -annotate +6+10 'Jdnr' \
-    -type TrueColor "BMP3:$STAGE/setup/bild-kopf.bmp"
+convert -size 150x57 xc:black \( "$HERE/thjandor-logo.png" -resize 53x53 \) -gravity east -geometry +2+0 -composite \
+    -gravity west -fill '#d8b45a' -font DejaVu-Sans-Bold -pointsize 14 -annotate +6-7 'ThJaNDoR' \
+    -fill '#c0c0c0' -font DejaVu-Sans -pointsize 10 -annotate +7+11 'Open Thandor Jdnr' \
+    -background black -alpha remove -type TrueColor "BMP3:$STAGE/setup/bild-kopf.bmp"
 
 # Setup nur mit DATEN=<Ordner mit den Spieldaten> (PCKs, thandor.dat, flm\ ...); ohne nur der Patch.
 # Programmdateien im Datenordner werden nicht mitgenommen.
 varianten=(update)
+[[ "${NUR_PATCH:-}" == 1 ]] && DATEN=""
 if [[ -n "${DATEN:-}" ]]; then
     [[ -f "$DATEN/DATEN.PCK" || -f "$DATEN/daten.pck" ]] || { echo "build.sh: $DATEN ohne DATEN.PCK" >&2; exit 1; }
     DSTAGE="$OUT/daten-stage"
@@ -68,8 +69,14 @@ if [[ -n "${DATEN:-}" ]]; then
         while IFS= read -r -d '' f; do mkdir -p "$DSTAGE/$(dirname "$f")"; ln "$f" "$DSTAGE/$f" 2>/dev/null || cp "$f" "$DSTAGE/$f"; done)
     varianten=(setup update)
 fi
+# STARTBILD=<Titelbild der CD als PNG>: Startfenster wie der Autostart der Original-CD (sonst ohne)
+if [[ -n "${STARTBILD:-}" ]]; then
+    bash "$HERE/startbild.sh" "$STARTBILD" "Installieren" "$STAGE/setup/start-setup.bmp"
+    bash "$HERE/startbild.sh" "$STARTBILD" "Patch installieren" "$STAGE/setup/start-update.bmp"
+fi
 for variante in "${varianten[@]}"; do
     defs=(-DSTAGE="$STAGE" -DOUTDIR="$OUT" -DSTAND="$STAND" -DVERSION4="$VERSION4")
+    [[ -f "$STAGE/setup/start-$variante.bmp" ]] && defs+=(-DSTARTBMP="$STAGE/setup/start-$variante.bmp")
     if [[ "$variante" == update ]]; then defs+=(-DUPDATE); else defs+=(-DDATEN="$DSTAGE"); fi
     makensis -V2 "${defs[@]}" "$HERE/open-thandor-jdnr.nsi"
 done

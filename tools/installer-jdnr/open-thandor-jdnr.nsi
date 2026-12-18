@@ -46,6 +46,8 @@ ManifestDPIAware true
 !include "Sections.nsh"
 !include "FileFunc.nsh"
 !include "x64.nsh"
+!include "nsDialogs.nsh"
+!include "WinMessages.nsh"
 
 !ifdef UPDATE
   Name "${PRODUKT} - Patch ${STAND}"
@@ -80,6 +82,9 @@ VIAddVersionKey /LANG=1031 "LegalCopyright" "Open Thandor: MIT-Lizenz (idkFoxes 
 !define MUI_ABORTWARNING
 !define MUI_COMPONENTSPAGE_SMALLDESC
 
+Var StartDlg
+Var StartBild
+Var StartBildHandle
 Var Neuinstallation  ; 1 = im Zielordner gab es noch kein ThJaNDoR
 Var DatenVorhanden   ; 1 = im Zielordner lagen schon Spieldaten (DATEN.PCK) vor der Installation
 
@@ -88,10 +93,14 @@ Var DatenVorhanden   ; 1 = im Zielordner lagen schon Spieldaten (DATEN.PCK) vor 
 
 !ifdef UPDATE
   !define MUI_WELCOMEPAGE_TITLE "${PRODUKT}$\r$\nPatch ${STAND}"
-  !define MUI_WELCOMEPAGE_TEXT "Dieser Patch macht eine vorhandene Thandor-Installation zu ${LANGNAME} (Open Thandor 1.0.8 mit der Jdnr-KI und allen Mods), oder bringt ThJaNDoR auf den Stand vom ${STAND}.$\r$\n$\r$\nDas Programm kommt als ${EXE} dazu. Eine vorhandene thandor.exe, die Spieldaten, deine Einstellungen und Spielstände bleiben, wie sie sind. Vorhandene Mod-Dateien (deine Werte) werden nicht überschrieben.$\r$\n$\r$\nDu brauchst eine installierte Vollversion von Thandor. Bitte beende das Spiel, bevor du fortfährst."
+  !define MUI_WELCOMEPAGE_TEXT "Dieser Patch macht eine vorhandene Thandor-Installation zu ${PRODUKT} (Open Thandor 1.0.8 mit der Jdnr-KI und allen Mods), oder bringt ThJaNDoR auf den Stand vom ${STAND}.$\r$\n$\r$\nDas Programm kommt als ${EXE} dazu. Eine vorhandene thandor.exe, die Spieldaten, deine Einstellungen und Spielstände bleiben, wie sie sind. Vorhandene Mod-Dateien (deine Werte) werden nicht überschrieben.$\r$\n$\r$\nDu brauchst eine installierte Vollversion von Thandor. Bitte beende das Spiel, bevor du fortfährst."
 !else
   !define MUI_WELCOMEPAGE_TITLE "${PRODUKT}$\r$\nStand ${STAND}"
   !define MUI_WELCOMEPAGE_TEXT "Dieses Setup installiert das komplette Spiel: Thandor - Die Invasion mit allen Spieldaten, dazu Open Thandor 1.0.8 mit der Jdnr-KI und allen Mods als ${EXE}.$\r$\n$\r$\nDas Programm heißt ${EXE}, damit eine vorhandene thandor.exe (z. B. das originale Open Thandor 1.0.8) nie überschrieben wird. Vorhandene Spieldaten und Einstellungen im Zielordner bleiben ebenfalls, wie sie sind.$\r$\n$\r$\nDas Spiel läuft von jedem Laufwerk (C:, D:, ...).$\r$\n$\r$\nBitte beende Thandor, bevor du fortfährst."
+!endif
+; Startbild wie das Autostart-Fenster der Original-CD: Knoepfe auf dem Titelbild, fuellt das ganze Fenster
+!ifdef STARTBMP
+Page custom StartSeite StartSeiteVerlassen
 !endif
 !insertmacro MUI_PAGE_WELCOME
 
@@ -128,6 +137,115 @@ Var DatenVorhanden   ; 1 = im Zielordner lagen schon Spieldaten (DATEN.PCK) vor 
 !insertmacro MUI_UNPAGE_INSTFILES
 
 !insertmacro MUI_LANGUAGE "German"
+
+!ifdef STARTBMP
+; ---------------------------------------------------------------------------
+; Startbild
+
+!macro StartKnopf X1 Y1 X2 Y2 FUNKTION
+  ; Koordinaten im Bild (799x580), umgerechnet auf die Fenstergroesse $R8 x $R9
+  IntOp $R0 $R8 * ${X1}
+  IntOp $R0 $R0 / 799
+  IntOp $R1 $R9 * ${Y1}
+  IntOp $R1 $R1 / 580
+  IntOp $R2 ${X2} - ${X1}
+  IntOp $R2 $R2 * $R8
+  IntOp $R2 $R2 / 799
+  IntOp $R3 ${Y2} - ${Y1}
+  IntOp $R3 $R3 * $R9
+  IntOp $R3 $R3 / 580
+  ${NSD_CreateLabel} $R0 $R1 $R2 $R3 ""
+  Pop $R4
+  SetCtlColors $R4 "" transparent
+  ${NSD_OnClick} $R4 ${FUNKTION}
+!macroend
+
+Function StartSeite
+  nsDialogs::Create 1044
+  Pop $StartDlg
+  ${If} $StartDlg == error
+    Abort
+  ${EndIf}
+  ; das ganze Fenster: Knoepfe, Linie und Schriftzug unten ausblenden, Seite ueber den Innenraum legen
+  GetDlgItem $0 $HWNDPARENT 1
+  ShowWindow $0 ${SW_HIDE}
+  GetDlgItem $0 $HWNDPARENT 2
+  ShowWindow $0 ${SW_HIDE}
+  GetDlgItem $0 $HWNDPARENT 3
+  ShowWindow $0 ${SW_HIDE}
+  ShowWindow $mui.Branding.Background ${SW_HIDE}
+  ShowWindow $mui.Branding.Text ${SW_HIDE}
+  ShowWindow $mui.Line.Standard ${SW_HIDE}
+  ShowWindow $mui.Line.FullWindow ${SW_HIDE}
+  ShowWindow $mui.Header.Text ${SW_HIDE}
+  ShowWindow $mui.Header.SubText ${SW_HIDE}
+  ShowWindow $mui.Header.Image ${SW_HIDE}
+  ShowWindow $mui.Header.Background ${SW_HIDE}
+  GetDlgItem $0 $HWNDPARENT 1036
+  ShowWindow $0 ${SW_HIDE}
+  System::Call '*(i,i,i,i) p .r1'
+  System::Call 'user32::GetClientRect(p $HWNDPARENT, p r1)'
+  System::Call '*$1(i,i,i .R8,i .R9)'
+  System::Free $1
+  System::Call 'user32::SetWindowPos(p $StartDlg, p 0, i 0, i 0, i R8, i R9, i 0x0040)'
+
+  File "/oname=$PLUGINSDIR\start.bmp" "${STARTBMP}"
+  File "/oname=$PLUGINSDIR\LIESMICH.txt" "${STAGE}\LIESMICH-Jdnr.txt"
+  ; erst die Knoepfe, dann das Bild (es liegt darunter)
+  !insertmacro StartKnopf 95 11 270 43 StartInstallieren
+  !insertmacro StartKnopf 95 68 270 99 StartLiesmich
+  !insertmacro StartKnopf 290 68 465 99 StartNetz
+  !insertmacro StartKnopf 290 126 465 159 StartBeenden
+  ${NSD_CreateBitmap} 0 0 $R8 $R9 ""
+  Pop $StartBild
+  ${NSD_SetStretchedImage} $StartBild "$PLUGINSDIR\start.bmp" $StartBildHandle
+  nsDialogs::Show
+  ${NSD_FreeImage} $StartBildHandle
+FunctionEnd
+
+Function StartSeiteZurueck
+  GetDlgItem $0 $HWNDPARENT 1
+  ShowWindow $0 ${SW_SHOW}
+  GetDlgItem $0 $HWNDPARENT 2
+  ShowWindow $0 ${SW_SHOW}
+  GetDlgItem $0 $HWNDPARENT 3
+  ShowWindow $0 ${SW_SHOW}
+  ShowWindow $mui.Branding.Background ${SW_SHOW}
+  ShowWindow $mui.Branding.Text ${SW_SHOW}
+  ShowWindow $mui.Header.Background ${SW_SHOW}
+  ShowWindow $mui.Header.Text ${SW_SHOW}
+  ShowWindow $mui.Header.SubText ${SW_SHOW}
+  ShowWindow $mui.Header.Image ${SW_SHOW}
+  ShowWindow $mui.Line.Standard ${SW_SHOW}
+  GetDlgItem $0 $HWNDPARENT 1036
+  ShowWindow $0 ${SW_SHOW}
+FunctionEnd
+
+Function StartSeiteVerlassen
+  Call StartSeiteZurueck
+FunctionEnd
+
+Function StartInstallieren
+  Pop $0
+  SendMessage $HWNDPARENT 0x408 1 0
+FunctionEnd
+
+Function StartLiesmich
+  Pop $0
+  ExecShell "open" "$PLUGINSDIR\LIESMICH.txt"
+FunctionEnd
+
+Function StartNetz
+  Pop $0
+  ExecShell "open" "https://github.com/jandrenator/open-thandor"
+FunctionEnd
+
+Function StartBeenden
+  Pop $0
+  Quit
+FunctionEnd
+
+!endif
 
 ; ---------------------------------------------------------------------------
 ; Hilfen
