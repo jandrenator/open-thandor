@@ -11237,6 +11237,11 @@ bool AiImproved_KeepMouseActive()
   return g_AiImprovedSettingsLoaded && AiImproved_Settings().keepMouse && !OriginalMode_IsOn();
 }
 
+bool AiImproved_Nimm2PurpleActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_SinglePlayer() && !OriginalMode_IsOn();
+}
+
 bool AiImproved_ScoreWindowActive()
 {
   return g_AiImprovedSettingsLoaded && AiImproved_Settings().scoreWindow && !OriginalMode_IsOn();

@@ -8,6 +8,7 @@
 #include <thandor/gameplay/session/level_new.h>
 #include <thandor/thandor.h>
 #include <thandor/assets/record_bytes.h>
+#include <thandor/gameplay/ai/improved.h>
 
 #include <iterator>
 
@@ -195,6 +196,61 @@ bool NewLevel_LoadTechnology(LevelAssetRuntimePrefix *levelImage,uint32_t *outEr
   return true;
 }
 
+/* Jdnr (Jan, 23.12.2026): true for a level of the "Nimm 2" campaign: its path contains "level\nimm2\" (any letter
+   case, '/' counts as '\'), at the start or after a folder. */
+static bool NewLevel_IsNimm2Level(const uint16_t *levelPath)
+{
+  static const char prefix[] = "level\\nimm2\\";
+  for (size_t start = 0; (start < 256) && (levelPath[start] != 0); start++) {
+    if ((start != 0) && (levelPath[start - 1] != '\\') && (levelPath[start - 1] != '/')) {
+      continue;
+    }
+    size_t index = 0;
+    for (; (prefix[index] != '\0') && (start + index < 256); index++) {
+      uint16_t unit = levelPath[start + index];
+      if ((unit >= 'A') && (unit <= 'Z')) {
+        unit = (uint16_t)(unit - 'A' + 'a');
+      }
+      if (unit == '/') {
+        unit = '\\';
+      }
+      if (unit != (uint16_t)(unsigned char)prefix[index]) {
+        break;
+      }
+    }
+    if (prefix[index] == '\0') {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* Jdnr (Jan, 23.12.2026: "die Grauen gegen Lilanen austauschen, dass sie auch eine Rolle haben"): the grey party of
+   the "Nimm 2" campaign (colour index 8, or 0, the Golrathen look) plays in purple (7), so purple has a part too.
+   Only when no active party is purple already. */
+static void NewLevel_ApplyNimm2Purple()
+{
+  const uint32_t grey = 8;
+  const uint32_t purple = 7;
+  const uint32_t active = g_GameFactionRuntimeImage.tail.activeFactionCount;
+
+  if (!AiImproved_Nimm2PurpleActive() || !NewLevel_IsNimm2Level(g_LevelEndingMovieSourcePath)) {
+    return;
+  }
+  for (uint32_t faction = 1; (faction <= active) && (faction <= 7); faction++) {
+    if (g_GameFactionRuntimeImage.records[faction].colorIndex == purple) {
+      return;
+    }
+  }
+  for (uint32_t faction = 1; (faction <= active) && (faction <= 7); faction++) {
+    const uint32_t color = g_GameFactionRuntimeImage.records[faction].colorIndex;
+    if ((color == grey) || (color == 0)) {
+      g_GameFactionRuntimeImage.records[faction].colorIndex = purple;
+      Thandor_Log("Jdnr Nimm 2: Partei %u spielt in Lila statt Grau", (unsigned)faction);
+    }
+  }
+}
+
 /* Player slots (playerSlots): camera bookmarks 1-7, start resources and class/mode of factions 1-7, plus the
    active faction count of the tail. */
 static void NewLevel_ApplyPlayerSlots(LevelAssetRuntimePrefix *levelImage)
@@ -257,6 +313,7 @@ static void NewLevel_ApplyPlayerSlots(LevelAssetRuntimePrefix *levelImage)
   g_GameFactionRuntimeImage.records[5].colorIndex = levelImage->playerSlots[4].aiClassOrMode + 5;
   g_GameFactionRuntimeImage.records[6].colorIndex = levelImage->playerSlots[5].aiClassOrMode + 6;
   g_GameFactionRuntimeImage.records[7].colorIndex = levelImage->playerSlots[6].aiClassOrMode + 7;
+  NewLevel_ApplyNimm2Purple();
 }
 
 bool NewLevel_PrepareEffectAsset(void *asset,uint32_t assetByteCount,uint32_t *outError)

@@ -127,6 +127,10 @@ bool AiImproved_ScoreWindowActive();
    beside it; free in the game menu and its windows, while paused, at the end movie and after Alt-Tab
    (UpdateMouseConfinement, platform/sdl3/input.cpp). Never with "Original Thandor". */
 bool AiImproved_KeepMouseActive();
+/* Jan, 23.12.2026 (both versions, as in Open Thandor Rust): in the "Nimm 2" campaign (level\nimm2\) the grey third
+   party (colour index 8, the Golrathen look) plays in purple (7), so that purple has a part too; only when no active
+   party is purple already (NewLevel_ApplyPlayerSlots). Single player only, never with "Original Thandor". */
+bool AiImproved_Nimm2PurpleActive();
 /* Taken over from Open Thandor Rust (mod "grafik", mods\grafik.ini, both default on in the file, off without it):
    "glaettung" draws every 3D scene at twice the width and height and averages it down (supersampling), "konturen"
    darkens the nearer side of depth steps. Display only, also in network games, never with "Original Thandor"; Vulkan
