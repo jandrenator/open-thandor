@@ -31,6 +31,10 @@ void Thandor_LogStack(const char *reason, unsigned value);
 
 /* Nonzero when [address, address + size) is committed, readable memory (diagnostics). */
 int Thandor_IsReadable(const void *address, unsigned size);
+/* The committed, readable memory around address, as [*begin, *end); false when address itself is not readable. One
+   call costs up to two VirtualQuery calls, and each of those walks the pages of the region: slow in the arena's
+   640 MiB pool, so callers that test many addresses keep the range. */
+bool Thandor_ReadableRange(const void *address, uintptr_t *begin, uintptr_t *end);
 unsigned Thandor_TickCount();
 void Thandor_SleepMs(unsigned milliseconds);
 /* Returns nonzero when the UTF-16 path names an existing directory. */

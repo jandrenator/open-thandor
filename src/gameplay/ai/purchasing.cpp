@@ -254,7 +254,8 @@ static ArmyAssetRecordPrefix *AiArmyCandidate_SelectAssetWithVariety
     int candidateScore = 0;
     /* v17f: repair units come from their own quota (AiArmyCandidate_AddQuotaAssets), not as fighters */
     if ((AiPurchase_FullAssetRecord(asset)->flags & 1) != 0 &&
-        !(AiImproved_RepairRulesActive() && AiImproved_IsRepairAsset((uint32_t)asset->registryId))) {
+        !(AiImproved_RepairRulesActive() && AiImproved_IsRepairAsset((uint32_t)asset->registryId)) &&
+        !AiImproved_BuildVariantHidden((uint32_t)asset->registryId)) { /* no bare chassis (Jan, 24.12.2026) */
       candidateScore = AiArmyCandidate_ComputeFactionWeightedScore(scoreWeights,factionIndex,
                                                                    AiPurchase_FullAssetRecord(asset));
     }
@@ -576,7 +577,8 @@ void AiArmyCandidate_AddBestExplorationAsset(FactionRuntimeIndex factionIndex,Wo
 }
 
 /* v17: the faction lacks a resource, knows no deposit for it and has no Wiesel or Dingo to send looking
-   (AiImproved_ScoutPurchaseWanted): the cheapest one a free factory can build goes to the top of the list. */
+   (AiImproved_ScoutPurchaseWanted): the cheapest one a free factory can build goes to the top of the list. One
+   without a weapon only when no armed one can be built: without the deposit the base stands still. */
 void AiArmyCandidate_AddScoutAsset(FactionRuntimeIndex factionIndex)
 {
   if (g_AiKnowledgeData == nullptr || g_AiWorkspace11Count == 0 || !AiImproved_ScoutPurchaseWanted(factionIndex)) {
@@ -585,6 +587,7 @@ void AiArmyCandidate_AddScoutAsset(FactionRuntimeIndex factionIndex)
   uint32_t count = g_AiWorkspace11Count;
   if (count > (uint32_t)AI_WORKSPACE11_CAPACITY) count = AI_WORKSPACE11_CAPACITY;
   ArmyAssetRecordPrefix *bestAsset = nullptr;
+  bool bestUnarmed = true;
   uint32_t bestCost = UINT32_MAX;
   for (uint32_t i = 0; i < count; i++) {
     ArmyAssetRecordPrefix *asset = g_AiWorkspace11ProducibleAssets[i];
@@ -596,7 +599,9 @@ void AiArmyCandidate_AddScoutAsset(FactionRuntimeIndex factionIndex)
     probe.entityIdAndMultiplicity = (uint32_t)asset->registryId;
     probe.weightedScoreAndKind = 1;
     const uint32_t cost = (uint32_t)AiCandidateWorkspace_GetEntryXeniteCost(&probe);
-    if (cost < bestCost) {
+    const bool unarmed = AiImproved_BuildVariantHidden((uint32_t)asset->registryId);
+    if (unarmed != bestUnarmed ? !unarmed : cost < bestCost) {
+      bestUnarmed = unarmed;
       bestCost = cost;
       bestAsset = asset;
     }

@@ -957,6 +957,30 @@ int Thandor_IsReadable(const void *address, unsigned size)
     return 1;
 }
 
+static bool region_is_readable(const MEMORY_BASIC_INFORMATION &mbi)
+{
+    return mbi.State == MEM_COMMIT && (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) == 0;
+}
+
+bool Thandor_ReadableRange(const void *address, uintptr_t *begin, uintptr_t *end)
+{
+    MEMORY_BASIC_INFORMATION mbi;
+    MEMORY_BASIC_INFORMATION first;
+    if (VirtualQuery(address, &mbi, sizeof mbi) == 0 || !region_is_readable(mbi)) {
+        return false;
+    }
+    *begin = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+    *end = *begin + mbi.RegionSize;
+    /* VirtualQuery reports the region only from address's own page on. When the allocation's first region reaches up
+       to address, it is the same region, seen from its start. */
+    if (mbi.AllocationBase != mbi.BaseAddress && VirtualQuery(mbi.AllocationBase, &first, sizeof first) != 0 &&
+        region_is_readable(first) &&
+        reinterpret_cast<uintptr_t>(first.BaseAddress) + first.RegionSize >= *end) {
+        *begin = reinterpret_cast<uintptr_t>(first.BaseAddress);
+    }
+    return true;
+}
+
 unsigned Thandor_TickCount()
 {
     return GetTickCount();

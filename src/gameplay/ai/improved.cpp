@@ -10360,7 +10360,10 @@ ArmyRuntimeSlot *AiImproved_BombardTarget(ArmyRuntimeSlot *armyRuntime)
         AiImproved_GraceShieldsBuilding((FactionRuntimeIndex)armyRuntime->factionIndex,hostileArmy)) {
       continue;
     }
+    /* This runs in every simulation step, but the workspace is as old as the last planning pass: a tower
+       destroyed since then has lost its node (crash reports of 24.12.2026, read of address 0x94). */
     ModelRuntimeNode *node = hostile->rootModelNodeOrSavedOffset.modelNode;
+    if (node == nullptr) continue;
     const int64_t dx = (int64_t)(node->worldTransform).translation.x - unitX;
     const int64_t dy = (int64_t)(node->worldTransform).translation.y - unitY;
     const int64_t distanceSquared = dx * dx + dy * dy;
@@ -10952,6 +10955,81 @@ void AiImproved_OnPurchase(FactionRuntimeIndex factionIndex,uint32_t entityId,ui
   }
 }
 
+/* Jan's wish of 24.12.2026: the AI improves the vehicles and weapons it uses to stage I and II (armour, range,
+   damage). Until now such a technology only came when it was the round's best or cheapest one. Of the improvements an
+   own structure offers now, the one most used by the faction's units (chassis or weapon) for its price; 0 when none.
+   A headquarters, factory or airport that has no idle second one only researches once the base army stands. */
+static uint32_t AiImproved_StageTechnologyInUse(FactionRuntimeIndex factionIndex)
+{
+  const bool armyStands = g_AiWorkspace01Count >= AiImproved_BaseArmyUnits();
+  uint32_t best = 0;
+  uint64_t bestValue = 0;
+  const AiTechnologyPlanningCandidate *candidate = g_AiWorkspace12TechnologyCandidates;
+  for (uint32_t i = 0; i < g_AiWorkspace12Count; i++, candidate++) {
+    const uint32_t technologyId = (uint32_t)candidate->technologyId00;
+    /* stages I and II of model n are the definitions 1000 + n and 2000 + n */
+    const ModelDefinitionRecordPrefix *stage = ModelDefinitionRegistry_FindByRuntimeClassId(technologyId);
+    if (stage == nullptr || (uint32_t)stage->definitionId < 1000 ||
+        AiImproved_CandidateListed(technologyId,(uint32_t)AI_CANDIDATE_KIND_TECHNOLOGY) ||
+        !AiImproved_TechnologyResearchable(candidate,factionIndex) ||
+        (!armyStands && AiImproved_IsOnlyFreeProducer(candidate->sourceModelRuntime04))) {
+      continue;
+    }
+    const uint32_t modelId = (uint32_t)stage->definitionId % 1000;
+    uint32_t users = 0;
+    for (uint32_t k = 0; k < g_AiWorkspace01Count; k++) {
+      ModelRuntimeSlot *unit = g_AiWorkspace01Units[k].modelRuntime;
+      if (unit == nullptr) continue;
+      bool uses = (uint32_t)unit->definitionOrSavedId.definition->definitionId % 1000 == modelId;
+      for (uint32_t slot = 0; slot < unit->attachmentCount && !uses; slot++) {
+        ModelRuntimeSlot *weapon = unit->attachments[slot].childModelRuntimeOrSavedOffset;
+        uses = weapon != nullptr && (uint32_t)weapon->definitionOrSavedId.definition->definitionId % 1000 == modelId;
+      }
+      if (uses) users++;
+    }
+    const uint64_t value = ((uint64_t)users << 32) / (AiImproved_TechnologyCostQ4(technologyId) + 1);
+    if (bestValue < value) {
+      bestValue = value;
+      best = technologyId;
+    }
+  }
+  return best;
+}
+
+/* The laboratory (ARM 321 ion and laser, 322 cannon and flak, 323 rocket and artillery) that improves the weapons
+   most of the faction's units carry and that the mission allows; 0 when no unit has a weapon that can be improved. */
+static uint32_t AiImproved_LaboratoryForWeaponsInUse()
+{
+  static constexpr uint32_t LABORATORIES = 3;
+  uint32_t users[LABORATORIES] = {0,0,0};
+  for (uint32_t k = 0; k < g_AiWorkspace01Count; k++) {
+    const ModelRuntimeSlot *unit = g_AiWorkspace01Units[k].modelRuntime;
+    if (unit == nullptr) continue;
+    for (uint32_t slot = 0; slot < unit->attachmentCount; slot++) {
+      const ModelRuntimeSlot *weapon = unit->attachments[slot].childModelRuntimeOrSavedOffset;
+      if (weapon == nullptr) continue;
+      const uint32_t modelId = (uint32_t)weapon->definitionOrSavedId.definition->definitionId % 1000;
+      const ModelDefinitionRecordPrefix *stage =
+           ModelDefinitionRegistry_FindById((PckModelDefinitionIdCatalog)(1000 + modelId));
+      if (stage == nullptr) continue;
+      const uint32_t technologyId = ((const ModelDefinition *)stage)->requiredTechnologyBit;
+      if (technologyId >= 91 && technologyId <= 110) users[0]++;
+      else if (technologyId >= 120 && technologyId <= 140) users[1]++;
+      else if (technologyId >= 150 && technologyId <= 170) users[2]++;
+    }
+  }
+  uint32_t best = 0;
+  uint32_t bestUsers = 0;
+  for (uint32_t i = 0; i < LABORATORIES; i++) {
+    const uint32_t id = (uint32_t)ARM_0321_BUILDING_MDL0326 + i;
+    if (bestUsers < users[i] && AiImproved_BuildingEnabled((PckArmyAssetIdCatalog)id)) {
+      bestUsers = users[i];
+      best = id;
+    }
+  }
+  return best;
+}
+
 void AiImproved_AddLevelExtrasCandidates(FactionRuntimeIndex factionIndex)
 {
   if (!AiImproved_ExtrasActive() || g_AiKnowledgeData == nullptr || factionIndex < 1 || factionIndex > 7) {
@@ -11111,6 +11189,32 @@ void AiImproved_AddLevelExtrasCandidates(FactionRuntimeIndex factionIndex)
                                                             AI_CANDIDATE_KIND_TECHNOLOGY);
         }
       }
+    }
+  }
+  /* the improvements of what the army drives and shoots with, ahead of other research; not under attack */
+  if (AiImproved_Level() >= 2 && g_GameFactionRuntimeImage.records[factionIndex].primaryAnchorCooldown == 0 &&
+      !AiImproved_DefenceMode(factionIndex) && AiPrimaryWorkspace_HasEntryById(ARM_0330_BUILDING_MDL0303)) {
+    /* the weapons are improved in the laboratories only; the first one came after 17 to 30 minutes, because the
+       headquarters researched towers and mines all the time. With pump, light factory and four units it goes ahead. */
+    bool laboratoryKnown = false;
+    for (uint32_t id = ARM_0321_BUILDING_MDL0326; id <= ARM_0323_BUILDING_MDL0328; id++) {
+      bool waiting = false;
+      laboratoryKnown = laboratoryKnown ||
+           AiImproved_CountOwnBuildings((PckArmyAssetIdCatalog)id,&waiting) != 0 || waiting;
+    }
+    if (!laboratoryKnown && g_AiWorkspace01Count >= 4 && AiPrimaryWorkspace_HasEntryById(ARM_0332_BUILDING_MDL0302) &&
+        AiPrimaryWorkspace_HasEntryById(ARM_0301_BUILDING_MDL0318) && AiImproved_EnergyPossible(factionIndex)) {
+      const uint32_t laboratory = AiImproved_LaboratoryForWeaponsInUse();
+      const uint32_t weight = parameters.strategicClass141To143BaseWeight * 3 / 2;
+      if (laboratory != 0 && !AiImproved_RaiseCandidateTo(laboratory,AiImproved_ScoreOfWeight(weight))) {
+        AiCandidateWorkspace_AddOrAccumulateWeightedEntry((RuntimeToken)laboratory,weight,1);
+      }
+    }
+    const uint32_t technologyId = AiImproved_StageTechnologyInUse(factionIndex);
+    if (technologyId != 0) {
+      AiCandidateWorkspace_AddOrAccumulateWeightedEntry(technologyId,
+                                                        parameters.workspace12BestCandidateBaseWeight * 3 / 2,
+                                                        AI_CANDIDATE_KIND_TECHNOLOGY);
     }
   }
   /* research: besides the best one of the round the cheapest one an own structure offers now, below the army

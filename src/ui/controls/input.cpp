@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdio>
 #include <thandor/ui/controls/input.h>
+#include <iterator>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
 
@@ -17,11 +18,40 @@ UiNodeBase *g_UiPointerCaptureTarget = UI_NODE_NONE;
 
 UiPointerCaptureButton g_UiPointerCaptureButton = 255;
 
+/* Readable memory found by UiKeyboard_LinkIsReadable since the last UiKeyboard_DispatchPendingEvents began. A key the
+   focus node passes on walks the whole UI tree (over 200 links in a battle), and asking Windows about every link anew
+   stopped the game for seconds while an arrow key was held: the nodes lie in the arena's 640 MiB pool, whose pages
+   Windows walks on each query, and the key repeat queued presses faster than they were handled. */
+struct UiReadableRange {
+  uintptr_t begin;
+  uintptr_t end;
+};
+static UiReadableRange g_UiReadableRanges[8];
+static uint32_t g_UiReadableRangeCount = 0;
+
+static bool UiKeyboard_LinkIsReadable(const UiNodeBase *link)
+{
+  const uintptr_t begin = reinterpret_cast<uintptr_t>(link);
+  const uintptr_t end = begin + sizeof(UiNodeBase);
+  for (uint32_t i = 0; i < g_UiReadableRangeCount; i++) {
+    if (g_UiReadableRanges[i].begin <= begin && end <= g_UiReadableRanges[i].end) {
+      return true;
+    }
+  }
+  UiReadableRange range;
+  if (g_UiReadableRangeCount < std::size(g_UiReadableRanges) &&
+      Thandor_ReadableRange(link,&range.begin,&range.end) && end <= range.end) {
+    g_UiReadableRanges[g_UiReadableRangeCount++] = range;
+    return true;
+  }
+  return Thandor_IsReadable(link,sizeof(UiNodeBase)) != 0; /* a node across two regions, or no room left */
+}
+
 /* Diagnostics (open-thandor only): a UI link that is neither UI_NODE_NONE nor a readable node ends the
    walk as UI_NODE_NONE instead of crashing the focus traversal; the first 20 such links are logged. */
 static UiNodeBase *UiKeyboard_CheckedLink(UiNodeBase *holder,const char *field,UiNodeBase *link) {
   static int logged;
-  if ((link == UI_NODE_NONE) || Thandor_IsReadable(link,sizeof(UiNodeBase))) {
+  if ((link == UI_NODE_NONE) || UiKeyboard_LinkIsReadable(link)) {
     return link;
   }
   if (logged < 20) {
@@ -224,6 +254,7 @@ void UiKeyboard_DispatchPendingEvents()
   UiNodeBase *control;
 
   g_SpinLockAcquire(g_UiRuntimeFrameLock);
+  g_UiReadableRangeCount = 0; /* memory may have been freed since the last frame */
   while (g_KeyboardReadEvent(&keyCode,&keyboardStateMask)) {
     if (g_UiPointerCaptureTarget != UI_NODE_NONE) continue;
     control = g_UiKeyboardFocusNode;
