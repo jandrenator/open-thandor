@@ -1,0 +1,25 @@
+ThJaNDoR - Mods, Stand @STAND@
+==============================
+
+Alles hier gehoert in den Spielordner, neben ThJaNDoR.exe (z. B. C:\Program Files (x86)\Thandor).
+
+mods\              jede Datei mods\<name>.ini ist ein Mod:
+  jdnr.ini         Hauptmod (ohne sie wirkt kein anderer Mod und es spielt die Original-KI)
+  gefecht.ini      Gefecht
+  grafik.ini       Grafik (Glaettung, Konturen, Boden, Wasser, Himmel ...)
+  sandkasten.ini   Sandkasten
+  spielhilfen.ini  Spielhilfen
+  wegfindung.ini   Wegfindung und Fahrt
+ki.ini             die Computergegner mit den Schwierigkeitsstufen 0 bis 7 (Jdnr-KI). Beim naechsten Start
+                   uebernimmt ThJaNDoR sie in thandor.ini (Abschnitt [ki]) und loescht die Datei; das ist
+                   richtig so. Eigene KI-Werte, die dort schon stehen, bleiben.
+ki-werte.ini       Werte der KI
+ki-plaetze\        Bauplaetze der KI je Karte
+Jdnr-Erklaerungen.txt  was jeder Schalter tut
+
+Eine Mod-Datei weglassen = Mod aus. Die Schalter stellst du im Spiel unter Optionen > Jdnr ein, die Stufe der
+Computergegner mit dem Regler "Computergegner" in der Missionsbeschreibung (Stufe 0 = Original-KI).
+
+Der Patch (ThJaNDoR-Patch-*.exe) legt das alles selbst an; diese Dateien brauchst du nur, wenn du die Mods von
+Hand einspielen oder auf die Werte des Pakets zuruecksetzen willst.
+Achtung: beim Kopieren von mods\*.ini ueberschreibst du deine eigenen Werte darin.

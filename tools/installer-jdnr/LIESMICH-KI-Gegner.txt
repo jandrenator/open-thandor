@@ -1,0 +1,17 @@
+ThJaNDoR - Computergegner (Schwierigkeitsstufen), Stand @STAND@
+==============================================================
+
+Fuer alle, bei denen nach dem Patch die Schwierigkeitsstufen der Computergegner fehlen (Patch vom 18.12.2026
+auf eine vorhandene Thandor- oder Open-Thandor-Installation).
+
+1. ThJaNDoR beenden.
+2. Alles aus diesem ZIP in den Spielordner kopieren, neben ThJaNDoR.exe (z. B. C:\Program Files (x86)\Thandor).
+   Fragt Windows nach dem Ersetzen von ki-werte.ini oder Dateien in ki-plaetze: Ja.
+3. ThJaNDoR.exe starten. Beim Start uebernimmt das Spiel ki.ini in thandor.ini (Abschnitt [ki]) und loescht
+   die Datei; das ist richtig so.
+4. Die Stufe stellst du mit dem Regler "Computergegner" in der Missionsbeschreibung ein (0 = Original-KI,
+   1 bis 7 = Jdnr-KI, 7 = Hoelle). Alle Schalter: Optionen > Jdnr > Computergegner, erklaert in
+   Jdnr-Erklaerungen.txt.
+
+Die Hauptmod mods\jdnr.ini muss im Spielordner liegen (der Patch legt sie an); ohne sie spielt die Original-KI.
+Gilt nur fuer Spiele allein gegen den Computer, Netzwerkspiele laufen immer mit der Original-KI.

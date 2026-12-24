@@ -81,10 +81,22 @@ elif [[ -n "${STARTBILD:-}" ]]; then
     bash "$HERE/startbild.sh" "$STARTBILD" "Installieren" "$STAGE/setup/start-setup.bmp"
     bash "$HERE/startbild.sh" "$STARTBILD" "Patch installieren" "$STAGE/setup/start-update.bmp"
 fi
+# ZIPs zum Einspielen von Hand: alle Mods (mit den Computergegnern) und nur die Computergegner
+ZIPS="$OUT/zips"; rm -rf "$ZIPS" "$OUT"/ThJaNDoR-Mods-*.zip "$OUT"/ThJaNDoR-KI-Gegner-*.zip; mkdir -p "$ZIPS/mods-zip/mods" "$ZIPS/ki-zip"
+sed "s/@STAND@/$STAND/; s/\r*$/\r/" "$HERE/LIESMICH-Mods.txt" > "$ZIPS/mods-zip/LIESMICH-Mods.txt"
+sed "s/@STAND@/$STAND/; s/\r*$/\r/" "$HERE/LIESMICH-KI-Gegner.txt" > "$ZIPS/ki-zip/LIESMICH-KI-Gegner.txt"
+for z in mods-zip ki-zip; do
+    cp -r "$STAGE/ki-plaetze" "$STAGE/ki.ini" "$STAGE/ki-werte.ini" "$STAGE/Jdnr-Erklaerungen.txt" "$ZIPS/$z/"
+done
+cp "$STAGE/mods/"*.ini "$ZIPS/mods-zip/mods/"
+(cd "$ZIPS/mods-zip" && zip -q -X -r "$OUT/ThJaNDoR-Mods-$STAND.zip" .)
+(cd "$ZIPS/ki-zip" && zip -q -X -r "$OUT/ThJaNDoR-KI-Gegner-$STAND.zip" .)
+
+
 for variante in "${varianten[@]}"; do
     defs=(-DSTAGE="$STAGE" -DOUTDIR="$OUT" -DSTAND="$STAND" -DVERSION4="$VERSION4" "${stil[@]}")
     [[ -f "$STAGE/setup/start-$variante.bmp" ]] && defs+=(-DSTARTBMP="$STAGE/setup/start-$variante.bmp")
     if [[ "$variante" == update ]]; then defs+=(-DUPDATE); else defs+=(-DDATEN="$DSTAGE"); fi
     makensis -V2 "${defs[@]}" "$HERE/open-thandor-jdnr.nsi"
 done
-ls -la "$OUT"/*.exe
+ls -la "$OUT"/*.exe "$OUT"/*.zip
