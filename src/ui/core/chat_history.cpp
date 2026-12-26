@@ -9,6 +9,8 @@
 #include <thandor/thandor.h>
 #include <thandor/graphics/resources/pcx.h>
 #include <string.h>
+#include <algorithm>
+#include <iterator>
 
 /* Module data. */
 
@@ -133,6 +135,14 @@ void RecentTextHistory_RemoveOldest()
   if (-1 < oldestIndex) {
     g_RecentTextEntrySerials[oldestIndex] = 0;
   }
+}
+
+/* Own edition: empties the whole recent-text history (every slot's serial 0). The history is shared by the game and
+   the menu, so without it the last message of a mission is shown again in the menu's chat strip. */
+void RecentTextHistory_Clear()
+
+{
+  std::fill(std::begin(g_RecentTextEntrySerials),std::end(g_RecentTextEntrySerials),0u);
 }
 
 /* Swaps two entries of the recent-text history, for the sort in RecentTextHistory_SortAndBuildPointerList:

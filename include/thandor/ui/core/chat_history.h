@@ -26,6 +26,8 @@ void RecentTextHistory_Insert(uint16_t *text);
 
 void RecentTextHistory_RemoveOldest();
 
+void RecentTextHistory_Clear();
+
 void RecentTextHistory_SwapSlots(UiListRowIndex firstIndex,UiListRowIndex secondIndex);
 
 extern RecentTextHistorySlot *g_RecentTextSlotStorage;

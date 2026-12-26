@@ -344,6 +344,11 @@ bool Frontend_Init(RomRecordId initialRomRecordId,uint32_t *outError)
   FrontendInit_FillNetworkBackendList(frontendUiState);
   /* the 3D pointer-context control of the menu room is the world runtime menuRoomModelView */
   FrontendInit_InstallMenuRoomPointerCallbacks(&FrontendUi_Image(frontendUiState)->menuRoomModelView);
+  /* own edition: after a local game its last messages (grace period, AI notices) do not belong in the menu; a network
+     session keeps them (departed players, chat) */
+  if ((g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK) == SESSION_NETWORK_ROLE_LOCAL) {
+    RecentTextHistory_Clear();
+  }
   RecentTextHistory_SortAndBuildPointerList
             (5,reinterpret_cast<RecentTextHistoryPointerList *> /* lineCount and textLines are the list's count and entries */
                (&FrontendUi_Image(frontendUiState)->chatMessageHistory.lineCount));

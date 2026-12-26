@@ -84,6 +84,7 @@ static int s_AiSettingsView = AI_SETTINGS_VIEW_OVERVIEW;
 static std::vector<AiSettingRow> s_AiSettingRows;
 static std::vector<std::string> s_AiSettingsValues;
 static std::string s_AiSettingsGroupTitle;
+static std::string s_AiSettingsGroupsTitle;
 static int AiSettings_RowCount() { return (int)s_AiSettingRows.size(); }
 
 /* "gruppe_<id>" of every group, kept for the rows' key pointers */
@@ -107,6 +108,15 @@ static void AiSettings_PushSetting(int mod,const ModCatalog::ModSetting &row)
                              row.key,row.label,row.choices,-1});
 }
 
+/* Why a mod's groups do nothing although they may say "an": the main mod or the mod itself is off; empty while the
+   mod acts. */
+static const char *AiSettings_RestText(int mod)
+{
+  if (AiMods_IsActive(mod)) return "";
+  if (mod != ModCatalog::MOD_JDNR && !AiMods_MainActive()) return " (ruht: Hauptmod ist aus)";
+  return " (ruht: Mod ist aus)";
+}
+
 /* The rows of the current view. */
 static void AiSettings_BuildRows()
 {
@@ -115,7 +125,7 @@ static void AiSettings_BuildRows()
     const int mod = AiSettings_GroupViewMod(s_AiSettingsView);
     const int group = AiSettings_GroupViewGroup(s_AiSettingsView);
     const ModCatalog::ModGroup &row = ModCatalog::MODS[mod].groups[group];
-    s_AiSettingsGroupTitle = std::string(ModCatalog::MODS[mod].title) + " - " + row.label;
+    s_AiSettingsGroupTitle = std::string(ModCatalog::MODS[mod].title) + " - " + row.label + AiSettings_RestText(mod);
     s_AiSettingRows.push_back({AiSettingKind::Title,mod,nullptr,s_AiSettingsGroupTitle.c_str(),nullptr,-1});
     s_AiSettingRows.push_back({AiSettingKind::Switch,mod,AiSettings_GroupKey(mod,group),"Gruppe aktiv",nullptr,group});
     for (int setting = 0; setting < row.settingCount; setting++) AiSettings_PushSetting(mod,row.settings[setting]);
@@ -131,7 +141,8 @@ static void AiSettings_BuildRows()
     }
     for (int setting = 0; setting < entry.settingCount; setting++) AiSettings_PushSetting(mod,entry.settings[setting]);
     if (entry.groupCount > 0) {
-      s_AiSettingRows.push_back({AiSettingKind::Title,mod,nullptr,"Gruppen",nullptr,-1});
+      s_AiSettingsGroupsTitle = std::string("Gruppen") + AiSettings_RestText(mod);
+      s_AiSettingRows.push_back({AiSettingKind::Title,mod,nullptr,s_AiSettingsGroupsTitle.c_str(),nullptr,-1});
       for (int group = 0; group < entry.groupCount; group++) {
         /* v18m: "gruppe_<id> = weg" in the file hides the group (off and not offered; the Jdnr Demo
            leaves out the enemy side this way) */
@@ -296,17 +307,37 @@ static void AiSettings_Change(int row,int step)
 {
   char value[24];
   AiSettings_StepValue(row,step,value,sizeof value);
-  const AiSettingRow &setting = s_AiSettingRows[row];
-  const bool written = AiSettings_Write(setting,value);
+  const AiSettingRow setting = s_AiSettingRows[row]; /* a copy: the rows are built again below */
+  bool written = AiSettings_Write(setting,value);
+  /* a group switched on acts only while its mod is on: the mod goes on with it (a player had the group "Gegenseite"
+     on and the mod off, and played Ares as ever) */
+  bool modSwitchedOn = false;
+  if (written && setting.mod >= 0 && setting.group >= 0 && AiSettings_IsOn(value) &&
+      ModCatalog::MODS[setting.mod].hasSwitch) {
+    char active[24] = {};
+    const bool found = AiMods_Value(setting.mod,"aktiv",active,sizeof active);
+    if (found ? !AiSettings_IsOn(active) : !ModCatalog::MODS[setting.mod].defaultActive) {
+      modSwitchedOn = AiMods_SetValue(setting.mod,"aktiv","an");
+      written = modSwitchedOn;
+    }
+  }
   const std::string label = setting.kind == AiSettingKind::Mod ? std::string("Mod ") + setting.label
                             : (setting.mod >= 0 && !strcmp(setting.key,"aktiv"))
                                 ? std::string("Mod ") + ModCatalog::MODS[setting.mod].title
                             : setting.group >= 0
                                 ? std::string("Gruppe ") + ModCatalog::MODS[setting.mod].groups[setting.group].label
                                 : std::string(setting.label);
+  const char *modNote = "";
+  if (modSwitchedOn) {
+    modNote = ", Mod jetzt auch an";
+  }
+  else if (setting.mod >= 0 && setting.mod != ModCatalog::MOD_JDNR && AiSettings_IsOn(value) && !AiMods_MainActive()) {
+    modNote = ", ruht: Hauptmod ist aus";
+  }
+  AiSettings_BuildRows(); /* the titles say whether the mod acts; the row numbers stay */
   AiSettings_ReadValues();
   char status[200];
-  snprintf(status,sizeof status,"%s: %s%s",label.c_str(),AiSettings_ValueText(row).c_str(),
+  snprintf(status,sizeof status,"%s: %s%s%s",label.c_str(),AiSettings_ValueText(row).c_str(),modNote,
            !written ? (setting.mod >= 0 ? " - Mod-Datei nicht geschrieben!" : " - nicht gespeichert!")
            : OriginalMode_IsOn() ? " (gilt, sobald Original Thandor aus ist)" : " (gilt ab dem n\xe4""chsten Spiel)");
   AiSettings_ShowStatusText(status);
