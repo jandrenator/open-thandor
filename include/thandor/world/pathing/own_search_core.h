@@ -54,6 +54,11 @@ constexpr uint32_t CHEAPEST_STEP = 3;
 /* a cell in which the mover would touch a wall that does not open for it (closedWalls): so dear that every way round
    on the map is cheaper, but not blocked - with everything closed the mover still comes up to the wall */
 constexpr uint32_t STEP_COST_CLOSED_WALL = 250;
+/* what the map closedWalls says of a cell: in reach of a closed wall, or of one that lets the mover through without a
+   stop. The high-cost bits a wall stamps would send the mover round its own walls; there they do not count. */
+constexpr uint8_t WALL_CELL_CLOSED = 1;
+constexpr uint8_t WALL_CELL_OPEN = 2;
+constexpr uint32_t STEP_COST_OPEN_WALL = 4;
 
 struct AStarResult {
   uint32_t taken = 0;      /* cells taken from the open list and expanded */
@@ -114,7 +119,8 @@ AStarResult AStar(Cell *grid,uint32_t width,uint32_t targetIndex,uint32_t moverI
           neighbourCost = cost + STEP_COST_HIGH;
         }
         if (closedWalls != nullptr && closedWalls[neighbourIndex] != 0) {
-          neighbourCost = cost + STEP_COST_CLOSED_WALL;
+          neighbourCost = cost + (closedWalls[neighbourIndex] == WALL_CELL_CLOSED ? STEP_COST_CLOSED_WALL
+                                                                                  : STEP_COST_OPEN_WALL);
         }
       }
       if (neighbourCost >= (uint32_t)neighbour.pathCost) {
@@ -149,7 +155,7 @@ inline bool ClosedWallOnLine(const uint8_t *closedWalls,uint32_t width,uint32_t 
     /* rounded to the nearest cell; all values are >= 0 */
     const int row = (2 * (fromRow * steps + rowDelta * step) + steps) / (2 * steps);
     const int column = (2 * (fromColumn * steps + columnDelta * step) + steps) / (2 * steps);
-    if (closedWalls[(size_t)row * width + (size_t)column] == 0) {
+    if (closedWalls[(size_t)row * width + (size_t)column] != WALL_CELL_CLOSED) {
       leading = false;
     }
     else if (!leading || step > 2 * (leadingCells + 2)) {

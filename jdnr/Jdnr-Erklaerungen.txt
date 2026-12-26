@@ -426,6 +426,12 @@ Datei mods\wegfindung.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       die eigenen); kommt eine Einheit an einer Mauer, die sich fuer sie nicht oeffnet, nicht weiter, setzt sie
       ein Stueck zurueck, statt den Weg zu versperren. aus = wie im Original. Nur im Einzelspiel.
 
+    Kein Stau an eigenen Mauern   [mauern_durchfahrt, ab Werk an]
+      Mauern durchfahren: an = eine eigene Mauer oder Panzersperre senkt sich schon kurz bevor eine Einheit
+      ankommt, laesst alle durch und bleibt unten, bis die letzte durch ist. Im Original laesst sie immer nur
+      eine Einheit durch, geht wieder hoch, und die anderen stauen sich davor. Gegner kommen nicht durch.
+      Gilt fuer alle Parteien, nur im Einzelspiel. an oder aus.
+
   Gruppe "Versuche"   [gruppe_versuche, ab Werk aus]
     Noch nicht fertig, darum ab Werk aus.
 

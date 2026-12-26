@@ -11,6 +11,7 @@
 
 #include <thandor/world/pathing/yield.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/army/wall_gate.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/world/pathing/mode.h>
 #include <thandor/gameplay/ai/improved.h>
@@ -376,6 +377,10 @@ ModelRuntimeSlot *PathingYield_FindBlockingRuntime
     }
     if (!ArmyCollision_TestPointWithinExpandedRuntimeRadius
            (clearanceRadiusQ12,nextWorldYQ12,nextWorldXQ12,candidateModelRuntime)) {
+      continue;
+    }
+    /* own edition ("mauern_durchfahrt"): a lowered wall blocks nobody it opens for */
+    if (WallGate_LetsThrough(candidateModelRuntime,ModelView_Cast<ModelRuntimeSlot>(currentRuntime))) {
       continue;
     }
     /* move apart: already overlapping and the step leads away from it */

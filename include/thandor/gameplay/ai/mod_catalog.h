@@ -282,6 +282,8 @@ inline const ModSetting s_wegfindung_platz[] = {
      "Aufstellung: an = schickst du eine weit auseinander stehende Auswahl irgendwohin, bekommt jede Einheit\neinen eigenen freien Platz rund um den Zielpunkt, die schnellen und leichten vorn Richtung Ziel, die\nschweren dahinter. Im Original fahren alle auf denselben Punkt und draengeln sich dort. Ausserdem\nplant das Spiel die Wege von mehr Einheiten gemeinsam. an oder aus."},
     {"mauern_oeffnen","Mauern \xf6""ffnen sich f\xfc""r Verb\xfc""ndete",ModKind::Switch,nullptr,"an","aus",
      "Mauern oeffnen: an = Mauern und Panzersperren senken sich auch fuer verbuendete Einheiten (bisher nur fuer\ndie eigenen); kommt eine Einheit an einer Mauer, die sich fuer sie nicht oeffnet, nicht weiter, setzt sie\nein Stueck zurueck, statt den Weg zu versperren. aus = wie im Original. Nur im Einzelspiel."},
+    {"mauern_durchfahrt","Kein Stau an eigenen Mauern",ModKind::Switch,nullptr,"an","aus",
+     "Mauern durchfahren: an = eine eigene Mauer oder Panzersperre senkt sich schon kurz bevor eine Einheit\nankommt, laesst alle durch und bleibt unten, bis die letzte durch ist. Im Original laesst sie immer nur\neine Einheit durch, geht wieder hoch, und die anderen stauen sich davor. Gegner kommen nicht durch.\nGilt fuer alle Parteien, nur im Einzelspiel. an oder aus."},
 };
 
 inline const ModSetting s_wegfindung_versuche[] = {
@@ -359,7 +361,7 @@ inline const ModGroup s_ki_groups[] = {
 inline const ModGroup s_wegfindung_groups[] = {
     {"wegsuche","Wegsuche","Wie der Weg geplant wird.",true,s_wegfindung_wegsuche,5},
     {"fahren","Fahren","Wie die Fahrzeuge fahren.",true,s_wegfindung_fahren,6},
-    {"platz","Platz machen","Wer wem Platz macht und wo jede Einheit am Ziel steht.",true,s_wegfindung_platz,7},
+    {"platz","Platz machen","Wer wem Platz macht und wo jede Einheit am Ziel steht.",true,s_wegfindung_platz,8},
     {"versuche","Versuche","Noch nicht fertig, darum ab Werk aus.",false,s_wegfindung_versuche,1},
 };
 

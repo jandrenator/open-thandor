@@ -796,6 +796,8 @@ bool AiImproved_TargetChoiceActive();
      the game speed and could jump over 0 when the speed changed, the wall then rose for ever); a wall already above
      0 drops back. */
 bool AiImproved_WallTempoFixActive();
+/* ki.ini "mauern_durchfahrt" (gameplay/army/wall_gate.h) */
+bool AiImproved_WallPassageActive();
 /* v17n (ki.ini "tritium_tempofix"; single player, never with "Original Thandor"): the Tritium burn of one economy step
    (energy above the baseline >> 4, times the game speed) stops at the stock instead of wrapping the unsigned stock to
    about 268 million, which the next step capped at the storage limit (a full store from an empty one). */

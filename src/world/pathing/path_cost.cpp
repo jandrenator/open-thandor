@@ -90,13 +90,13 @@ bool GridPathCost_BacktrackBestHexRoute
   const uint8_t *closedWalls = OwnSearch_ClosedWalls();
   bool routeLeftWall = false;
   const uint32_t startIndex = (uint32_t)(startCell - g_GridScratchPrimary);
-  int leadingWallCells = closedWalls != nullptr && closedWalls[startIndex] != 0 ? 1 : 0;
+  int leadingWallCells = closedWalls != nullptr && closedWalls[startIndex] == OwnSearchCore::WALL_CELL_CLOSED ? 1 : 0;
   auto closedWallBetween = [&](const GridScratchCell *cell) -> bool {
     if (closedWalls == nullptr) {
       return false;
     }
     const uint32_t cellIndex = (uint32_t)(cell - g_GridScratchPrimary);
-    if (closedWalls[cellIndex] == 0) {
+    if (closedWalls[cellIndex] != OwnSearchCore::WALL_CELL_CLOSED) {
       routeLeftWall = true;
     }
     else if (!routeLeftWall) {

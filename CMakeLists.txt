@@ -111,6 +111,7 @@ add_executable(thandor WIN32
     src/gameplay/army/drive_own.cpp
     src/gameplay/army/lookahead.cpp
     src/gameplay/army/avoid.cpp
+    src/gameplay/army/wall_gate.cpp
     src/world/pathing/own_search.cpp
     src/gameplay/army/factory.cpp
     src/gameplay/army/model_rules.cpp

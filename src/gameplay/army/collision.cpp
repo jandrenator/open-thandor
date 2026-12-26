@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/army/collision.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/army/wall_gate.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/gameplay/ai/improved.h>
@@ -102,6 +103,10 @@ ModelRuntimeSlot *ArmyCollision_FindBlockingRuntimeForCurrentUnit
     hit = ArmyCollision_TestPointWithinExpandedRuntimeRadius
                       (clearanceRadiusQ12,worldXQ12,worldYQ12,candidateModelRuntime);
     if (hit) {
+      /* own edition ("mauern_durchfahrt"): a lowered wall blocks nobody it opens for */
+      if (WallGate_LetsThrough(candidateModelRuntime,ModelView_Cast<ModelRuntimeSlot>(currentRuntime))) {
+        continue;
+      }
       /* never NULL here: the radius test and the link test above dereference it */
       return candidateModelRuntime;
     }

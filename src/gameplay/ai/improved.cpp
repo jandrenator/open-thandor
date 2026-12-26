@@ -207,6 +207,7 @@ struct AiImprovedSettings {
                            open for it backs off (AiImproved_WallOpensFor, AiImproved_WallBackOff) */
   bool tritiumTempoFix; /* v17n: the Tritium burn of one economy step never exceeds the stock
                            (AiImproved_TritiumTempoFixActive, economy.cpp) */
+  bool wallsPassage;    /* mauern_durchfahrt: a lowered wall lets every unit through it opens for (army/wall_gate.h) */
   bool wallTempoFix;    /* v17m: walls stop exactly at their end points at every game speed
                            (AiImproved_WallTempoFixActive) */
   bool targetChoice;    /* v17l: every unit's own target choice prefers armed targets, turns to its attacker and
@@ -313,6 +314,7 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     true,                       /* towersOnlyUnits */
     true,                       /* wallsOpen */
     true,                       /* tritiumTempoFix */
+    true,                       /* wallsPassage */
     true,                       /* wallTempoFix */
     true,                       /* targetChoice */
     false,                      /* splitRoutes: off by default, no better in the tests of 21.11.2026 */
@@ -685,6 +687,9 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"tritium_tempofix") || !strcmp(key,"tritium_tempo_fix")) {
     if (AiImproved_ParseBool(value,&flag)) settings->tritiumTempoFix = flag;
+  }
+  else if (!strcmp(key,"mauern_durchfahrt")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->wallsPassage = flag;
   }
   else if (!strcmp(key,"mauer_tempofix") || !strcmp(key,"wall_tempo_fix")) {
     if (AiImproved_ParseBool(value,&flag)) settings->wallTempoFix = flag;
@@ -1588,6 +1593,7 @@ void AiImproved_LoadSettings()
     settings.towersOnlyUnits = false;
     settings.targetChoice = false;
     settings.wallsOpen = false;
+    settings.wallsPassage = false;
     settings.wallTempoFix = false;
     settings.tritiumTempoFix = false;
     settings.splitRoutes = false;
@@ -12055,6 +12061,11 @@ static bool AiImproved_WallSwitchesUsable()
 bool AiImproved_WallTempoFixActive()
 {
   return AiImproved_WallSwitchesUsable() && AiImproved_Settings().wallTempoFix;
+}
+
+bool AiImproved_WallPassageActive()
+{
+  return AiImproved_WallSwitchesUsable() && AiImproved_Settings().wallsPassage;
 }
 
 bool AiImproved_WallOpensFor(ArmyRuntimeSlot *wallArmyRuntime,int moverFactionIndex)

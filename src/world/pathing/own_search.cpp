@@ -61,13 +61,20 @@ void Report()
   s_stats = SearchStats();
 }
 
-/* the walls that do not open for one mover, and the cells where a mover of that size touches them */
+/* the walls of the map as one mover meets them, and the cells where a mover of that size touches them */
 struct ClosedWall {
   Q12 x;
   Q12 y;
   Q12 reach; /* the wall's radius and the mover's: the distance of the collision test (collision.cpp) */
-  bool operator==(const ClosedWall &other) const { return x == other.x && y == other.y && reach == other.reach; }
+  uint8_t kind; /* OwnSearchCore::WALL_CELL_... */
+  bool operator==(const ClosedWall &other) const
+  {
+    return x == other.x && y == other.y && reach == other.reach && kind == other.kind;
+  }
 };
+/* the bits a wall stamps reach a little further than the collision (GRID_FOOTPRINT_RADIUS_MARGIN, class radius) */
+constexpr Q12 OPEN_WALL_MARGIN_Q12 = 0x300;
+
 struct ClosedWallMap {
   std::vector<ClosedWall> walls;
   std::vector<uint8_t> cells;
@@ -97,7 +104,10 @@ void MarkClosedWall(ClosedWallMap &map,const ClosedWall &wall)
       const int64_t dx = (((int64_t)(rowCentre + (c * GRID_SCRATCH_CELL_Q12 - GRID_SCRATCH_CELL_CENTER_Q12) * 2) *
                            FIELD_GRID_WORLD_COLUMN_STEP_X) >> 13) - wall.x;
       if (dx * dx + dy * dy < reachSquared) {
-        map.cells[(size_t)r * map.width + (size_t)c] = 1;
+        uint8_t &cell = map.cells[(size_t)r * map.width + (size_t)c];
+        if (cell != OwnSearchCore::WALL_CELL_CLOSED) {
+          cell = wall.kind;
+        }
       }
     }
   }
@@ -212,6 +222,7 @@ void OwnSearch_PrepareClosedWalls(const WorldRuntimeContext *worldRuntime,int mo
     return;
   }
   s_closedWalls.clear();
+  const bool passage = AiImproved_WallPassageActive();
   for (WorldOwnerListNode *node = worldRuntime->ownerListHead; node != nullptr; node = node->nextNode) {
     if (node->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
       continue;
@@ -223,12 +234,17 @@ void OwnSearch_PrepareClosedWalls(const WorldRuntimeContext *worldRuntime,int mo
     }
     ArmyRuntimeSlot *army = model->ownerArmyRuntimeOrSavedOffset.armyRuntime;
     ModelRuntimeNode *modelNode = model->rootModelNodeOrSavedOffset.modelNode;
-    if (army == nullptr || modelNode == nullptr || Any(model->classState.stateFlags & ARMY_RUNTIME_FLAG_DESTROYED) ||
-        !AiImproved_WallClosedFor((int)army->factionIndex,moverFactionIndex)) {
+    if (army == nullptr || modelNode == nullptr || Any(model->classState.stateFlags & ARMY_RUNTIME_FLAG_DESTROYED)) {
       continue;
     }
+    const bool closed = AiImproved_WallClosedFor((int)army->factionIndex,moverFactionIndex);
+    if (!closed && !passage) {
+      continue; /* opens, but only for one unit at a time: the high-cost bits it stamps are right */
+    }
     s_closedWalls.push_back({(modelNode->worldTransform).translation.x,(modelNode->worldTransform).translation.y,
-                             (Q12)definition->footprintRadius + moverFootprintRadius});
+                             (Q12)definition->footprintRadius + moverFootprintRadius +
+                                 (closed ? 0 : OPEN_WALL_MARGIN_Q12),
+                             closed ? OwnSearchCore::WALL_CELL_CLOSED : OwnSearchCore::WALL_CELL_OPEN});
   }
   if (s_closedWalls.empty()) {
     return;

@@ -27,7 +27,8 @@ bool OwnSearch_RetargetIfSeparated(uint32_t blockingMask,int moverRow,int moverC
 
 /* ki.ini "mauern_umfahren": the cells where the mover would touch a wall that does not open for it. Prepare before the
    plan of one mover, release after it; between the two OwnSearch_Propagate makes those cells dear, and
-   OwnSearch_ClosedWalls is the map of them (one byte per scratch cell), NULL without any such wall. */
+   OwnSearch_ClosedWalls is the map of them (one byte per scratch cell, OwnSearchCore::WALL_CELL_...), NULL without any wall. With
+   "mauern_durchfahrt" the cells at walls that open for the mover are marked too and cost next to nothing. */
 void OwnSearch_PrepareClosedWalls(const WorldRuntimeContext *worldRuntime,int moverFactionIndex,
                                   Q12 moverFootprintRadius);
 void OwnSearch_ReleaseClosedWalls();

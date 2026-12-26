@@ -8,6 +8,7 @@
 #include <thandor/gameplay/ai/improved.h>
 #include <thandor/gameplay/army/class_updates.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/army/wall_gate.h>
 #include <thandor/platform/bootstrap/image.h>
 
 /* Runtime update of the resource extractor class (14), reached only through
@@ -317,6 +318,13 @@ void ArmyRuntimeClass_UpdateVerticalDeploymentAndCollisionState
   rootNode = modelRuntime->rootModelNode;
   linkedModelRuntime = (modelRuntime->classState).linkedArmyRuntimeOrSavedOffset.modelRuntime;
   travelLimit = deploymentDefinition->deploymentTravelLimitQ12;
+  /* own edition ("mauern_durchfahrt"): down in time and as long as somebody it opens for drives through */
+  if (WallGate_Wanted(ModelView_Cast<ModelRuntimeSlot>(modelRuntime))) {
+    (modelRuntime->classState).behaviorState |= 1;
+    if ((modelRuntime->deploymentState).collisionRetryCountdown < 8) {
+      (modelRuntime->deploymentState).collisionRetryCountdown = 8;
+    }
+  }
   if (((modelRuntime->classState).behaviorState & 1) == 0) {
     /* no army linked (bit 0 clear): move back until the travel is 0 */
     if ((modelRuntime->deploymentState).deploymentTravelQ12 == 0) {

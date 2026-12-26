@@ -15,6 +15,7 @@
 #include <thandor/gameplay/army/drive_own.h>
 #include <thandor/gameplay/army/lookahead.h>
 #include <thandor/gameplay/army/avoid.h>
+#include <thandor/gameplay/army/wall_gate.h>
 #include <thandor/thandor.h>
 #include <thandor/world/pathing/mode.h>
 
@@ -830,6 +831,7 @@ void ArmyEvade_OnSimulationStep(uint32_t stepTicks,WorldRuntimeContext *worldRun
   /* v17w: look-ahead (the clock) and mutual avoidance (the snapshot of the units for this step) */
   Lookahead_OnSimulationStep(stepTicks);
   Avoid_OnSimulationStep(stepTicks);
+  WallGate_OnSimulationStep(stepTicks);
   pendingCount = s_ArmyEvadeRequestCount;
   s_ArmyEvadeRequestCount = 0; /* the requests carried out below may note new ones for the next step */
   if (!AiImproved_EvasionActive()) {
@@ -1265,6 +1267,7 @@ void ArmyEvade_OnSessionStart()
   OwnDrive_OnSessionStart();
   Lookahead_OnSessionStart();
   Avoid_OnSessionStart();
+  WallGate_OnSessionStart();
   OwnSearch_OnSessionStart();
   s_ArmyEvadeTicks = 0;
   s_ArmyEvadeRequestCount = 0;
