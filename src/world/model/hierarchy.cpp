@@ -528,6 +528,24 @@ static ModelAttachmentTransformRecord *ModelResource_FindChildAttachmentTransfor
   return nullptr;
 }
 
+/* Own edition: the local height a child node was created at (ModelNodeRuntime_CreateHierarchyRecursive). False
+   when the node's model has no attachment transform for that child. */
+bool ModelNodeRuntime_ChildRestHeight(const ModelRuntimeNode *modelNode,uint32_t childIndex,Q12 *outHeightQ12)
+
+{
+  ModelResource *resourceView = modelNode->modelPayload.modelResource;
+  if (resourceView == nullptr) {
+    return false;
+  }
+  const ModelAttachmentTransformRecord *attachmentTransform =
+       ModelResource_FindChildAttachmentTransform(resourceView,childIndex);
+  if (attachmentTransform == nullptr) {
+    return false;
+  }
+  *outHeightQ12 = attachmentTransform->localTranslationZQ12;
+  return true;
+}
+
 
 /* Builds the runtime node tree of a model from its serialized MDL node tree: allocates a world node per
    definition node, copies the local rotation and the mesh resource, and places each child at the translation

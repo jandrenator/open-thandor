@@ -64,6 +64,8 @@ bool ModelNodeRuntime_CreateHierarchyRecursive
           ModelRuntimeSlot *modelRuntime,MdlSerializedNodeHeader *definitionNode,
           WorldRuntimeContext *worldRuntime,ModelRuntimeNode **outNode);
 
+bool ModelNodeRuntime_ChildRestHeight(const ModelRuntimeNode *modelNode,uint32_t childIndex,Q12 *outHeightQ12);
+
 void ModelRuntimeNode_ReleaseRecursiveAndDetachParent(ModelRuntimeNode *node);
 
 void ModelNodeRuntime_ApplyTintRecursive(PackedArgb32 tintArgb,ModelRuntimeNode *modelNode);

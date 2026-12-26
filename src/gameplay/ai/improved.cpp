@@ -231,6 +231,8 @@ struct AiImprovedSettings {
   bool damageFlap;      /* schadensklappe: the plate below the THANDOR logo opens while the pointer is on a target */
   /* v18c: the target slot of a move order (gameplay/selection/commands.cpp, ui/ingame/preview_markers.cpp) */
   bool targetSlot;      /* zielplatz: own spot for every unit of a group, the marker at the final target */
+  bool boxUnitsOnly;    /* auswahl_einheiten: the selection box leaves buildings and walls out when it holds units
+                           (ui/ingame/world_input.cpp) */
   /* v18d: the peace treaty of the diplomacy panel (ui/ingame/hud.cpp) */
   bool peaceTreaty;     /* friedensvertrag: a symbol per faction in its grace period, right click ends it */
   /* v18g: friendly fire (world/shots/flight.cpp) */
@@ -328,6 +330,7 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     0,                          /* enemySide */
     true,                       /* damageFlap */
     true,                       /* targetSlot */
+    true,                       /* boxUnitsOnly */
     true,                       /* peaceTreaty */
     1,                          /* friendlyFire: aus */
     0,                          /* pathChoice: the checkbox of 1.0.8 */
@@ -646,6 +649,9 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"zielplatz") || !strcmp(key,"target_slot")) {
     if (AiImproved_ParseBool(value,&flag)) settings->targetSlot = flag;
+  }
+  else if (!strcmp(key,"auswahl_einheiten")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->boxUnitsOnly = flag;
   }
   else if (!strcmp(key,"friedensvertrag") || !strcmp(key,"peace_treaty")) {
     if (AiImproved_ParseBool(value,&flag)) settings->peaceTreaty = flag;
@@ -1613,6 +1619,7 @@ void AiImproved_LoadSettings()
     settings.enemySide = 0;
     settings.damageFlap = false;
     settings.targetSlot = false;
+    settings.boxUnitsOnly = false;
     settings.peaceTreaty = false;
     settings.friendlyFire = 0;
     settings.pathChoice = 0;
@@ -1858,6 +1865,12 @@ int AiImproved_EnemySideSetting()
 bool AiImproved_TargetSlotActive()
 {
   return AiImproved_SinglePlayer() && AiImproved_Settings().targetSlot && !OriginalMode_IsOn();
+}
+
+/* ki.ini "auswahl_einheiten"; single player only, never with "Original Thandor" */
+bool AiImproved_BoxUnitsOnlyActive()
+{
+  return AiImproved_SinglePlayer() && AiImproved_Settings().boxUnitsOnly && !OriginalMode_IsOn();
 }
 
 /* v18g: ki.ini "eigenbeschuss"; single player only, never with "Original Thandor" */

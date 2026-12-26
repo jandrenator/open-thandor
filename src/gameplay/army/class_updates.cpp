@@ -293,6 +293,39 @@ static void ArmyRuntimeClass_PlayVerticalDeploymentSound(WorldRuntimeContext *wo
   }
 }
 
+/* Own edition (jdnr.ini "mauer_tempofix"): whatever moved the platform, it stands at its rest height plus the
+   travel, and the travel stays between the limit and 0. A wall found elsewhere (also in a loaded game) is put back
+   at once instead of climbing on; the log names its values. */
+static void ArmyRuntimeClass_PutStrayPlatformBack(ModelRuntimeVerticalDeploymentView *modelRuntime,int travelLimit)
+
+{
+  ModelRuntimeNode *rootNode = modelRuntime->rootModelNode;
+  ModelRuntimeNode *platformNode = rootNode->childNodes[0];
+  Q12 restHeightQ12;
+
+  if (platformNode == nullptr || travelLimit > 0 ||
+      !ModelNodeRuntime_ChildRestHeight(rootNode,0,&restHeightQ12)) {
+    return;
+  }
+  const int travel = (modelRuntime->deploymentState).deploymentTravelQ12;
+  const int height = (platformNode->modelPayload).localTranslationZQ12;
+  const int wantedTravel = travel > 0 ? 0 : travel < travelLimit ? travelLimit : travel;
+  if (travel == wantedTravel && height == restHeightQ12 + travel) {
+    return;
+  }
+  (modelRuntime->deploymentState).deploymentTravelQ12 = wantedTravel;
+  (platformNode->modelPayload).localTranslationZQ12 = restHeightQ12 + wantedTravel;
+  ModelNodeRuntime_RebuildTransformsFromRoot(rootNode);
+  Thandor_Log("Mauer (ARM %u, Partei %d) bei %d/%d stand falsch: Hoehe %d, Weg %d, Zustand %u, Zaehler %u, Tempo %u; "
+              "zurueckgesetzt auf %d",
+              modelRuntime->ownerArmyRuntime != nullptr ? (unsigned)modelRuntime->ownerArmyRuntime->armyAssetId : 0u,
+              modelRuntime->ownerArmyRuntime != nullptr ? (int)modelRuntime->ownerArmyRuntime->factionIndex : 0,
+              (rootNode->worldTransform).translation.x / Q12_ONE,(rootNode->worldTransform).translation.y / Q12_ONE,
+              height,travel,(unsigned)(modelRuntime->classState).behaviorState,
+              (unsigned)(modelRuntime->deploymentState).collisionRetryCountdown,
+              (unsigned)g_InGameSimulationStepTicks,restHeightQ12 + wantedTravel);
+}
+
 /* Runtime update of class 23 (a platform that armies of its faction can dock on, see
    ArmyRuntime_HandleCollisionPartner), reached only through
    g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.runtimeUpdate[23]. While an army is linked (bit 0 of
@@ -318,10 +351,15 @@ void ArmyRuntimeClass_UpdateVerticalDeploymentAndCollisionState
   rootNode = modelRuntime->rootModelNode;
   linkedModelRuntime = (modelRuntime->classState).linkedArmyRuntimeOrSavedOffset.modelRuntime;
   travelLimit = deploymentDefinition->deploymentTravelLimitQ12;
+  if (AiImproved_WallTempoFixActive()) {
+    ArmyRuntimeClass_PutStrayPlatformBack(modelRuntime,travelLimit);
+  }
   /* own edition ("mauern_durchfahrt"): down in time and as long as somebody it opens for drives through */
   if (WallGate_Wanted(ModelView_Cast<ModelRuntimeSlot>(modelRuntime))) {
     (modelRuntime->classState).behaviorState |= 1;
-    if ((modelRuntime->deploymentState).collisionRetryCountdown < 8) {
+    /* above 32 (the most the game sets): left over from the slot's last owner, the constructor does not clear it */
+    if ((modelRuntime->deploymentState).collisionRetryCountdown < 8 ||
+        (modelRuntime->deploymentState).collisionRetryCountdown > 32) {
       (modelRuntime->deploymentState).collisionRetryCountdown = 8;
     }
   }

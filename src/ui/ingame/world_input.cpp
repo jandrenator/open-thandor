@@ -8,6 +8,7 @@
 #include <thandor/ui/ingame/world_input.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Module data. */
 
@@ -342,6 +343,52 @@ static void InGameWorldInput_AppendDragSelectionBatchValue
   }
 }
 
+/* The army of a list node the drag selection may take: a visible model of the player's own faction, else nullptr. */
+static GameEntityRuntime *InGameWorldInput_DragSelectionEntry(WorldOwnerListNode *runtimeNode,int ownerIndex)
+
+{
+  GameEntityRuntime *entry;
+
+  if ((runtimeNode->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) ||
+      !Any(runtimeNode->runtimeFlags & MODEL_NODE_FLAG_RENDERED)) {
+    return nullptr;
+  }
+  entry = ModelView_Cast<GameEntityRuntime>
+          (WorldOwnerNode_ModelRuntime(runtimeNode)->ownerArmyRuntimeOrSavedOffset.armyRuntime);
+  if (!Any(runtimeNode->runtimeFlags & MODEL_NODE_FLAG_FACTION_OWNED) ||
+      (ownerIndex != (entry->common).ownership.ownerIndex)) {
+    return nullptr;
+  }
+  return entry;
+}
+
+/* own edition: a unit that drives or flies itself; buildings, towers and walls do not. */
+static bool InGameWorldInput_IsMobile(WorldOwnerListNode *runtimeNode)
+
+{
+  return WorldOwnerNode_ModelRuntime(runtimeNode)->definitionOrSavedId.runtimeDefinition->accelerationPerTick != 0;
+}
+
+/* own edition ("auswahl_einheiten"): the rectangle holds at least one unit, so buildings and walls in it stay out.
+   They would take places of the 32 the selection has, and units standing next to them were left behind. */
+static bool InGameWorldInput_DragSelectionUnitsOnly(WorldRuntimeContext *inGameRuntime)
+
+{
+  WorldOwnerListNode *runtimeNode;
+
+  if (!AiImproved_BoxUnitsOnlyActive()) {
+    return false;
+  }
+  for (runtimeNode = inGameRuntime->ownerListHead; runtimeNode != nullptr; runtimeNode = runtimeNode->nextNode) {
+    if (InGameWorldInput_DragSelectionEntry(runtimeNode,inGameRuntime->activeFactionRuntimeIndex) != nullptr &&
+        InGameWorldInput_IsMobile(runtimeNode) &&
+        WorldRuntimeNode_IsPositionInsideBounds(runtimeNode,UiNode_As<WorldRuntimeExtendedMapControlView>(inGameRuntime))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* Drag selection: clears both batches, then sorts every own model's army into the insert batch (inside the
    rectangle, not yet selected, not already queued for insertion) or the remove batch (outside, selected, not
    already queued for removal). */
@@ -353,6 +400,7 @@ static void InGameWorldInput_CollectDragSelectionBatches(WorldRuntimeContext *in
   int ownerIndex;
   GameEntityRuntime *entry;
   InGameCommandPayloadTripletValue32 payloadValue;
+  bool unitsOnly;
 
   /* clears both 12-dword batches and their two counters, in memory order (the original clears the 0x1A
      contiguous dwords in one run) */
@@ -365,18 +413,15 @@ static void InGameWorldInput_CollectDragSelectionBatches(WorldRuntimeContext *in
   g_InGameSelectionInsertTripletDwordCount = 0;
   g_InGameSelectionRemoveTripletDwordCount = 0;
   ownerIndex = inGameRuntime->activeFactionRuntimeIndex;
+  unitsOnly = InGameWorldInput_DragSelectionUnitsOnly(inGameRuntime);
   for (runtimeNode = inGameRuntime->ownerListHead; runtimeNode != nullptr; runtimeNode = runtimeNode->nextNode) {
-    if ((runtimeNode->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) || !Any(runtimeNode->runtimeFlags & MODEL_NODE_FLAG_RENDERED)) {
-      continue;
-    }
-    entry = ModelView_Cast<GameEntityRuntime>
-            (WorldOwnerNode_ModelRuntime(runtimeNode)->ownerArmyRuntimeOrSavedOffset.armyRuntime);
-    if (!Any(runtimeNode->runtimeFlags & MODEL_NODE_FLAG_FACTION_OWNED) ||
-        (ownerIndex != (entry->common).ownership.ownerIndex)) {
+    entry = InGameWorldInput_DragSelectionEntry(runtimeNode,ownerIndex);
+    if (entry == nullptr) {
       continue;
     }
     payloadValue = ArmyRuntime_Token(entry);
-    if (WorldRuntimeNode_IsPositionInsideBounds(runtimeNode,UiNode_As<WorldRuntimeExtendedMapControlView>(inGameRuntime))) {
+    if ((!unitsOnly || InGameWorldInput_IsMobile(runtimeNode)) &&
+        WorldRuntimeNode_IsPositionInsideBounds(runtimeNode,UiNode_As<WorldRuntimeExtendedMapControlView>(inGameRuntime))) {
       if (SelectionInfo_IsEntryAbsent(entry) &&
           !InGameCommandQueue_ContainsTripletValue
                 (payloadValue,INGAME_COMMAND_CODE_BASE + INGAME_COMMAND_SELECTION_INSERT)) {

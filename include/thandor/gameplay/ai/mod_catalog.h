@@ -326,6 +326,8 @@ inline const ModSetting s_spielhilfen_anzeigen[] = {
      "Schadensklappe: an = die graue Platte unter dem THANDOR-Logo in der Seitenleiste faehrt nach unten,\nsolange der Mauszeiger mit dem Zielkreuz auf einer Einheit oder einem Gebaeude steht. Dahinter steht als\nText: Name und Panzerung des Ziels, der Schaden einer Salve deiner ausgewaehlten Einheiten gegen dieses\nZiel, der Schaden pro Sekunde und etwa wie lange das dauert. Bei Reparaturfahrzeugen auf einer eigenen\nbeschaedigten Einheit dasselbe mit der Reparatur. Ohne Ziel faehrt die Platte wieder hoch. Nur eine\nAnzeige, am Spiel aendert sie nichts. Die Platte gibt es nur, wenn das Fenster hoeher als 600 Zeilen\nist (bei UI-Groesse 2 hoeher als 1200). aus = wie im Original. Nur im Einzelspiel."},
     {"zielplatz","Zielplatz am Ende des Marsches",ModKind::Switch,nullptr,"an","aus",
      "Zielplatz (seit 18c): an = schickst du Einheiten irgendwohin, steht die Zielmarkierung am Platz, wo jede\nEinheit am Ende ankommen soll, nicht am Wegpunkt, den die Wegfindung gerade ansteuert (der wandert auf\nlangen Wegen Stueck fuer Stueck mit). Jede Einheit einer Gruppe bekommt ihren eigenen Platz am Ziel,\nauch wenn \"aufstellung\" aus ist. Nur im Einzelspiel. an oder aus."},
+    {"auswahl_einheiten","Auswahlrahmen w\xe4hlt nur Einheiten",ModKind::Switch,nullptr,"an","aus",
+     "Auswahlrahmen: an = ziehst du mit der Maus einen Rahmen auf, in dem Einheiten stehen, waehlt er nur die\nEinheiten. Mauern, Tuerme und andere Gebaeude darin bleiben weg. Im Original zaehlen sie mit, und weil\nhoechstens 32 ausgewaehlt sein koennen, blieben neben Mauern und Tuermen Einheiten zurueck, wenn du die\nGruppe losgeschickt hast. Stehen im Rahmen nur Gebaeude, waehlt er sie wie bisher. Nur im Einzelspiel. an oder aus."},
     {"friedensvertrag","Friedensvertrag im Diplomatie-Men\xfc""",ModKind::Switch,nullptr,"an","aus",
      "Friedensvertrag (seit 18d): an = im Diplomatie-Menue steht bei jeder Partei, deren Schonfrist noch\nlaeuft, ein graues Zeichen (zwei Dreiecke Spitze an Spitze) und daneben die Restzeit. Rechtsklick darauf beendet\nden Vertrag: die Schonfrist dieser einen Partei ist vorbei, die anderen behalten ihre. Linksklick\naendert die Beziehung wie bisher. Nur im Einzelspiel. an oder aus."},
     {"punkte_fenster","Punkte in einem kleinen Fenster",ModKind::Switch,nullptr,"an","aus",
@@ -373,7 +375,7 @@ inline const ModGroup s_gefecht_groups[] = {
 
 inline const ModGroup s_spielhilfen_groups[] = {
     {"bauen","Bauen und F\xf6""rdern","Bauhilfen fuer deine Gebaeude und mehr Foerderung deiner Minen und Pumpen.",true,s_spielhilfen_bauen,5},
-    {"anzeigen","Anzeigen und Bedienung","Zusaetzliche Anzeigen und Bedienhilfen; die Spielregeln aendern sie nicht.",true,s_spielhilfen_anzeigen,6},
+    {"anzeigen","Anzeigen und Bedienung","Zusaetzliche Anzeigen und Bedienhilfen; die Spielregeln aendern sie nicht.",true,s_spielhilfen_anzeigen,7},
     {"gegenseite","Gegenseite","Kampagne als Gegner von Ares spielen (ab Werk aus).",false,s_spielhilfen_gegenseite,1},
 };
 

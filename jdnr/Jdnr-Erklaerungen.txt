@@ -542,6 +542,13 @@ Datei mods\spielhilfen.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       langen Wegen Stueck fuer Stueck mit). Jede Einheit einer Gruppe bekommt ihren eigenen Platz am Ziel,
       auch wenn "aufstellung" aus ist. Nur im Einzelspiel. an oder aus.
 
+    Auswahlrahmen waehlt nur Einheiten   [auswahl_einheiten, ab Werk an]
+      Auswahlrahmen: an = ziehst du mit der Maus einen Rahmen auf, in dem Einheiten stehen, waehlt er nur die
+      Einheiten. Mauern, Tuerme und andere Gebaeude darin bleiben weg. Im Original zaehlen sie mit, und weil
+      hoechstens 32 ausgewaehlt sein koennen, blieben neben Mauern und Tuermen Einheiten zurueck, wenn du die
+      Gruppe losgeschickt hast. Stehen im Rahmen nur Gebaeude, waehlt er sie wie bisher. Nur im Einzelspiel.
+      an oder aus.
+
     Friedensvertrag im Diplomatie-Menue   [friedensvertrag, ab Werk an]
       Friedensvertrag (seit 18d): an = im Diplomatie-Menue steht bei jeder Partei, deren Schonfrist noch
       laeuft, ein graues Zeichen (zwei Dreiecke Spitze an Spitze) und daneben die Restzeit. Rechtsklick darauf beendet
