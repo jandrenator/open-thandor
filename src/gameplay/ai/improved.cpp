@@ -218,6 +218,7 @@ struct AiImprovedSettings {
   /* v17v: the own search of the route plans (world/pathing/own_search.h) and stricter building places */
   bool aStar;           /* astar: the cost field with A* towards the mover instead of the flood in every direction */
   bool regions;         /* regionen: a target in another area of ground is replaced at once */
+  bool roundWalls;      /* mauern_umfahren: the search drives round walls that do not open for the mover */
   bool strictSites;     /* bauplatz_streng: factory doors not towards a slope (up or down), parked units not built in;
                            only after a wait the old last step */
   /* v17w: look-ahead and mutual avoidance (gameplay/army/lookahead.h, avoid.h) */
@@ -318,6 +319,7 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     true,                       /* groundLeveling */
     true,                       /* aStar */
     true,                       /* regions */
+    true,                       /* roundWalls */
     true,                       /* strictSites */
     true,                       /* lookahead */
     true,                       /* avoidMoving */
@@ -622,6 +624,9 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"regionen")) {
     if (AiImproved_ParseBool(value,&flag)) settings->regions = flag;
+  }
+  else if (!strcmp(key,"mauern_umfahren")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->roundWalls = flag;
   }
   else if (!strcmp(key,"bauplatz_streng")) {
     if (AiImproved_ParseBool(value,&flag)) settings->strictSites = flag;
@@ -1595,6 +1600,7 @@ void AiImproved_LoadSettings()
     settings.curves = false;
     settings.aStar = false;
     settings.regions = false;
+    settings.roundWalls = false;
     settings.strictSites = false;
     settings.lookahead = false;
     settings.avoidMoving = false;
@@ -1798,6 +1804,21 @@ bool AiImproved_AStarActive()
 bool AiImproved_RegionsActive()
 {
   return AiImproved_SinglePlayer() && AiImproved_Settings().regions && !OriginalMode_IsOn();
+}
+
+/* part of the A* search: without "astar" the original's flood knows no closed walls */
+bool AiImproved_RoundWallsActive()
+{
+  return AiImproved_AStarActive() && AiImproved_Settings().roundWalls;
+}
+
+bool AiImproved_WallClosedFor(int wallFactionIndex,int moverFactionIndex)
+{
+  if (wallFactionIndex == moverFactionIndex) {
+    return false;
+  }
+  return !(AiImproved_Settings().wallsOpen && AiImproved_FactionsFriendly(wallFactionIndex,moverFactionIndex) &&
+           AiImproved_FactionsFriendly(moverFactionIndex,wallFactionIndex));
 }
 
 bool AiImproved_StrictSitesActive()

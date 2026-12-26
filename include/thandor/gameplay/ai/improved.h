@@ -161,6 +161,9 @@ bool AiImproved_CurvesActive();
    towards a slope, parked units not built in), level 1 and up */
 bool AiImproved_AStarActive();
 bool AiImproved_RegionsActive();
+/* ki.ini "mauern_umfahren" (needs "astar"), and whether a wall of one faction stays up for units of another */
+bool AiImproved_RoundWallsActive();
+bool AiImproved_WallClosedFor(int wallFactionIndex,int moverFactionIndex);
 bool AiImproved_StrictSitesActive();
 /* v17w: ki.ini "vorausschau" (several route points from one plan, gameplay/army/lookahead.h) and
    "ausweichen_fahrend" (moving units steer round each other, gameplay/army/avoid.h); single player only, never with

@@ -42,6 +42,7 @@ Viele Rust-Commits sind selbst Übernahmen aus 1.0.8 Jdnr. Sie sind hier schon d
 | G6 | **Umgebung**: Hänge ohne verzogene Textur, Wasser bewegt sich, Himmel statt Schwarz am Kartenrand, feinere Schatten | 0069 | mittel bis groß | `grafik.ini`, je ein Schalter |
 | G7 | Icons im Forschungs- und Baumenü, Minikarte schärfer | 0061 | mittel | `grafik.ini` |
 | W5 | **Fabriktor**: ein Fahrzeug, das aus der Fabrik kommt, hat Vorfahrt; das Fahrzeug davor tritt zur Seite; niemand setzt in eine Torgasse zurück oder kehrt dorthin zurück; `hintereinander` und `abstand` halten ein ausfahrendes Fahrzeug nicht | 8102a427 (13.12.2026) | mittel | gehört zu `ausweichen` |
+| W6 | gebaut, im Spiel gemessen (26.12.) | Nicht aus Rust: Schalter `mauern_umfahren` (Gruppe „Wegsuche“). Im Original kostet eine gegnerische Mauer kaum mehr als freies Feld; Einheiten planen mitten hindurch und bleiben davor stehen. Jetzt sind Felder, auf denen die Einheit eine für sie geschlossene Mauer berührt, sehr teuer (own_search.cpp), und die gerade Strecke darf nicht durch sie führen (path_cost.cpp). Gilt nur für schon erkundete Felder; ist alles zu, fährt sie wie bisher an die Mauer heran. |
 
 Regeln: Ohne Hauptmod Jdnr bleibt alles wie Open Thandor 1.0.8. Jeder Teil ein eigener Commit. Originaldaten werden nie verändert; Zusatzgrafik liegt in einem eigenen Ordner und fehlt sie, gilt die Originalgrafik.
 

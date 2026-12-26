@@ -13,6 +13,9 @@
 #include <thandor/thandor.h>
 #include <thandor/platform/debug/hooks.h>
 
+#include <thandor/world/pathing/own_search.h>
+#include <thandor/world/pathing/own_search_core.h>
+
 /* Module data. */
 
 GridScratchCell **g_GridPathCostQueueBegin = nullptr;
@@ -82,6 +85,30 @@ bool GridPathCost_BacktrackBestHexRoute
   uint32_t selectedCellIndex;
 
   scratchWidth = g_GridScratchWidth;
+  /* own edition ("mauern_umfahren"): near a gap the high-cost test below is dropped, and the straight line could cut
+     through the wall beside it. Until the route itself goes through a closed wall, the line must not. */
+  const uint8_t *closedWalls = OwnSearch_ClosedWalls();
+  bool routeLeftWall = false;
+  const uint32_t startIndex = (uint32_t)(startCell - g_GridScratchPrimary);
+  int leadingWallCells = closedWalls != nullptr && closedWalls[startIndex] != 0 ? 1 : 0;
+  auto closedWallBetween = [&](const GridScratchCell *cell) -> bool {
+    if (closedWalls == nullptr) {
+      return false;
+    }
+    const uint32_t cellIndex = (uint32_t)(cell - g_GridScratchPrimary);
+    if (closedWalls[cellIndex] == 0) {
+      routeLeftWall = true;
+    }
+    else if (!routeLeftWall) {
+      leadingWallCells++;
+      return false;
+    }
+    else {
+      closedWalls = nullptr; /* everything is closed: the route leads up to the wall */
+      return false;
+    }
+    return OwnSearchCore::ClosedWallOnLine(closedWalls,scratchWidth,startIndex,cellIndex,leadingWallCells);
+  };
   /* step to the cheapest neighbour until a local minimum is reached or the straight line from startCell to
      that neighbour is blocked */
   nextCell = startCell;
@@ -92,7 +119,8 @@ bool GridPathCost_BacktrackBestHexRoute
     }
     nextCell = GridPathCost_FindCheaperHexNeighbor(currentCell,scratchWidth);
   } while ((nextCell != nullptr) &&
-           !GridPathLine_TestHexSegmentBlocked(callerBlockingMask,startRow,startColumn,startCell,nextCell));
+           !GridPathLine_TestHexSegmentBlocked(callerBlockingMask,startRow,startColumn,startCell,nextCell) &&
+           !closedWallBetween(nextCell));
   if ((nextCell != nullptr) && (currentCell == startCell)) {
     /* blocked on the first step: take that step anyway */
     currentCell = nextCell;

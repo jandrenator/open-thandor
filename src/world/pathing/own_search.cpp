@@ -12,6 +12,7 @@
 #include <thandor/thandor.h>
 #include <thandor/gameplay/ai/improved.h>
 
+#include <algorithm>
 #include <vector>
 
 namespace {
@@ -58,6 +59,48 @@ void Report()
                  s_stats.plans,s_stats.plans != 0 ? (uint32_t)(s_stats.taken / s_stats.plans) : 0u,s_stats.missed,
                  s_stats.full,s_stats.retargets,s_stats.labelings);
   s_stats = SearchStats();
+}
+
+/* the walls that do not open for one mover, and the cells where a mover of that size touches them */
+struct ClosedWall {
+  Q12 x;
+  Q12 y;
+  Q12 reach; /* the wall's radius and the mover's: the distance of the collision test (collision.cpp) */
+  bool operator==(const ClosedWall &other) const { return x == other.x && y == other.y && reach == other.reach; }
+};
+struct ClosedWallMap {
+  std::vector<ClosedWall> walls;
+  std::vector<uint8_t> cells;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  uint32_t used = 0;
+};
+/* movers of a few sizes and factions take turns: the maps of the last ones are kept */
+ClosedWallMap s_closedWallMaps[6];
+std::vector<ClosedWall> s_closedWalls;
+uint32_t s_closedWallUse = 0;
+const uint8_t *s_closedWallCells = nullptr;
+
+/* inverse of the scratch cells' centres (route.cpp, GridScratch_CellCenterWorldPosition) */
+void MarkClosedWall(ClosedWallMap &map,const ClosedWall &wall)
+{
+  const int64_t rowTerm = ((int64_t)wall.y * FIELD_GRID_WORLD_Y_TO_ROW_Q20) >> 21;
+  const int column = (int)((((int64_t)wall.x * FIELD_GRID_WORLD_X_TO_COLUMN_Q20) >> 20) - rowTerm +
+                           GRID_SCRATCH_INDEX_BIAS_Q12) >> GRID_SCRATCH_CELL_SHIFT;
+  const int row = (int)(rowTerm * 2 + GRID_SCRATCH_INDEX_BIAS_Q12) >> GRID_SCRATCH_CELL_SHIFT;
+  const int span = wall.reach / 400 + 2; /* cells are about 500 (0.12) apart from row to row */
+  const int64_t reachSquared = (int64_t)wall.reach * wall.reach;
+  for (int r = std::max(0,row - span); r <= std::min((int)map.height - 1,row + span); r++) {
+    const int rowCentre = r * GRID_SCRATCH_CELL_Q12 - GRID_SCRATCH_CELL_CENTER_Q12;
+    const int64_t dy = (((int64_t)rowCentre * FIELD_GRID_WORLD_ROW_STEP_Y) >> 12) - wall.y;
+    for (int c = std::max(0,column - 2 * span); c <= std::min((int)map.width - 1,column + 2 * span); c++) {
+      const int64_t dx = (((int64_t)(rowCentre + (c * GRID_SCRATCH_CELL_Q12 - GRID_SCRATCH_CELL_CENTER_Q12) * 2) *
+                           FIELD_GRID_WORLD_COLUMN_STEP_X) >> 13) - wall.x;
+      if (dx * dx + dy * dy < reachSquared) {
+        map.cells[(size_t)r * map.width + (size_t)c] = 1;
+      }
+    }
+  }
 }
 
 RegionCache *RegionsFor(uint32_t blockBits)
@@ -121,7 +164,7 @@ void OwnSearch_Propagate(GridScratchCell *originCell,int targetRow,int targetCol
   const OwnSearchCore::AStarResult result =
       OwnSearchCore::AStar(g_GridScratchPrimary,width,targetIndex,moverIndex,g_GridPathEntityClassMask,
                            g_GridPathBlockingMask,g_GridPathHighCostMask,(uint32_t)GRID_SCRATCH_TRAVERSAL_VISITED,
-                           capacity,s_heap);
+                           capacity,s_heap,s_closedWallCells);
   s_stats.plans++;
   s_stats.taken += result.taken;
   if (!result.reachedMover) s_stats.missed++;
@@ -160,6 +203,67 @@ bool OwnSearch_RetargetIfSeparated(uint32_t blockingMask,int moverRow,int moverC
   return true;
 }
 
+void OwnSearch_PrepareClosedWalls(const WorldRuntimeContext *worldRuntime,int moverFactionIndex,
+                                  Q12 moverFootprintRadius)
+{
+  s_closedWallCells = nullptr;
+  if (!AiImproved_RoundWallsActive() || worldRuntime == nullptr || moverFootprintRadius == 0 ||
+      g_GridScratchPrimary == nullptr) {
+    return;
+  }
+  s_closedWalls.clear();
+  for (WorldOwnerListNode *node = worldRuntime->ownerListHead; node != nullptr; node = node->nextNode) {
+    if (node->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
+      continue;
+    }
+    ModelRuntimeSlot *model = WorldOwnerNode_ModelRuntime(node);
+    ModelDefinition *definition = model->definitionOrSavedId.runtimeDefinition;
+    if (definition == nullptr || definition->runtimeClassId != MODEL_RUNTIME_CLASS_23) {
+      continue;
+    }
+    ArmyRuntimeSlot *army = model->ownerArmyRuntimeOrSavedOffset.armyRuntime;
+    ModelRuntimeNode *modelNode = model->rootModelNodeOrSavedOffset.modelNode;
+    if (army == nullptr || modelNode == nullptr || Any(model->classState.stateFlags & ARMY_RUNTIME_FLAG_DESTROYED) ||
+        !AiImproved_WallClosedFor((int)army->factionIndex,moverFactionIndex)) {
+      continue;
+    }
+    s_closedWalls.push_back({(modelNode->worldTransform).translation.x,(modelNode->worldTransform).translation.y,
+                             (Q12)definition->footprintRadius + moverFootprintRadius});
+  }
+  if (s_closedWalls.empty()) {
+    return;
+  }
+  s_closedWallUse++;
+  ClosedWallMap *slot = &s_closedWallMaps[0];
+  for (ClosedWallMap &map : s_closedWallMaps) {
+    if (map.width == g_GridScratchWidth && map.height == g_GridScratchHeight && map.walls == s_closedWalls) {
+      map.used = s_closedWallUse;
+      s_closedWallCells = map.cells.data();
+      return;
+    }
+    if (map.used < slot->used) slot = &map;
+  }
+  slot->width = g_GridScratchWidth;
+  slot->height = g_GridScratchHeight;
+  slot->used = s_closedWallUse;
+  slot->walls = s_closedWalls;
+  slot->cells.assign((size_t)slot->width * slot->height,0);
+  for (const ClosedWall &wall : slot->walls) {
+    MarkClosedWall(*slot,wall);
+  }
+  s_closedWallCells = slot->cells.data();
+}
+
+void OwnSearch_ReleaseClosedWalls()
+{
+  s_closedWallCells = nullptr;
+}
+
+const uint8_t *OwnSearch_ClosedWalls()
+{
+  return s_closedWallCells;
+}
+
 void OwnSearch_TerrainChanged()
 {
   s_generation++;
@@ -173,6 +277,11 @@ void OwnSearch_OnSessionStart()
     cache.labels.clear();
     cache.labels.shrink_to_fit();
   }
+  for (ClosedWallMap &map : s_closedWallMaps) {
+    map = ClosedWallMap();
+  }
+  s_closedWallUse = 0;
+  s_closedWallCells = nullptr;
   s_stats = SearchStats();
   s_reportTick = 0;
 }

@@ -13,6 +13,8 @@
 #include <thandor/core/types.h>
 #include <thandor/world/pathing/types.h>
 
+struct WorldRuntimeContext;
+
 /* ki.ini "astar": the cost field with A* (same arguments as GridPathCost_PropagateWeightedHexNeighbors) */
 bool OwnSearch_AStarActive();
 void OwnSearch_Propagate(GridScratchCell *originCell,int targetRow,int targetColumn);
@@ -22,6 +24,14 @@ void OwnSearch_Propagate(GridScratchCell *originCell,int targetRow,int targetCol
 bool OwnSearch_RegionsActive();
 bool OwnSearch_RetargetIfSeparated(uint32_t blockingMask,int moverRow,int moverColumn,int *ioTargetRow,
                                    int *ioTargetColumn);
+
+/* ki.ini "mauern_umfahren": the cells where the mover would touch a wall that does not open for it. Prepare before the
+   plan of one mover, release after it; between the two OwnSearch_Propagate makes those cells dear, and
+   OwnSearch_ClosedWalls is the map of them (one byte per scratch cell), NULL without any such wall. */
+void OwnSearch_PrepareClosedWalls(const WorldRuntimeContext *worldRuntime,int moverFactionIndex,
+                                  Q12 moverFootprintRadius);
+void OwnSearch_ReleaseClosedWalls();
+const uint8_t *OwnSearch_ClosedWalls();
 
 /* the terrain bits of the scratch grid were built again (scratch_grid.cpp): the areas are counted anew when next
    needed */

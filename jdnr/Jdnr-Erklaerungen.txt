@@ -329,6 +329,12 @@ Datei mods\wegfindung.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       ganze Karte abzusuchen oder gegen den Hang zu fahren. Gebaeude und Einheiten zaehlen dabei nicht, nur
       das Gelaende. an oder aus.
 
+    Um geschlossene Mauern herumfahren   [mauern_umfahren, ab Werk an]
+      Mauern umfahren: an = Mauern und Panzersperren, die sich fuer eine Einheit nicht oeffnen (die des Gegners),
+      zaehlen bei der Wegsuche als Hindernis: sie faehrt durch die naechste Luecke oder aussen herum. Nur wenn
+      alles zu ist, faehrt sie an die Mauer heran. Im Original gilt jede Mauer als befahrbar, und Einheiten bleiben
+      davor haengen. Eigene Mauern senken sich wie immer. Braucht astar = an. an oder aus.
+
     Vorausschau: mehrere Wegpunkte ohne Halt   [vorausschau, ab Werk an]
       Vorausschau: an = aus einer Planung werden bis zu 4 weitere Wegpunkte gemerkt. Die Einheit nimmt den
       naechsten Punkt schon kurz vor dem jetzigen, ohne anzuhalten und ohne neu zu planen, solange die

@@ -244,6 +244,8 @@ inline const ModSetting s_wegfindung_wegsuche[] = {
      "A*: an = der Weg wird gezielt von Ziel zur Einheit gesucht (A*, nach dem Vorbild von MicroPather), statt\ndie Kosten wie im Original blind in alle Richtungen ueber die halbe Karte zu verteilen. Gleiche Wege,\nviel weniger Rechenzeit je Planung. an oder aus."},
     {"regionen","Unerreichbare Ziele sofort erkennen",ModKind::Switch,nullptr,"an","aus",
      "Regionen: an = liegt das Ziel in einem anderen Gelaende als die Einheit (hinter Klippen, auf einem\nPlateau ohne Rampe, ueber Wasser), faehrt sie gleich zum naechsten erreichbaren Platz, statt erst die\nganze Karte abzusuchen oder gegen den Hang zu fahren. Gebaeude und Einheiten zaehlen dabei nicht, nur\ndas Gelaende. an oder aus."},
+    {"mauern_umfahren","Um geschlossene Mauern herumfahren",ModKind::Switch,nullptr,"an","aus",
+     "Mauern umfahren: an = Mauern und Panzersperren, die sich fuer eine Einheit nicht oeffnen (die des Gegners),\nzaehlen bei der Wegsuche als Hindernis: sie faehrt durch die naechste Luecke oder aussen herum. Nur wenn\nalles zu ist, faehrt sie an die Mauer heran. Im Original gilt jede Mauer als befahrbar, und Einheiten bleiben\ndavor haengen. Eigene Mauern senken sich wie immer. Braucht astar = an. an oder aus."},
     {"vorausschau","Vorausschau: mehrere Wegpunkte ohne Halt",ModKind::Switch,nullptr,"an","aus",
      "Vorausschau: an = aus einer Planung werden bis zu 4 weitere Wegpunkte gemerkt. Die Einheit nimmt den\nnaechsten Punkt schon kurz vor dem jetzigen, ohne anzuhalten und ohne neu zu planen, solange die\nStrecke dorthin frei ist. Ist sie zu, wird der Weg wie bisher neu geplant. Die letzten 4 Felder vor\ndem Ziel plant das Spiel immer neu. an oder aus."},
     {"linien","Linien: weite Fahrten \xfc""ber Eds Wegenetz",ModKind::Switch,nullptr,"an","aus",
@@ -355,7 +357,7 @@ inline const ModGroup s_ki_groups[] = {
 };
 
 inline const ModGroup s_wegfindung_groups[] = {
-    {"wegsuche","Wegsuche","Wie der Weg geplant wird.",true,s_wegfindung_wegsuche,4},
+    {"wegsuche","Wegsuche","Wie der Weg geplant wird.",true,s_wegfindung_wegsuche,5},
     {"fahren","Fahren","Wie die Fahrzeuge fahren.",true,s_wegfindung_fahren,6},
     {"platz","Platz machen","Wer wem Platz macht und wo jede Einheit am Ziel steht.",true,s_wegfindung_platz,7},
     {"versuche","Versuche","Noch nicht fertig, darum ab Werk aus.",false,s_wegfindung_versuche,1},

@@ -211,6 +211,7 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
     /* improved pathing (P2): after a used-up wait the blocker is an obstacle for this plan */
     PathingYield_BeginReplan(armyRuntime,startRow,startColumn);
   }
+  OwnSearch_PrepareClosedWalls(worldRuntime,(int)armyRuntime->factionIndex,(Q12)modelDefinition->footprintRadius);
   startRelocated = GridPathCost_RelocateFromBlockedCell(startRow,startColumn,&nearestRow,&nearestColumn);
   scratchWidth = g_GridScratchWidth;
   if (startRelocated) {
@@ -346,6 +347,7 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
                        (int32_t)primaryWorldPosition.worldYQ12 / 0x1000,
                        startRelocated ? " (Start blockiert)" : "");
   }
+  OwnSearch_ReleaseClosedWalls();
   targetWorldYQ12 = fallbackWorldPosition.worldYQ12;
   targetWorldXQ12 = fallbackWorldPosition.worldXQ12;
   if (Pathing_Improved()) {

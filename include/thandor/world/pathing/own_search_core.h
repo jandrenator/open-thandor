@@ -51,6 +51,9 @@ constexpr uint32_t STEP_COST = 4;
 constexpr uint32_t STEP_COST_OWN = 3;
 constexpr uint32_t STEP_COST_HIGH = 12;
 constexpr uint32_t CHEAPEST_STEP = 3;
+/* a cell in which the mover would touch a wall that does not open for it (closedWalls): so dear that every way round
+   on the map is cheaper, but not blocked - with everything closed the mover still comes up to the wall */
+constexpr uint32_t STEP_COST_CLOSED_WALL = 250;
 
 struct AStarResult {
   uint32_t taken = 0;      /* cells taken from the open list and expanded */
@@ -64,7 +67,7 @@ struct AStarResult {
 template <class Cell>
 AStarResult AStar(Cell *grid,uint32_t width,uint32_t targetIndex,uint32_t moverIndex,uint32_t entityClassMask,
                   uint32_t blockingMask,uint32_t highCostMask,uint32_t visitedBit,size_t capacity,
-                  std::vector<uint64_t> &heap)
+                  std::vector<uint64_t> &heap,const uint8_t *closedWalls = nullptr)
 {
   AStarResult result;
   const int moverRow = (int)(moverIndex / width);
@@ -110,6 +113,9 @@ AStarResult AStar(Cell *grid,uint32_t width,uint32_t targetIndex,uint32_t moverI
         if ((highCostMask & state) != 0) {
           neighbourCost = cost + STEP_COST_HIGH;
         }
+        if (closedWalls != nullptr && closedWalls[neighbourIndex] != 0) {
+          neighbourCost = cost + STEP_COST_CLOSED_WALL;
+        }
       }
       if (neighbourCost >= (uint32_t)neighbour.pathCost) {
         continue;
@@ -125,6 +131,32 @@ AStarResult AStar(Cell *grid,uint32_t width,uint32_t targetIndex,uint32_t moverI
     }
   }
   return result;
+}
+
+/* The straight way from the mover's cell to a cell of its route must not cut through a closed wall. leadingCells: how
+   many cells of the route, from the mover on, lie in the wall's reach (it stands at the wall); so many (and two more)
+   may the straight way have as well. */
+inline bool ClosedWallOnLine(const uint8_t *closedWalls,uint32_t width,uint32_t fromIndex,uint32_t toIndex,
+                             int leadingCells)
+{
+  const int fromRow = (int)(fromIndex / width);
+  const int fromColumn = (int)(fromIndex % width);
+  const int rowDelta = (int)(toIndex / width) - fromRow;
+  const int columnDelta = (int)(toIndex % width) - fromColumn;
+  const int steps = 2 * HexDistance(rowDelta,columnDelta);
+  bool leading = leadingCells > 0;
+  for (int step = 1; step <= steps; step++) {
+    /* rounded to the nearest cell; all values are >= 0 */
+    const int row = (2 * (fromRow * steps + rowDelta * step) + steps) / (2 * steps);
+    const int column = (2 * (fromColumn * steps + columnDelta * step) + steps) / (2 * steps);
+    if (closedWalls[(size_t)row * width + (size_t)column] == 0) {
+      leading = false;
+    }
+    else if (!leading || step > 2 * (leadingCells + 2)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 constexpr uint16_t REGION_BLOCKED = 0;
