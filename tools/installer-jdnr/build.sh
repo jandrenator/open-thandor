@@ -31,7 +31,7 @@ mkdir -p "$STAGE/mods" "$STAGE/ki-plaetze" "$STAGE/OpenThandorJdnr" "$STAGE/setu
 
 cp "$DIST/thandor.exe" "$DIST/thandor.sym" "$DIST/SDL3.dll" "$STAGE/"
 x86_64-w64-mingw32-strip --strip-debug "$STAGE/SDL3.dll" "$STAGE/thandor.exe" 2>/dev/null || true
-cp "$ROOT/jdnr/Jdnr-Erklaerungen.txt" "$ROOT/jdnr/ki.ini" "$ROOT/jdnr/ki-werte.ini" "$STAGE/"
+cp "$ROOT/jdnr/Jdnr-Erklaerungen.txt" "$ROOT/jdnr/SPRACHE-Diplomatie.txt" "$ROOT/jdnr/ki.ini" "$ROOT/jdnr/ki-werte.ini" "$STAGE/"
 cp "$ROOT/jdnr/mods/"*.ini "$STAGE/mods/"
 cp "$ROOT/jdnr/ki-plaetze/"*.txt "$STAGE/ki-plaetze/"
 # Windows-Zeilenenden fuer Notepad
@@ -86,7 +86,7 @@ ZIPS="$OUT/zips"; rm -rf "$ZIPS" "$OUT"/ThJaNDoR-Mods-*.zip "$OUT"/ThJaNDoR-KI-G
 sed "s/@STAND@/$STAND/; s/\r*$/\r/" "$HERE/LIESMICH-Mods.txt" > "$ZIPS/mods-zip/LIESMICH-Mods.txt"
 sed "s/@STAND@/$STAND/; s/\r*$/\r/" "$HERE/LIESMICH-KI-Gegner.txt" > "$ZIPS/ki-zip/LIESMICH-KI-Gegner.txt"
 for z in mods-zip ki-zip; do
-    cp -r "$STAGE/ki-plaetze" "$STAGE/ki.ini" "$STAGE/ki-werte.ini" "$STAGE/Jdnr-Erklaerungen.txt" "$ZIPS/$z/"
+    cp -r "$STAGE/ki-plaetze" "$STAGE/ki.ini" "$STAGE/ki-werte.ini" "$STAGE/Jdnr-Erklaerungen.txt" "$STAGE/SPRACHE-Diplomatie.txt" "$ZIPS/$z/"
 done
 cp "$STAGE/mods/"*.ini "$ZIPS/mods-zip/mods/"
 (cd "$ZIPS/mods-zip" && zip -q -X -r "$OUT/ThJaNDoR-Mods-$STAND.zip" .)

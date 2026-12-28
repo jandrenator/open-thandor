@@ -6615,6 +6615,12 @@ uint32_t AiImproved_GroupAttackStrength(FactionRuntimeIndex factionIndex,uint32_
   uint32_t reachable = ownUnitCount * 3 / 4;
   if (reachable < 2) reachable = 2;
   if (units > reachable) units = reachable;
+  /* gefecht.ini "verbuendete_helfen": the player named a joint target and waits for his allies: a third of the
+     units, at least three, are enough, also slightly damaged ones (three quarters of full strength) */
+  if (Diplomacy_JointTarget(factionIndex) != 0) {
+    const uint32_t third = std::max<uint32_t>(ownUnitCount / 3,3);
+    return std::min(units,third) * 192;
+  }
   return units * 256;
 }
 

@@ -39,6 +39,21 @@ Alle Schalter: im Spiel Optionen > Jdnr, erklaert in Jdnr-Erklaerungen.txt.
 Liegen ThJaNDoR.exe und thandor.exe im selben Ordner, teilen sie sich
 thandor.ini und die Spielstaende.
 
+Diplomatie (Einzelspiel ab KI-Stufe 1)
+--------------------------------------
+Im Diplomatiefenster auf das Zeichen einer Partei:
+  Linksklick                Frieden, dann Buendnis; Kapitulation annehmen
+  Rechtsklick               ablehnen oder kuendigen
+  Alt+Klick                 500 Xenit schenken, geforderten Preis zahlen
+  Alt+Rechtsklick           500 Tritium schenken
+  Umschalt+Rechtsklick      Verbuendeten um Rohstoffe bitten
+  Umschalt+Klick            Verbuendete greifen diesen Gegner an (noch
+                            einmal: hebt es auf)
+  Alt+Umschalt+Klick        Preis fuer Verrat nennen, zweiter Klick zahlt
+Abschalten: Optionen > Jdnr > Gefecht > Diplomatie, jeder Teil einzeln.
+Auf Karten mit festen Buendnissen (die meisten Missionen) bleibt es dabei.
+Eigene Tondateien fuer die Meldungen: SPRACHE-Diplomatie.txt.
+
 Laufwerk
 --------
 Das Spiel laeuft von jedem Laufwerk. Wird es mit einem fremden Arbeitsordner

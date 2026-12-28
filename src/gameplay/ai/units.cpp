@@ -8,6 +8,7 @@
 #include <thandor/gameplay/ai/units.h>
 #include <thandor/thandor.h>
 #include <thandor/gameplay/ai/improved.h>
+#include <thandor/gameplay/ai/diplomacy.h>
 #include <thandor/gameplay/ai/map_sites.h>
 #include <thandor/gameplay/ai/construction.h>
 
@@ -131,6 +132,9 @@ void AiUnitBehavior_UpdateOwnUnits(FactionRuntimeIndex factionIndex,WorldRuntime
 }
 
 
+/* own units from which on an ally of the player gathers for the joint target instead of exploring */
+static constexpr uint32_t AI_JOINT_TARGET_MIN_UNITS = 4;
+
 /* Decides what an idle military unit (ground, tracked, walker,
                                        glider or water class) does next. Three scorers run in turn, each
    given the best score so far and returning it unchanged unless it found better: a general site (workspace 05)
@@ -157,6 +161,13 @@ void AiUnitBehavior_SelectBestAnchorAction
   if (workspaceScore != 0) {
     currentBestScore = workspaceScore;
     selectedWorkspaceEntry = workspaceSelection.selectedEntry;
+  }
+  /* gefecht.ini "verbuendete_helfen": while the player names a joint target, an ally with a few units stops
+     exploring the general sites with them and collects them for the attack */
+  if (workspaceScore != 0 && g_AiWorkspace01Count >= AI_JOINT_TARGET_MIN_UNITS &&
+      Diplomacy_JointTarget(factionIndex) != 0) {
+    workspaceScore = 0;
+    currentBestScore = 0;
   }
   selectedAnchorActionKind = (uint32_t)(workspaceScore != 0);
   factionAnchorScore = AiUnitBehavior_ComputeFactionAnchorDistanceScore
