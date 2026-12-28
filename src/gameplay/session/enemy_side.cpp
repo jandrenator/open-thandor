@@ -84,6 +84,18 @@ uint32_t LocalFaction()
   return (faction >= 1 && faction <= 7) ? faction : 0;
 }
 
+/* The faction asked for: the switch's (2..7); with "auto" the one a mission is about where that is not the one with the
+   most on the map (Tritium Rot: the red party, not the yellow one); 0 = the biggest. */
+int WantedFaction(const LevelAssetRuntimePrefix *level,int setting)
+{
+  constexpr uint32_t TITLE_TRITIUM_ROT = 72;
+
+  if (setting >= 2) {
+    return setting;
+  }
+  return ((uint32_t)(level->header).titleTextResourceIndex == TITLE_TRITIUM_ROT) ? 3 : 0;
+}
+
 } // namespace
 
 int EnemySide_FactionForLevel(const LevelAssetRuntimePrefix *levelAsset)
@@ -99,7 +111,7 @@ int EnemySide_FactionForLevel(const LevelAssetRuntimePrefix *levelAsset)
   if (current < 1 || current > 7 || (facts.triggerFactionMask & (1u << current)) == 0) {
     return 0;
   }
-  return EnemySideCore::Choose(facts,setting >= 2 ? setting : 0);
+  return EnemySideCore::Choose(facts,WantedFaction(levelAsset,setting));
 }
 
 void EnemySide_ApplyBeforeNewSession(LevelAssetRuntimePrefix *levelAsset)
@@ -126,7 +138,7 @@ void EnemySide_ApplyBeforeNewSession(LevelAssetRuntimePrefix *levelAsset)
   if (current < 1 || current > 7 || (facts.triggerFactionMask & (1u << current)) == 0) {
     return;
   }
-  const int chosen = EnemySideCore::Choose(facts,setting >= 2 ? setting : 0);
+  const int chosen = EnemySideCore::Choose(facts,WantedFaction(levelAsset,setting));
   Thandor_Log("Gegenseite: Parteien aktiv %02x, mit Endbedingung %02x, Seite der Mission %02x, waehlbar %02x; "
               "Startobjekte 1..7: %u %u %u %u %u %u %u; Einstellung %d -> Partei %d",
               facts.activeMask,facts.triggerFactionMask,EnemySideCore::MissionSide(facts),
@@ -354,6 +366,18 @@ bool EnemySide_CheckMissionEnd()
   RequestEnd(false);
   Thandor_Log("Gegenseite: Partei %u des Spielers hat nichts mehr, Mission verloren",(unsigned)local);
   return true;
+}
+
+int32_t EnemySide_GoalExtractionRate(uint32_t factionIndex,int32_t rateQ4PerTick)
+{
+  constexpr uint32_t UNSCALED = 1000;
+
+  if (rateQ4PerTick <= 0 || !EnemySide_SessionActive() || factionIndex == LocalFaction() ||
+      !AiImproved_ExtractionScaled()) {
+    return rateQ4PerTick;
+  }
+  const uint32_t scaled = AiImproved_ScaleAiExtraction(UNSCALED);
+  return scaled <= UNSCALED ? rateQ4PerTick : (int32_t)((int64_t)rateQ4PerTick * UNSCALED / scaled);
 }
 
 uint32_t EnemySide_RemainingOpponents()

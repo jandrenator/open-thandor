@@ -586,6 +586,12 @@ Datei mods\spielhilfen.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       hoechstens 32 ausgewaehlt sein koennen, blieben neben Mauern und Tuermen Einheiten zurueck, wenn du die
       Gruppe losgeschickt hast. Stehen im Rahmen nur Gebaeude, waehlt er sie wie bisher. Nur im Einzelspiel. an oder aus.
 
+    Karte aufdecken (kein Nebel)   [karte_aufdecken, ab Werk aus]
+      Karte aufdecken: an = kein Nebel, du siehst die ganze Karte mit allen Einheiten und Gebaeuden, auch auf der
+      Minikarte. Gilt im normalen Spiel, nicht nur beim Zuschauen. Strg+Alt+A schaltet es im laufenden Spiel
+      um. Nur die Anzeige: die KI merkt nichts davon, und bauen kannst du weiter nur, wo du schon erkundet hast.
+      Nach dem Ausschalten ist nur zu sehen, was du selbst erkundet hast. Nur im Einzelspiel. an oder aus.
+
     Partei und Farben bei Nimm 2 und Luke   [kampagne_farbwahl, ab Werk an]
       Kampagne Farbwahl: an = vor jeder Mission der Kampagnen Kyrrdon (Nimm 2) und Piraten (Luke) kommt die Seite
       "Partei auswaehlen": du waehlst, welche der zwei verbuendeten Parteien du fuehrst, und klickst die Farbe jeder

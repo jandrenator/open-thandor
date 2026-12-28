@@ -91,7 +91,9 @@ static bool InGameScheduledCondition_Holds(InGameLevelConditionStorage *levelCon
   case INGAME_SCHEDULED_CONDITION_TRITIUM_AT_LEAST:
     return (int)operands[1] <= (int)g_GameFactionRuntimeImage.records[operands[0]].tritiumCurrentQ4;
   case INGAME_SCHEDULED_CONDITION_TRITIUM_EXTRACTION_RATE_AT_LEAST:
-    return (int)operands[1] <= (int)g_GameFactionRuntimeImage.records[operands[0]].tritiumExtractionRateQ4PerTick;
+    return (int)operands[1] <=
+           EnemySide_GoalExtractionRate(operands[0],
+                                        (int)g_GameFactionRuntimeImage.records[operands[0]].tritiumExtractionRateQ4PerTick);
   case INGAME_SCHEDULED_CONDITION_ARMY_OF_ASSET_COUNT_AT_LEAST:
     armiesStillNeeded = operands[1];
     for (worldNode = (g_InGameRuntimeRoot->worldRuntime).ownerListHead;

@@ -10,13 +10,19 @@
 #include <stdint.h>
 #include <thandor/assets/text/resources.h>
 
-/* The campaigns "Nimm 2" and "Luke" seen from faction 3 (switch "gegenseite", gameplay/session/enemy_side.h). The
+/* The campaigns "Nimm 2" and "Luke" seen from faction 3 and the main campaign seen from the opponents of Ares (switch "gegenseite", gameplay/session/enemy_side.h). The
    original only has the placeholder "Langtext fuer die 3. Partei." there. German for German, English for every other
-   language. The texts replace the level text lines 3 (short) and 10 (long) of these nine levels, so every page that
-   shows them (briefing, mission help in the game) finds them under the original's id. */
+   language. The texts replace the level text lines f (short) and 7 + f (long) of the opposing factions f, so every
+   page that shows them (briefing, mission help in the game) finds them under the original's id. */
 
 /* true when the level with this title text index has a text for the faction */
 bool EnemySideTexts_Has(uint32_t titleIndex,uint32_t faction);
+
+/* The first faction the level's texts are written for (all of them share one text), 0 for a level without one. */
+uint32_t EnemySideTexts_Faction(uint32_t titleIndex);
+
+/* The objective line in the game shows the short text; false: the generated one (or there is no text). */
+bool EnemySideTexts_ShortIsObjective(uint32_t titleIndex,uint32_t faction);
 
 /* The mission title of the opposing side, nullptr for a level without one. */
 uint16_t *EnemySideTexts_Title(uint32_t titleIndex);

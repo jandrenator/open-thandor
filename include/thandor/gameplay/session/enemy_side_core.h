@@ -50,6 +50,24 @@ inline uint32_t SideOf(const LevelFacts &facts,int faction)
   return side & 0xfe;
 }
 
+/* The factions in one start group with faction, without friends of friends. */
+inline uint32_t DirectPartners(const LevelFacts &facts,int faction)
+{
+  uint32_t partners = 0;
+  for (int pass = 0; pass < 2; pass++) {
+    uint32_t groups = pass == 0 ? facts.alliedGroups : facts.friendlyGroups;
+    if ((groups & 0xff) == 0) {
+      continue;
+    }
+    for (; groups != 0; groups >>= 8) {
+      if ((groups & (1u << faction)) != 0) {
+        partners |= groups & 0xff;
+      }
+    }
+  }
+  return partners & ~(1u << faction);
+}
+
 /* The mission's own side: every faction with an end trigger and whoever starts allied or friendly with one. */
 inline uint32_t MissionSide(const LevelFacts &facts)
 {
@@ -75,6 +93,17 @@ inline uint32_t Candidates(const LevelFacts &facts)
     const uint32_t bit = 1u << faction;
     if ((facts.activeMask & bit) != 0 && (missionSide & bit) == 0 && facts.placements[faction] != 0) {
       candidates |= bit;
+    }
+  }
+  if (candidates == 0) {
+    /* Landunter: faction 3 (the dam) starts friendly with Ares and with Ares' opponent 2. When a friend of a friend
+       leaves nobody to oppose, only the factions that are friendly with the mission's own ones themselves drop out. */
+    for (int faction = 1; faction <= 7; faction++) {
+      const uint32_t bit = 1u << faction;
+      if ((facts.activeMask & bit) != 0 && (facts.triggerFactionMask & bit) == 0 && facts.placements[faction] != 0 &&
+          (DirectPartners(facts,faction) & facts.triggerFactionMask) == 0) {
+        candidates |= bit;
+      }
     }
   }
   return candidates;

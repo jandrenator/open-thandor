@@ -806,6 +806,14 @@ bool AiImproved_WallTempoFixActive();
 /* ki.ini "auswahl_einheiten": the selection box picks no buildings when it holds units */
 bool AiImproved_BoxUnitsOnlyActive();
 
+/* spielhilfen.ini "karte_aufdecken" (ab Werk aus), single player only, never with "Original Thandor": no fog, the
+   whole map and everything on it is on view, whoever plays. Only the display: no occupancy byte and no visibility
+   history changes, so without it the map looks as explored as before, the save is the same, and the AI and the
+   building rules (only on explored ground) do not notice it. */
+bool AiImproved_MapRevealed();
+/* Ctrl+Alt+A: turns that on or off in the running game, with a message; false when the mod does not act here. */
+bool AiImproved_ToggleMapRevealed();
+
 /* ki.ini "mauern_durchfahrt" (gameplay/army/wall_gate.h) */
 bool AiImproved_WallPassageActive();
 /* v17n (ki.ini "tritium_tempofix"; single player, never with "Original Thandor"): the Tritium burn of one economy step

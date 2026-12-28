@@ -841,7 +841,8 @@ void ObjectiveOverlay_Update()
             s_Update.objective = MissionObjective_BuildOpposing(storage, faction, EnemySide_OpponentsBeyondMission());
             /* Jdnr: the short text of the opposing side's mission in place of the generated line, where there is one */
             const uint32_t title = storage != nullptr ? (uint32_t)storage->levelImage.header.titleTextResourceIndex : 0;
-            if (s_Update.objective.source != MissionObjectiveSource::NONE && EnemySideTexts_Has(title, faction)) {
+            if (s_Update.objective.source != MissionObjectiveSource::NONE &&
+                EnemySideTexts_ShortIsObjective(title, faction)) {
                 const uint16_t *text = TextResource_Resolve(
                     (TextResourceId)(TEXT_ID_LEVEL_DESCRIPTION_BASE + TEXT_ID_LEVEL_DESCRIPTION_STRIDE * title + faction));
                 size_t unit = 0;

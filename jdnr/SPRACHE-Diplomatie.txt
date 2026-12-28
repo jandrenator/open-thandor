@@ -1,0 +1,80 @@
+ThJaNDoR: Tondateien für die Diplomatie-Meldungen
+=================================================
+
+Ordner im Spielverzeichnis:  sprache\diplomatie\
+Format: WAV, mono oder stereo, jede übliche Abtastrate. Das Spiel gleicht sie
+an und hängt die Teile ohne Pause aneinander. Stille am Anfang und Ende also
+kurz abschneiden, höchstens etwa 0,1 Sekunden stehen lassen.
+Dateinamen klein geschrieben, ohne Umlaute, genau wie unten.
+Fehlt auch nur ein Teil einer Meldung, bleibt sie stumm, und es kommt nur der
+Text. Man kann also klein anfangen und nach und nach ergänzen.
+
+Aufbau eines Satzes:  PARTEI + SATZTEIL + GRUND
+Beispiel: partei_devoken.wav + lehnen_ab.wav + grund_angegriffen.wav
+          "Die Devoken" "lehnen ab." "Du hast sie zu oft angegriffen."
+
+
+1. PARTEIEN (zuerst, sie kommen in jeder Meldung vor)
+-----------------------------------------------------
+partei_ares.wav        Die Leute von Ares
+partei_thoraner.wav    Die Thoraner
+partei_devoken.wav     Die Devoken
+partei_ilurer.wav      Die Ilurer
+partei_albor.wav       Die Albor
+partei_urdoner.wav     Die Urdoner
+partei_alderaden.wav   Die Alderaden
+partei_golrathen.wav   Die Golrathen
+
+
+2. SATZTEILE, NACH DENEN IMMER EIN GRUND KOMMT
+----------------------------------------------
+lehnen_ab.wav            lehnen ab.
+nehmen_frieden_an.wav    nehmen den Frieden an.   (nach einer Zahlung ohne Grund)
+nehmen_buendnis_an.wav   nehmen das Bündnis an.
+bieten_frieden.wav       bieten dir Frieden an.
+bieten_buendnis.wav      bieten dir ein Bündnis an.
+
+
+3. GRÜNDE
+---------
+grund_angegriffen.wav      Du hast sie zu oft angegriffen.
+grund_staerker.wav         Sie halten sich für stärker als dich.
+grund_geholfen.wav         Du hast ihnen geholfen.
+grund_feinde.wav           Ihr habt gemeinsame Feinde.
+grund_staerke.wav          Sie fürchten deine Stärke.
+grund_bedraengt.wav        Sie werden gerade angegriffen.
+grund_feinde_stark.wav     Ihre anderen Feinde sind stark.
+grund_nutzen.wav           Sie sehen keinen Nutzen darin.
+grund_zu_frueh.wav         Der Frieden ist noch zu jung.
+grund_letzter.wav          Danach wäre kein Gegner mehr übrig.
+grund_hoelle.wav           In der Hölle gibt es keinen Frieden.
+grund_karte.wav            Die Beziehungen legt hier die Karte fest.
+grund_selbststaendig.wav   Sie wollen selbstständig bleiben.
+
+
+4. SATZTEILE OHNE GRUND (PARTEI + SATZTEIL)
+-------------------------------------------
+verlangen_xenit.wav            verlangen Xenit für den Frieden.
+kapitulieren.wav               kapitulieren.
+wollen_sich_anschliessen.wav   wollen sich dir anschließen.
+schliessen_sich_an.wav         schließen sich dir an.
+gehoeren_dir.wav               gehören jetzt dir.
+kuendigen_in_60_sekunden.wav   sind bestochen und verlassen dich in 60 Sekunden.
+verraten_dich.wav              verraten dich.
+bleiben_treu.wav               bleiben dir treu.
+brechen_buendnis.wav           brechen ihr Bündnis.
+nicht_bestechlich.wav          sind nicht bestechlich.
+danken.wav                     danken dir.
+schicken_rohstoffe.wav         schicken dir Rohstoffe.
+brauchen_selbst.wav            brauchen ihre Rohstoffe selbst.
+schicken_einheiten.wav         schicken dir Einheiten zu Hilfe.
+
+
+5. HIER STEHT DIE PARTEI HINTEN (SATZTEIL + PARTEI)
+---------------------------------------------------
+verbuendete_greifen_an.wav   Deine Verbündeten greifen an:
+
+
+Beträge (z. B. "500 Xenit") stehen nur im Text, gesprochen werden sie nicht.
+Meldungen ohne Partei und Satzteil von oben (etwa "Deine Lager sind voll.")
+haben keine Tondatei.
