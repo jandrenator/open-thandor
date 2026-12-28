@@ -53,6 +53,9 @@ inline uint8_t FieldGridCell_AllFactionsOccupancyByte(const FieldGridCell *cell)
     folded |= folded >> 8;
     return (uint8_t)folded;
 }
+/* The occupancy byte every cell shows while the map is revealed (AiImproved_MapRevealed): present now (bit 0) and
+   explored. Display only. */
+inline constexpr uint8_t FIELD_CELL_OCCUPANCY_REVEALED_BYTE = FIELD_CELL_OCCUPANCY_PERSISTENT_BIT | FIELD_CELL_OCCUPANCY_BIT0;
 /* The cell byteOffset bytes away from cell; byteOffset is usually +-the row stride (one grid row). It is a
    signed 32-bit offset, also when computed in unsigned arithmetic (-stride of a uint32_t stride), so it moves
    backwards on x64 too (step 13 X7: was the macro FIELD_GRID_CELL_AT_BYTE_OFFSET). */

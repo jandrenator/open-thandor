@@ -234,6 +234,7 @@ struct AiImprovedSettings {
   bool campaignColours; /* kampagne_farbwahl: faction and colours before a mission of Nimm 2 and Luke */
   bool boxUnitsOnly;    /* auswahl_einheiten: the selection box leaves buildings and walls out when it holds units
                            (ui/ingame/world_input.cpp) */
+  bool mapRevealed;     /* karte_aufdecken: no fog, the whole map is on view (AiImproved_MapRevealed) */
   /* v18d: the peace treaty of the diplomacy panel (ui/ingame/hud.cpp) */
   bool peaceTreaty;     /* friedensvertrag: a symbol per faction in its grace period, right click ends it */
   /* v18g: friendly fire (world/shots/flight.cpp) */
@@ -333,6 +334,7 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     true,                       /* targetSlot */
     true,                       /* campaignColours */
     true,                       /* boxUnitsOnly */
+    false,                      /* mapRevealed */
     true,                       /* peaceTreaty */
     1,                          /* friendlyFire: aus */
     0,                          /* pathChoice: the checkbox of 1.0.8 */
@@ -657,6 +659,9 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"auswahl_einheiten")) {
     if (AiImproved_ParseBool(value,&flag)) settings->boxUnitsOnly = flag;
+  }
+  else if (!strcmp(key,"karte_aufdecken")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->mapRevealed = flag;
   }
   else if (!strcmp(key,"friedensvertrag") || !strcmp(key,"peace_treaty")) {
     if (AiImproved_ParseBool(value,&flag)) settings->peaceTreaty = flag;
@@ -1626,6 +1631,7 @@ void AiImproved_LoadSettings()
     settings.targetSlot = false;
     settings.campaignColours = false;
     settings.boxUnitsOnly = false;
+    settings.mapRevealed = false;
     settings.peaceTreaty = false;
     settings.friendlyFire = 0;
     settings.pathChoice = 0;
@@ -1884,6 +1890,25 @@ bool AiImproved_CampaignColoursActive()
 bool AiImproved_BoxUnitsOnlyActive()
 {
   return AiImproved_SinglePlayer() && AiImproved_Settings().boxUnitsOnly && !OriginalMode_IsOn();
+}
+
+/* spielhilfen.ini "karte_aufdecken" is the state at the start of a game, Ctrl+Alt+A changes it in the running game */
+static bool g_AiImprovedMapRevealed = false;
+static void AiImproved_ShowMessage(const char *text);
+
+bool AiImproved_MapRevealed()
+{
+  return g_AiImprovedMapRevealed && AiImproved_SinglePlayer() && !OriginalMode_IsOn();
+}
+
+bool AiImproved_ToggleMapRevealed()
+{
+  if (!AiImproved_SinglePlayer() || OriginalMode_IsOn() || !AiMods_IsActive(ModCatalog::ModById("spielhilfen"))) {
+    return false;
+  }
+  g_AiImprovedMapRevealed = !g_AiImprovedMapRevealed;
+  AiImproved_ShowMessage(g_AiImprovedMapRevealed ? "Karte aufgedeckt (Strg+Alt+A)." : "Karte wieder mit Nebel (Strg+Alt+A).");
+  return true;
 }
 
 /* v18g: ki.ini "eigenbeschuss"; single player only, never with "Original Thandor" */
@@ -2964,6 +2989,7 @@ void AiImproved_OnSessionStart(bool loadedFromSave)
   /* the entity lists of the last planning pass belong to the previous session's pools */
   AiPlanning_ClearFactionWorkspaces();
   AiImproved_LoadSettings();
+  g_AiImprovedMapRevealed = AiImproved_Settings().mapRevealed;
   /* v17: the sites of the new level (ki-plaetze/<level>.txt) are read with the first planning pass */
   AiMapSites_OnSessionStart();
   AiBaseReach_OnSessionStart();
