@@ -12,6 +12,7 @@
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/gameplay/ai/improved.h>
+#include <thandor/gameplay/ai/diplomacy.h>
 #include <thandor/graphics/resources/texture.h>
 #include <thandor/ui/ingame/treaty_icon_core.h>
 
@@ -273,6 +274,56 @@ void DiplomacyTreaty_WriteText(uint32_t secondsLeft)
     *cursor++ = (uint16_t)(uint8_t)*c;
   }
   *cursor = 0;
+}
+
+/* gefecht.ini, group "diplomatie": the note of each row (capitulation, price, betrayal, joint target) */
+uint16_t s_DiplomacyNoteText[7][48] = {};
+
+void DiplomacyNote_Write(uint32_t slotIndex)
+{
+  char note[40];
+  Diplomacy_RowStatus((FactionRuntimeIndex)g_UiAction1012TargetPlayerIndices[slotIndex],note,sizeof note);
+  uint16_t *cursor = s_DiplomacyNoteText[slotIndex];
+  if (note[0] == 0 && s_DiplomacyTreatyRowFaction[slotIndex] != 0) {
+    memcpy(cursor,s_DiplomacyTreatyText,sizeof s_DiplomacyNoteText[slotIndex]); /* else the peace treaty's time */
+    return;
+  }
+  if (note[0] != 0) {
+    *cursor++ = (uint16_t)(RICHTEXT_COMMAND_FLAG | RICHTEXT_OP_LITERAL_COLOR);
+    const uint32_t colour = 0xFFFFC040u; /* amber */
+    for (int colourByte = 0; colourByte < 4; colourByte++) {
+      const uint32_t value = (colour >> (colourByte * 8)) & 0xFF;
+      *cursor++ = (uint16_t)(value >> 4);
+      *cursor++ = (uint16_t)(value & 0xF);
+    }
+    for (const char *c = note; *c != 0; c++) {
+      *cursor++ = (uint16_t)(uint8_t)*c;
+    }
+  }
+  *cursor = 0;
+}
+
+/* The click on a relation icon with Alt or Shift, or on a faction that capitulates; false: the usual click. */
+bool DiplomacyClick_Issue(UiCommandActivationStateFlags input,FactionRuntimeIndex rowFaction,
+                          FactionRuntimeIndex localFaction)
+{
+  if (!Diplomacy_AnyActive()) {
+    return false;
+  }
+  const uint32_t keys = ToBits(input);
+  const bool shift = (keys & ToBits(KEYBOARD_STATE_SHIFT)) != 0;
+  const bool alt = (keys & ToBits(KEYBOARD_STATE_ALT)) != 0;
+  const bool right = Any(input & UI_COMMAND_ACTIVATION_ALTERNATE_BUTTON);
+  DiplomacyAction action;
+  if (alt && shift && !right) action = DiplomacyAction::Bribe;
+  else if (alt) action = right ? DiplomacyAction::GiftTritium : DiplomacyAction::GiftXenite;
+  else if (shift) action = right ? DiplomacyAction::AskForResources : DiplomacyAction::JointAttack;
+  else if (Diplomacy_CapitulationPending(rowFaction)) {
+    action = right ? DiplomacyAction::RefuseCapitulation : DiplomacyAction::AcceptCapitulation;
+  }
+  else return false;
+  InGameCommand_Issue<Diplomacy_PlayerAction>((uint32_t)action,rowFaction,localFaction);
+  return true;
 }
 
 } // namespace
@@ -734,6 +785,13 @@ static void InGameDiplomacyPanel_FillRow(UiNodeBase *node,uint32_t slotIndex,uin
   else if (iconButton->sprite.primaryTextureSource == DiplomacyTreaty_Asset()) {
     iconButton->sprite.primaryTextureSource = s_DiplomacyTreatyOriginalSource[slotIndex];
   }
+  /* the whole icon takes the click: beside its drawn pixels a right click would close the panel */
+  iconButton->sprite.selectable.stateFlags = iconButton->sprite.selectable.stateFlags & ~UI_SPRITE_BUTTON_RECT_HIT_TEST;
+  if (Diplomacy_AnyActive()) { /* single player: no player name in this line */
+    iconButton->sprite.selectable.stateFlags = iconButton->sprite.selectable.stateFlags | UI_SPRITE_BUTTON_RECT_HIT_TEST;
+    DiplomacyNote_Write(slotIndex);
+    playerNameText->text = s_DiplomacyNoteText[slotIndex];
+  }
 }
 
 /* Rebuilds the diplomacy panel: one row (at most seven) per other active faction with its faction name,
@@ -872,9 +930,16 @@ void InGameOtherPlayerCommand_DispatchSelectedTarget(UiCommandSpriteButtonContro
     const uint32_t localFaction = InGameUi_WorldRuntime(rootControl)->activeFactionRuntimeIndex;
     const uint32_t relationState = g_GameFactionRuntimeImage.records[localFaction].packedRelationStates >>
                                    ((uint8_t)(rowFactionIndex << 2) & SHIFT_COUNT_MASK) & FACTION_RELATION_STATE_MASK;
+    if (DiplomacyClick_Issue(control->activationInputState,rowFactionIndex,localFaction)) {
+      return;
+    }
+    /* the right button refuses and gives notice as the Ctrl key does in the original; for the treaty always, its
+       message says so */
+    const bool resetKeys = Any(control->activationInputState & UI_COMMAND_ACTIVATION_RELATION_RESET_REQUEST_MASK);
+    const bool rightButton = Any(control->activationInputState & UI_COMMAND_ACTIVATION_ALTERNATE_BUTTON);
     if (s_DiplomacyTreatyRowFaction[slotIndex] == (uint32_t)rowFactionIndex &&
         control->sprite.primaryTextureSource == DiplomacyTreaty_Asset()) {
-      if (Any(control->activationInputState & UI_COMMAND_ACTIVATION_RELATION_RESET_REQUEST_MASK)) {
+      if (resetKeys || rightButton) {
         AiImproved_EndPeaceTreaty((int)rowFactionIndex);
         InGameOtherPlayerCommand_RebuildTargetEntries(rootControl);
         return;
@@ -891,10 +956,15 @@ void InGameOtherPlayerCommand_DispatchSelectedTarget(UiCommandSpriteButtonContro
     }
     /* the local faction: the activeFactionRuntimeIndex of the in-game root's world runtime (the original
        reads it as rootControl[21].sprite.primaryTextureSource, see the static_assert above) */
-    if (!Any(control->activationInputState & UI_COMMAND_ACTIVATION_RELATION_RESET_REQUEST_MASK)) {
+    if (!resetKeys && !(rightButton && Diplomacy_AnyActive())) {
       rootFactionValue =
            InGameUi_WorldRuntime(rootControl)->activeFactionRuntimeIndex;
       InGameCommand_Issue<GameFactionRuntime_AdvancePairwiseRelationState>(0,rowFactionIndex,rootFactionValue);
+    }
+    else if (Diplomacy_AnyActive() && (relationState == 6 || relationState == 10)) {
+      /* an open offer of the other faction: only the offer is refused, the peace or alliance stays (in the original
+         this ends the peace) - the step back as the one that made the offer takes it */
+      InGameCommand_Issue<GameFactionRuntime_ResetPairwiseRelationState>(0,localFaction,rowFactionIndex);
     }
     else {
       rootFactionValue =
@@ -902,6 +972,33 @@ void InGameOtherPlayerCommand_DispatchSelectedTarget(UiCommandSpriteButtonContro
       InGameCommand_Issue<GameFactionRuntime_ResetPairwiseRelationState>(0,rowFactionIndex,rootFactionValue);
     }
   }
+}
+
+/* The relation icon of the open diplomacy panel at this place, for a right press (hoverTarget: the open panel);
+   UI_NODE_NONE: none, or the right button has no meaning there. In the original a right press always closes the panel
+   and never reached the icons. */
+UiNodeBase *InGameDiplomacyPanel_RightPressTarget(UiPixelCoordinate pointerY,UiPixelCoordinate pointerX,
+          UiImageControl *hoverTarget)
+{
+  if (hoverTarget == nullptr || g_InGameRuntimeRoot == nullptr ||
+      (!Diplomacy_AnyActive() && AiImproved_PeaceTreatyMask() == 0)) {
+    return UI_NODE_NONE;
+  }
+  UiNodeBase *rootNode = &hoverTarget->selectable.base;
+  while (rootNode->parent != UI_NODE_NONE) {
+    rootNode = rootNode->parent;
+  }
+  if (rootNode != &g_InGameRuntimeRoot->rootUi.base) {
+    return UI_NODE_NONE; /* a menu or another panel outside the battle's screen */
+  }
+  UiNodeBase *hitNode = UiContainer_HitTestChildren(pointerY,pointerX,&hoverTarget->selectable.base);
+  InGameUiImage *image = InGameUi_Image(rootNode);
+  for (uint32_t slotIndex = 0; slotIndex < 7; slotIndex++) {
+    if (hitNode == &(image->*g_InGameDiplomacyRows[slotIndex].relationButton).sprite.selectable.base) {
+      return hitNode;
+    }
+  }
+  return UI_NODE_NONE;
 }
 
 /* v18d: once per frame from the in-game root: rebuilds the diplomacy panel when a peace treaty began or ended
@@ -918,6 +1015,11 @@ void InGameDiplomacyPanel_UpdatePeaceTreaties(UiNodeBase *rootNode)
   }
   if (mask != 0) {
     DiplomacyTreaty_WriteText(AiImproved_GraceSecondsLeft());
+  }
+  if (Diplomacy_AnyActive()) {
+    for (uint32_t slotIndex = 0; slotIndex < 7; slotIndex++) {
+      DiplomacyNote_Write(slotIndex);
+    }
   }
 }
 

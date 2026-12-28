@@ -87,6 +87,7 @@ add_executable(thandor WIN32
     src/gameplay/ai/base_reach.cpp
     src/gameplay/ai/combat.cpp
     src/gameplay/ai/construction.cpp
+    src/gameplay/ai/diplomacy.cpp
     src/gameplay/ai/improved.cpp
     src/gameplay/ai/map_sites.cpp
     src/gameplay/ai/perception.cpp

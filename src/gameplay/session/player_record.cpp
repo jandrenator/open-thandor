@@ -334,6 +334,14 @@ void PlayerRecord_AfterLocalCommand(uint32_t code,uint32_t payload1,uint32_t pay
   case INGAME_COMMAND_RESET_RELATION:
     PlayerRecord_Line("Diplomatie: Beziehung Partei %d zu Partei %d zurueckgesetzt",(int)payload2,(int)payload3);
     break;
+  case INGAME_COMMAND_DIPLOMACY_ACTION: {
+    static const char *const actions[] = {"?","schenkt Xenit","schenkt Tritium","bittet um Rohstoffe",
+                                          "gemeinsames Ziel an/aus","besticht","nimmt Kapitulation an",
+                                          "lehnt Kapitulation ab"};
+    PlayerRecord_Line("Diplomatie: %s, Partei %d",actions[payload1 < sizeof actions / sizeof actions[0] ? payload1 : 0],
+                      (int)payload2);
+    break;
+  }
   case 0x370:
     PlayerRecord_Line("Pause umgeschaltet");
     break;

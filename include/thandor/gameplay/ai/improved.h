@@ -117,6 +117,10 @@ bool AiImproved_ColumnActive();
    from a stray shot (ShotRuntime_ApplyArmyHitRelationAndNotifications). Single player only, never with "Original
    Thandor". */
 bool AiImproved_KeepAllianceActive();
+/* gefecht.ini, group "diplomatie": the switch of one DiplomacyPart (gameplay/ai/diplomacy.h) in the order ki_diplomatie,
+   kapitulation, verrat, verbuendete_helfen, rohstoffe_schenken. Single player and AI level 1 on, never with "Original
+   Thandor". */
+bool AiImproved_DiplomacyPartActive(int part);
 /* Taken over from Open Thandor Rust (spielhilfen.ini "punkte_fenster", default on): the faction points (key O) stand in
    a small window like the objective, the faction colours lightened towards white and the text with a dark outline,
    so that dark colours stay readable (hud.cpp, objective_overlay.cpp). Also in network games (display only), never
@@ -925,6 +929,9 @@ void AiImproved_NoteTowerNoPlace(FactionRuntimeIndex factionIndex,Q12 worldX,Q12
 /* v18n wachen_statt_tuerme: one unit guards the place of a tower that waits for Energy or found no place.
    True when the unit is that guard (the caller then leaves it alone). */
 bool AiImproved_HandleGuardUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *armyRuntime);
+/* gefecht.ini "verbuendete_helfen": a free unit drives to the place where an ally is attacked, stays while the fight
+   lasts and returns to its duty. Returns true while the unit helps. */
+bool AiImproved_HandleAllyHelpUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *armyRuntime);
 /* v18n eine_hauptfabrik: an army of sourceFactionIndex destroyed victimArmy (gameplay/army/damage.cpp) */
 void AiImproved_OnKill(int sourceFactionIndex,ArmyRuntimeSlot *victimArmy);
 /* v18n sammelpunkt_einheiten: a new unit drives once to the gathering place. True when it was sent. */

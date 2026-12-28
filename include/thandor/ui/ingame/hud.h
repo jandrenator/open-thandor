@@ -40,6 +40,10 @@ void InGameOtherPlayerCommand_RebuildTargetEntries(UiNodeBase *node);
 
 void InGameOtherPlayerCommand_DispatchSelectedTarget(UiCommandSpriteButtonControl *control);
 
+/* The relation icon a right press on the open diplomacy panel hits, else UI_NODE_NONE (own edition). */
+UiNodeBase *InGameDiplomacyPanel_RightPressTarget(UiPixelCoordinate pointerY,UiPixelCoordinate pointerX,
+          UiImageControl *hoverTarget);
+
 /* open-thandor v18d (ki.ini "friedensvertrag"): per frame - rebuilds the diplomacy panel when a peace treaty began or
    ended and keeps the treaty rows' time text running (hud.cpp). */
 void InGameDiplomacyPanel_UpdatePeaceTreaties(UiNodeBase *rootNode);

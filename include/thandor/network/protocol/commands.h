@@ -61,6 +61,7 @@ inline constexpr auto INGAME_COMMAND_DESTROY_ARMIES = 0x2DE0; /* FrontendPlayerS
 /* Relations, map editor and editor hotkeys (ui/ingame/runtime) */
 inline constexpr auto INGAME_COMMAND_ADVANCE_RELATION = 0x660; /* GameFactionRuntime_AdvancePairwiseRelationState */
 inline constexpr auto INGAME_COMMAND_RESET_RELATION = 0x7E0; /* GameFactionRuntime_ResetPairwiseRelationState */
+inline constexpr auto INGAME_COMMAND_DIPLOMACY_ACTION = 0x720; /* Diplomacy_PlayerAction; own edition, single player only */
 inline constexpr auto INGAME_COMMAND_EDITOR_ACTIVE_STATE = 0x18C0; /* InGameUiCommandRuntime_ApplyInteractionSubsystemActiveState */
 inline constexpr auto INGAME_COMMAND_EDITOR_SELECT_RANGE = 0x1D00; /* PlayerPairList_InsertRange */
 inline constexpr auto INGAME_COMMAND_EDITOR_DESELECT_RANGE = 0x1D40; /* PlayerPairList_RemoveRange */

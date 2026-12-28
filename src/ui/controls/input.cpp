@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdio>
 #include <thandor/ui/controls/input.h>
+#include <thandor/ui/ingame/hud.h>
 #include <iterator>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
@@ -540,6 +541,13 @@ void UiPointer_DispatchRightPress
   topRoot = g_UiRootNode;
   if (g_UiPointerCaptureButton != UI_POINTER_CAPTURE_NONE) {
     UiPointer_LogPressIgnored("right");
+    return;
+  }
+  /* not in the original (open-thandor Jdnr): the relation icons take the right button, the panel stays open */
+  node = InGameDiplomacyPanel_RightPressTarget(pointerY,pointerX,g_UiImageControlHoverTarget);
+  if (node != UI_NODE_NONE) {
+    UiPointer_CaptureAndPress(node,UI_POINTER_CAPTURE_RIGHT,Any(buttonMask & UI_POINTER_BUTTON_REPEAT_CLICK),wheelDelta,
+                              pointerY,pointerX);
     return;
   }
   if (g_UiImageControlHoverTarget != nullptr) {

@@ -77,6 +77,10 @@ void AiUnitBehavior_UpdateOwnUnits(FactionRuntimeIndex factionIndex,WorldRuntime
         if (AiUnitBehavior_HandleScout(factionIndex,unitArmyRuntime)) {
           continue;
         }
+        /* gefecht.ini "verbuendete_helfen": units on their way to an attacked ally */
+        if (AiImproved_HandleAllyHelpUnit(factionIndex,unitArmyRuntime)) {
+          continue;
+        }
         /* v18n: the escort of the pioneer */
         if (AiImproved_HandleEscortUnit(factionIndex,unitArmyRuntime)) {
           continue;

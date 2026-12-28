@@ -8,6 +8,7 @@
 #include <thandor/gameplay/faction/relations.h>
 #include <thandor/thandor.h>
 #include <thandor/gameplay/ai/improved.h>
+#include <thandor/gameplay/ai/diplomacy.h>
 
 /* Random drift of the diplomatic relations between sourceFactionIndex and every other active faction 7..1
    (faction 0 is never visited). When the pair may change state and sits in state 3, 6 or 10, the relation may
@@ -21,6 +22,10 @@ void GameFactionRelations_UpdateAllPairsForFaction
   int opposingFactionIndex;
   bool pairTestResult;
 
+  /* gefecht.ini "ki_diplomatie": the improved AI decides by the situation instead of by chance */
+  if (Diplomacy_UpdateFaction(sourceFactionIndex,worldRuntime)) {
+    return;
+  }
   opposingFactionIndex = 7;
   for (; opposingFactionIndex != 0; opposingFactionIndex--) {
     if ((g_GameFactionRuntimeImage.tail.factionLifecycleStates[opposingFactionIndex] ==
@@ -972,6 +977,8 @@ void ShotRuntime_ApplyArmyHitRelationAndNotifications(ModelRuntimeSlot *targetMo
       targetFactionIndex = targetEntity->common.ownership.ownerIndex;
       g_GameDataAuxState.pairPressureMatrix8x8[targetFactionIndex * 8 + shooterFactionIndex] += 256;
       if (shooterFactionIndex != 0 && targetFactionIndex != 0 && shooterFactionIndex != targetFactionIndex) {
+        Diplomacy_OnHit(targetFactionIndex,shooterFactionIndex,
+                        (uint32_t)targetModelRuntime->ownerArmyRuntimeOrSavedOffset.armyRuntime->armyAssetId >= 300);
         alreadyHostile = GameFactionRuntime_TestCapabilityBitClear(targetFactionIndex,shooterFactionIndex);
         inGameRoot = g_InGameRuntimeRoot;
         currentTick = g_GameFactionRuntimeImage.tail.simulationTick;

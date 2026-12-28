@@ -288,6 +288,8 @@ void SdlAudio_Shutdown()
   g_SoundRaiseQuietSampleLevel = SoundBackendDisabled_RaiseQuietSampleLevel;
 }
 
+static uint32_t RegisterVoiceSet(std::shared_ptr<Sample> sample,SoundVoiceSet **outVoiceSet);
+
 uint32_t SdlAudio_CreateSampleVoiceSet(SoundSampleAsset *sampleAsset,uint32_t sampleByteCount,
                                        SoundVoiceSet **outVoiceSet)
 {
@@ -329,6 +331,12 @@ uint32_t SdlAudio_CreateSampleVoiceSet(SoundSampleAsset *sampleAsset,uint32_t sa
                                                coefficients.data());
     encodedBlock += encodedBlockSize;
   }
+  return RegisterVoiceSet(std::move(sample),outVoiceSet);
+}
+
+/* The voice set of a decoded sample with its first voice, entered in the mixer and the registry. */
+static uint32_t RegisterVoiceSet(std::shared_ptr<Sample> sample,SoundVoiceSet **outVoiceSet)
+{
   void *voiceSetPayload = nullptr;
   const uint32_t voiceSetAllocError = g_MemoryApi.alloc(sizeof(SoundVoiceSet), &voiceSetPayload);
   if (voiceSetAllocError != 0) {
@@ -395,6 +403,47 @@ bool SdlAudio_PlayLooping(uint32_t leftChannelGainQ15,uint32_t rightChannelGainQ
                            SoundVoice **outVoice)
 {
   return PlayVoiceSet(leftChannelGainQ15, rightChannelGainQ15, voiceSet, true, outVoice);
+}
+
+bool SdlAudio_PlayWavSequence(const char *const *paths,int count,uint32_t gainQ15)
+{
+  static SoundVoiceSet *s_sequence = nullptr;
+  if (!s_mixer || count <= 0) {
+    return false;
+  }
+  const SDL_AudioSpec mixerFormat{SDL_AUDIO_S16LE, kChannels, kSampleRate};
+  auto sample = std::make_shared<Sample>();
+  for (int index = 0; index < count; index++) {
+    SDL_AudioSpec fileFormat{};
+    Uint8 *fileBytes = nullptr;
+    Uint32 fileByteCount = 0;
+    if (!SDL_LoadWAV(paths[index], &fileFormat, &fileBytes, &fileByteCount)) {
+      return false; /* no recording of this part: the message stays a text */
+    }
+    Uint8 *pcmBytes = nullptr;
+    int pcmByteCount = 0;
+    const bool converted = SDL_ConvertAudioSamples(&fileFormat, fileBytes, (int)fileByteCount, &mixerFormat, &pcmBytes,
+                                                   &pcmByteCount);
+    SDL_free(fileBytes);
+    if (!converted) {
+      Thandor_Log("SDL audio: %s: %s", paths[index], SDL_GetError());
+      return false;
+    }
+    const auto *pcm = reinterpret_cast<const int16_t *>(pcmBytes);
+    sample->pcm.insert(sample->pcm.end(), pcm, pcm + pcmByteCount / (int)sizeof(int16_t));
+    SDL_free(pcmBytes);
+  }
+  if (sample->pcm.empty()) {
+    return false;
+  }
+  SdlAudio_ReleaseSampleVoiceSet(s_sequence); /* unknown to a mixer started since: ignored there */
+  s_sequence = nullptr;
+  const auto milliseconds = (unsigned)(sample->FrameCount() * 1000 / kSampleRate);
+  if (RegisterVoiceSet(std::move(sample), &s_sequence) != 0) {
+    return false;
+  }
+  Thandor_Log("SDL audio: speech of %d parts, %u ms", count, milliseconds);
+  return SdlAudio_PlayOneShot(gainQ15, gainQ15, s_sequence, nullptr);
 }
 
 void SdlAudio_StopVoice(SoundVoice *voice)

@@ -7,6 +7,7 @@
 
 #include <thandor/network/protocol/commands.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/diplomacy.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/network/protocol/packet_bytes.h>
 
@@ -251,6 +252,7 @@ static const CommandTableEntry g_InGameCommandTable[] = {
     {0x550, THANDOR_PTR(&FrontendPlayerRuntime_IncrementReadyCountAndResolveConsensus)}, /* player ready: level loaded */
     {INGAME_COMMAND_ADVANCE_RELATION, THANDOR_PTR(&GameFactionRuntime_AdvancePairwiseRelationState)},
     {INGAME_COMMAND_RESET_RELATION, THANDOR_PTR(&GameFactionRuntime_ResetPairwiseRelationState)},
+    {INGAME_COMMAND_DIPLOMACY_ACTION, THANDOR_PTR(&Diplomacy_PlayerAction)},
     {0x8F0, THANDOR_PTR(&InGameSelection_SelectAllOwnAircraftPads)}, /* select own aircraft pads (hotkey) */
     {INGAME_COMMAND_SELECT_SINGLE_ARMY, THANDOR_PTR(&FrontendPlayerRuntime_AssignModelTokenAndRefreshSelection)},
     {INGAME_COMMAND_REPLACE_SELECTION, THANDOR_PTR(&InGamePlayerSelection_ReplaceWithArmyRuntimeIndex)},
@@ -365,6 +367,7 @@ static const CommandValidationEntry g_FrontendCommandValidation[] = {
 static const CommandValidationEntry g_InGameCommandValidation[] = {
     {INGAME_COMMAND_ADVANCE_RELATION, {COMMAND_CHECK_NONE,COMMAND_CHECK_FACTION,COMMAND_CHECK_FACTION}},
     {INGAME_COMMAND_RESET_RELATION, {COMMAND_CHECK_NONE,COMMAND_CHECK_FACTION,COMMAND_CHECK_FACTION}},
+    {INGAME_COMMAND_DIPLOMACY_ACTION, {COMMAND_CHECK_NONE,COMMAND_CHECK_FACTION,COMMAND_CHECK_FACTION}},
     {INGAME_COMMAND_SELECT_SINGLE_ARMY, {COMMAND_CHECK_NONE,COMMAND_CHECK_NONE,COMMAND_CHECK_ARMY_TOKEN}},
     {INGAME_COMMAND_REPLACE_SELECTION, {COMMAND_CHECK_NONE,COMMAND_CHECK_NONE,COMMAND_CHECK_ARMY_TOKEN}},
     {INGAME_COMMAND_SELECTION_INSERT, {COMMAND_CHECK_ARMY_TOKEN,COMMAND_CHECK_ARMY_TOKEN,COMMAND_CHECK_ARMY_TOKEN}},

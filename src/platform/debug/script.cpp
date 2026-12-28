@@ -14,6 +14,7 @@
 #include <thandor/platform/debug/test_aids.h>
 #include <thandor/platform/debug/script.h>
 #include <thandor/platform/debug/autoshot.h>
+#include <thandor/gameplay/ai/diplomacy.h>
 
 /* Test aid: OPEN_THANDOR_SCRIPT=<file> replays timed input from a text file, one command per line:
      <ms> click <x> <y> [hold]  left press at framebuffer pixel x,y, release after hold ms (120)
@@ -31,6 +32,7 @@
      <ms> shot              save the framebuffer now (shots\script_NNNN.bmp)
      <ms> status            log the in-game command flags (g_UiCommandRuntimeFlags) and, per faction in the game,
                             Xenite, its storage limit, energy supply and energy capacity (whole units)
+     <ms> diplo ...         sets up a case of the diplomacy (Diplomacy_TestCommand, gameplay/ai/diplomacy.h)
      <ms> quit              end the process
      <ms> layout <w> <h>    the following coordinates are for a w x h screen; they are moved by half
                             the difference to the current resolution (dialogs and the view are centred)
@@ -173,9 +175,9 @@ void DebugScript_Tick()
       if (sscanf(line, "%u %31s %d %d %d %d", &due, command, &x, &y, &hold, &extra) < 2) {
         continue;
       }
-      if (strcmp(command, "type") == 0) {
+      if (strcmp(command, "type") == 0 || strcmp(command, "diplo") == 0) {
         /* the text is the rest of the line after "type " (without the line end) */
-        const char *text = strstr(line, "type") + 4;
+        const char *text = strstr(line, command) + strlen(command);
         size_t length;
         if (*text == ' ' || *text == '\t') {
           text++;
@@ -319,6 +321,9 @@ void DebugScript_Tick()
                       (int)(record.energyGenerationCapacityQ4 >> Q4_SHIFT));
         }
       }
+    }
+    else if (strcmp(command, "diplo") == 0) {
+      Diplomacy_TestCommand(typeText);
     }
     else if (strcmp(command, "shot") == 0) {
       DebugAutoShot_SaveNow();

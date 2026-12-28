@@ -17,6 +17,7 @@
 #include <thandor/thandor.h>
 #include <thandor/gameplay/ai/construction.h>
 #include <thandor/gameplay/ai/improved.h>
+#include <thandor/gameplay/ai/diplomacy.h>
 #include <thandor/gameplay/ai/map_sites.h>
 #include <thandor/gameplay/ai/base_reach.h>
 #include <thandor/gameplay/ai/planning.h>
@@ -190,6 +191,7 @@ struct AiImprovedSettings {
                            window, lightened colours with a dark outline (objective_overlay.cpp, hud.cpp) */
   bool keepAlliance;    /* buendnis_halten (from Open Thandor Rust, 6.12.2026): a hit starts no war between allies,
                            with any other party only an explicit attack on it (ShotRuntime_ApplyArmyHit...) */
+  bool diplomacy[5];    /* ki_diplomatie, kapitulation, verrat, verbuendete_helfen, rohstoffe_schenken (diplomacy.cpp) */
   bool grafikSmoothing; /* grafik.ini glaettung (from Open Thandor Rust): the battle drawn at twice the width and height
                            and averaged down (platform/sdl3/gpu_renderer.cpp, RecordGrafikScene) */
   bool grafikOutlines;  /* grafik.ini konturen (from Open Thandor Rust): dark contours at depth steps */
@@ -306,6 +308,7 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     true,                       /* keepMouse */
     true,                       /* scoreWindow */
     true,                       /* keepAlliance */
+    {true,true,true,true,true}, /* diplomacy */
     false,                      /* grafikSmoothing: only with mods\grafik.ini (its offValue without the file) */
     false,                      /* grafikOutlines */
     false,                      /* grafikTextureFilter */
@@ -716,6 +719,21 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"buendnis_halten")) {
     if (AiImproved_ParseBool(value,&flag)) settings->keepAlliance = flag;
+  }
+  else if (!strcmp(key,"ki_diplomatie")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->diplomacy[0] = flag;
+  }
+  else if (!strcmp(key,"kapitulation")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->diplomacy[1] = flag;
+  }
+  else if (!strcmp(key,"verrat")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->diplomacy[2] = flag;
+  }
+  else if (!strcmp(key,"verbuendete_helfen")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->diplomacy[3] = flag;
+  }
+  else if (!strcmp(key,"rohstoffe_schenken")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->diplomacy[4] = flag;
   }
   else if (!strcmp(key,"glaettung")) {
     if (AiImproved_ParseBool(value,&flag)) settings->grafikSmoothing = flag;
@@ -1593,6 +1611,7 @@ void AiImproved_LoadSettings()
     settings.keepMouse = false;
     settings.scoreWindow = false;
     settings.keepAlliance = false;
+    for (bool &part : settings.diplomacy) part = false;
     settings.grafikSmoothing = false;
     settings.grafikOutlines = false;
     settings.grafikTextureFilter = false;
@@ -2959,6 +2978,19 @@ static void AiMods_LogActive()
   if (!changedValues.empty()) Thandor_Log("Mods: geaenderte Werte:%s",changedValues.c_str());
 }
 
+/* gefecht.ini "verbuendete_helfen": the units a faction has sent to an ally (AiImproved_HandleAllyHelpUnit) */
+static constexpr uint32_t AI_IMPROVED_HELPERS_MAX = 10;
+struct AiImprovedHelper {
+  uint32_t slotPlusOne; /* 0: free */
+  uint32_t seenTick;
+  uint32_t orderTick;   /* its last drive order */
+  uint32_t orders;      /* drive orders for this place: given up after some */
+  uint32_t wantedTick;  /* when the ally last needed it */
+  Q12 x;                /* where to */
+  Q12 y;
+};
+static AiImprovedHelper g_AiImprovedHelpers[8][AI_IMPROVED_HELPERS_MAX];
+
 void AiImproved_OnSessionStart(bool loadedFromSave)
 {
   /* the entity lists of the last planning pass belong to the previous session's pools */
@@ -2967,6 +2999,8 @@ void AiImproved_OnSessionStart(bool loadedFromSave)
   /* v17: the sites of the new level (ki-plaetze/<level>.txt) are read with the first planning pass */
   AiMapSites_OnSessionStart();
   AiBaseReach_OnSessionStart();
+  Diplomacy_OnSessionStart();
+  memset(g_AiImprovedHelpers,0,sizeof g_AiImprovedHelpers);
   /* before the first line about the grace period: a timed mission has none */
   AiImproved_ResetSessionDisplayState();
   /* the knowledge data's values: original on level 0 and in a network game, else ki-werte.ini */
@@ -6847,6 +6881,39 @@ ModelRuntimeSlot *AiImproved_SelectGroupTarget(FactionRuntimeIndex factionIndex,
 
   int64_t bestScore = 0;
   ModelRuntimeSlot *bestTarget = nullptr;
+  /* gefecht.ini "verbuendete_helfen": the player's allies attack the faction the player named, as long as it has
+     anything to attack; otherwise they choose as usual */
+  const FactionRuntimeIndex jointTarget = Diplomacy_JointTarget(factionIndex);
+  if (jointTarget != 0) {
+    const auto consider = [&](ModelRuntimeSlot *model,Q12 x,Q12 y) {
+      if (!AiImproved_GroupTargetAllowed(factionIndex,model) ||
+          model->ownerArmyRuntimeOrSavedOffset.armyRuntime->factionIndex != jointTarget) {
+        return;
+      }
+      const int64_t score = AiImproved_ScoreGroupTarget(model,x,y,centreX,centreY,classBaseScores,collectedArmies,
+                                                        collectedCount);
+      if (score > bestScore) {
+        bestScore = score;
+        bestTarget = model;
+      }
+    };
+    for (uint32_t i = 0; i < g_AiWorkspace07Count; i++) {
+      const AiTargetWorkspaceEntry &entry = g_AiWorkspace07Targets[i];
+      if (entry.modelRuntime != nullptr) consider(entry.modelRuntime,entry.worldXQ12,entry.worldYQ12);
+    }
+    /* the player shows where the target stands: here also what the faction has not seen itself */
+    for (uint32_t i = 0; bestTarget == nullptr && i < g_AiWorkspace03Count; i++) {
+      Q12 x;
+      Q12 y;
+      ModelRuntimeSlot *model = g_AiWorkspace03UnseenHostiles[i].modelRuntime;
+      if (AiImproved_ModelPosition(model,&x,&y)) consider(model,x,y);
+    }
+    if (bestTarget != nullptr) {
+      AiImproved_Log("Partei %d: Gruppe von %u Einheiten greift das gemeinsame Ziel Partei %d an",(int)factionIndex,
+                     collectedCount,(int)jointTarget);
+      return bestTarget;
+    }
+  }
   if (g_AiWorkspace07Count != 0) {
     AiTargetWorkspaceEntry *entry = g_AiWorkspace07Targets;
     for (uint32_t i = 0; i < g_AiWorkspace07Count; i++, entry++) {
@@ -10289,6 +10356,97 @@ bool AiImproved_HandleGuardUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot
   return true;
 }
 
+/* ---- help for an attacked ally (gefecht.ini "verbuendete_helfen") ---- */
+
+/* the ally's alarm must have been over this long before the helpers go home */
+static constexpr int32_t AI_IMPROVED_HELP_LINGER_TICKS = 30 * AI_IMPROVED_TICKS_PER_SECOND;
+/* another place counts as a new one from this far on */
+static constexpr int64_t AI_IMPROVED_HELP_MOVED_Q12 = 8 * (int64_t)Q12_ONE;
+static constexpr uint32_t AI_IMPROVED_HELP_ORDERS = 6;
+
+static bool AiImproved_EscortUnitFits(ArmyRuntimeSlot *armyRuntime);
+
+bool AiImproved_HandleAllyHelpUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *armyRuntime)
+{
+  if (factionIndex < 1 || factionIndex > 7 || armyRuntime == nullptr || armyRuntime->modelNodeRuntime == nullptr ||
+      !Diplomacy_PartActive(DiplomacyPart::Help)) {
+    return false;
+  }
+  const uint32_t slotPlusOne = (uint32_t)AiImproved_SlotIndex(armyRuntime) + 1;
+  const uint32_t now = AiImproved_GameTicks() == 0 ? 1 : AiImproved_GameTicks();
+  AiImprovedHelper *helper = nullptr;
+  AiImprovedHelper *freeHelper = nullptr;
+  uint32_t helpers = 0;
+  for (AiImprovedHelper &entry : g_AiImprovedHelpers[factionIndex]) {
+    if (entry.slotPlusOne != 0 && entry.slotPlusOne != slotPlusOne &&
+        AiImproved_TicksSince(now,entry.seenTick) >= (int32_t)(30 * AI_IMPROVED_TICKS_PER_SECOND)) {
+      entry.slotPlusOne = 0; /* lost */
+    }
+    if (entry.slotPlusOne == slotPlusOne) helper = &entry;
+    if (entry.slotPlusOne != 0) helpers++;
+    else if (freeHelper == nullptr) freeHelper = &entry;
+  }
+  FactionRuntimeIndex ally = 0;
+  Q12 placeX = 0;
+  Q12 placeY = 0;
+  const bool wanted = Diplomacy_HelpWanted(factionIndex,&ally,&placeX,&placeY);
+  if (helper == nullptr) {
+    if (!wanted || freeHelper == nullptr || helpers >= Diplomacy_HelperLimit(factionIndex) ||
+        Any(armyRuntime->movementStateFlags & ARMY_MOVEMENT_ACTIVE) || !AiImproved_EscortUnitFits(armyRuntime)) {
+      return false;
+    }
+    helper = freeHelper;
+    *helper = AiImprovedHelper{};
+    helper->slotPlusOne = slotPlusOne;
+    helper->x = placeX;
+    helper->y = placeY;
+    if (helpers == 0) {
+      AiImproved_Log("Partei %d: Hilfe fuer den Verbuendeten Partei %d bei %d/%d",factionIndex,ally,placeX / Q12_ONE,
+                     placeY / Q12_ONE);
+      Diplomacy_NoteHelpSent(factionIndex,ally);
+    }
+  }
+  helper->seenTick = now;
+  if (wanted) {
+    helper->wantedTick = now;
+    if (AiImproved_ManhattanQ12(placeX,placeY,helper->x,helper->y) > AI_IMPROVED_HELP_MOVED_Q12) {
+      helper->x = placeX;
+      helper->y = placeY;
+      helper->orders = 0;
+      helper->orderTick = 0;
+    }
+  }
+  /* its own base under attack, taken into an attack group, or the fight is over: back to the usual duty */
+  if (g_GameFactionRuntimeImage.records[factionIndex].primaryAnchorCooldown != 0 ||
+      Any(armyRuntime->aiUnitFlags & AI_UNIT_STATE94_GROUP_ASSIGNED) ||
+      AiImproved_TicksSince(now,helper->wantedTick) >= AI_IMPROVED_HELP_LINGER_TICKS ||
+      helper->orders >= AI_IMPROVED_HELP_ORDERS) {
+    helper->slotPlusOne = 0;
+    return false;
+  }
+  /* a place of its own around the middle, as at the gathering place */
+  static const int8_t offsets[8][2] = {{2,0},{-2,0},{0,2},{0,-2},{2,2},{-2,-2},{2,-2},{-2,2}};
+  const uint32_t spot = (uint32_t)(helper - g_AiImprovedHelpers[factionIndex]) & 7;
+  const Q12 goalX = helper->x + offsets[spot][0] * (Q12)Q12_ONE;
+  const Q12 goalY = helper->y + offsets[spot][1] * (Q12)Q12_ONE;
+  const Q12 unitX = (armyRuntime->modelNodeRuntime->worldTransform).translation.x;
+  const Q12 unitY = (armyRuntime->modelNodeRuntime->worldTransform).translation.y;
+  if (AiImproved_ManhattanQ12(unitX,unitY,goalX,goalY) <= 5 * (int64_t)Q12_ONE) {
+    return true; /* there: its own target search fights */
+  }
+  if (Any(armyRuntime->movementStateFlags & ARMY_MOVEMENT_ACTIVE) ||
+      (helper->orderTick != 0 &&
+       AiImproved_TicksSince(now,helper->orderTick) < (int32_t)(10 * AI_IMPROVED_TICKS_PER_SECOND))) {
+    return true;
+  }
+  helper->orderTick = now;
+  helper->orders++;
+  ArmyRuntime_ResolveCommandTarget(nullptr,armyRuntime);
+  armyRuntime->aiUnitState = AI_UNIT_COMMANDED_STATE;
+  ArmyRuntime_StartRoutedMoveCommand(goalY,goalX,reinterpret_cast<ArmyMovementRuntime *>(armyRuntime)); /* the army slot as its movement view, as in units.cpp */
+  return true;
+}
+
 /* ---- v18n: new units drive to the gathering place (ki.ini "sammelpunkt_einheiten") ---- */
 
 bool AiImproved_HandleRallyUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *armyRuntime)
@@ -11467,6 +11625,12 @@ bool AiImproved_GrafikSlopesActive()
 bool AiImproved_GrafikModelDetailActive()
 {
   return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikModelDetail && !OriginalMode_IsOn();
+}
+
+bool AiImproved_DiplomacyPartActive(int part)
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().diplomacy[part] && AiImproved_SinglePlayer() &&
+         AiImproved_IsActive() && !OriginalMode_IsOn();
 }
 
 bool AiImproved_KeepAllianceActive()

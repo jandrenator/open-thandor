@@ -172,6 +172,9 @@ bool SdlAudio_PlayOneShot(uint32_t leftChannelGainQ15,uint32_t rightChannelGainQ
                            SoundVoice **outVoice);
 bool SdlAudio_PlayLooping(uint32_t leftChannelGainQ15,uint32_t rightChannelGainQ15,SoundVoiceSet *voiceSet,
                            SoundVoice **outVoice);
+/* Plays WAV files (any format SDL reads) one after the other as one sound; false when one of them is missing. A new
+   call ends the sound of the last one. Own edition: the spoken messages of the diplomacy. */
+bool SdlAudio_PlayWavSequence(const char *const *paths,int count,uint32_t gainQ15);
 void SdlAudio_StopVoice(SoundVoice *voice);
 /* Inverted like the original's DirectSound_IsVoicePlaying: false while the voice plays, true when it is NULL or stopped. */
 bool SdlAudio_IsVoiceFinished(SoundVoice *voice);
