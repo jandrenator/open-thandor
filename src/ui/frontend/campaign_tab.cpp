@@ -488,7 +488,7 @@ static CampaignTabMissionStatus CampaignTab_MissionStatus(const CampaignTabCampa
 static bool CampaignTab_OpposingTexts(int32_t titleIndex)
 {
   return (titleIndex >= 0) && !CampaignTab_IsNetworked() && (AiImproved_EnemySideSetting() != 0) &&
-         EnemySideTexts_Has(static_cast<uint32_t>(titleIndex),3);
+         (EnemySideTexts_Faction(static_cast<uint32_t>(titleIndex)) != 0);
 }
 
 static uint16_t *CampaignTab_MissionTitle(const CampaignTabCampaign &campaign,int node)
@@ -524,7 +524,8 @@ static void CampaignTab_ShowMission(FrontendUiImage *ui)
       CampaignTab_SetText(&ui->campaignMissionDescriptionText,
                           static_cast<TextResourceId>(TEXT_ID_LEVEL_DESCRIPTION_BASE +
                                                       TEXT_ID_LEVEL_DESCRIPTION_STRIDE * node.titleTextIndex +
-                                                      (CampaignTab_OpposingTexts(node.titleTextIndex) ? 3 : 0)));
+                                                      (CampaignTab_OpposingTexts(node.titleTextIndex)
+                                                           ? (int)EnemySideTexts_Faction((uint32_t)node.titleTextIndex) : 0)));
     }
     if (status.templateId != TEXT_RESOURCE_ID_NONE) {
       const int reference = (status.referenceNode >= 0) ? status.referenceNode : s_CampaignTabSelectedNode;

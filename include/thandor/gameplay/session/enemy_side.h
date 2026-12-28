@@ -63,6 +63,11 @@ bool EnemySide_CheckMissionEnd();
    is that faction's defeat and factions the player still has to defeat are left. */
 bool EnemySide_DefersMissionEnd(uint32_t endedFactionIndex,uint32_t movieVariantSelector);
 
+/* level_script.cpp, end condition "Tritium production of at least": in an opposing-side session Ares is led by the
+   computer, whose pumps bring more from level 1 on (ki.ini "foerderung"). The goal of the mission counts the rate
+   without that bonus: with it Tritium Rot and Der alte Feind were lost in the first second. */
+int32_t EnemySide_GoalExtractionRate(uint32_t factionIndex,int32_t rateQ4PerTick);
+
 /* v18c: the factions the player on the opposing side still has to defeat (bit i = faction i): active, with a unit or
    building, not its own, not rated friendly or allied by it. 0 outside such a session. */
 uint32_t EnemySide_RemainingOpponents();

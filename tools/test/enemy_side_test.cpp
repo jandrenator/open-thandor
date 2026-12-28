@@ -104,6 +104,18 @@ int main()
            (int)Bits({2,3,4}));
   }
   {
+    // Landunter: 3 (the dam) starts friendly with Ares (1) and with Ares' opponent 2
+    LevelFacts facts;
+    facts.activeMask = Bits({1,2,3});
+    facts.triggerFactionMask = Bits({1});
+    facts.friendlyGroups = Bits({1,3}) | (Bits({2,3}) << 8);
+    facts.placements[1] = 11;
+    facts.placements[2] = 21;
+    facts.placements[3] = 1;
+    Expect("Landunter: 3 mit beiden befreundet, auto nimmt 2",EnemySideCore::Choose(facts,0),2);
+    Expect("Landunter: Wunsch 3 (Freund von Ares) wird 2",EnemySideCore::Choose(facts,3),2);
+  }
+  {
     // an opponent that takes part but has nothing on the map, and one with objects that does not take part
     LevelFacts facts;
     facts.activeMask = Bits({1,2,3});
