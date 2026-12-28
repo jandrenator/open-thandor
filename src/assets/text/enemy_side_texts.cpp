@@ -819,8 +819,8 @@ EnemySideMission s_Missions[] = {
 
 std::u16string s_campaignNimm2German = u"Die Verteidigung von Kyrrdon";
 std::u16string s_campaignNimm2English = u"The Defence of Kyrrdon";
-std::u16string s_campaignInvasionGerman = u"Der Widerstand gegen die Invasion";
-std::u16string s_campaignInvasionEnglish = u"The Resistance to the Invasion";
+std::u16string s_campaignInvasionGerman = u"Der Widerstand";
+std::u16string s_campaignInvasionEnglish = u"The Resistance";
 std::u16string s_campaignLukeGerman = u"Freiheitskampf der Piraten";
 std::u16string s_campaignLukeEnglish = u"The Pirates' Fight for Freedom";
 
