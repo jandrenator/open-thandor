@@ -2960,6 +2960,8 @@ static void AiMods_LogActive()
 
 void AiImproved_OnSessionStart(bool loadedFromSave)
 {
+  /* the entity lists of the last planning pass belong to the previous session's pools */
+  AiPlanning_ClearFactionWorkspaces();
   AiImproved_LoadSettings();
   /* v17: the sites of the new level (ki-plaetze/<level>.txt) are read with the first planning pass */
   AiMapSites_OnSessionStart();
@@ -8803,9 +8805,13 @@ void AiImproved_BalanceResourceCandidates(FactionRuntimeIndex factionIndex)
        store. Massiver Angriff faction 5 (run of 14.11.2026) began with 1750 Xenit, bought the light factory (750),
        the tank toward its Tritium (200) and the pump (600) and stood with 200 Xenit and no mine for the rest of
        the game - the user had seen the same on 12.11. ("faehrt zur Tritiumquelle, aber baut kein Xenit"). The pump
-       gives no money, the mine does: until the mine stands only the mine, the storage chain, the pioneer and the
-       scout may take the last 800 Xenit. Once everything in reach is seen and still no Xenite is known, there is
-       nothing to save for and the rule rests (the first mission of the main campaign has no deposits at all). */
+       gives no money, the mine does: until the mine stands only the mine, the storage chain and the pioneer may take
+       the last 800 Xenit (and the one scout AiArmyCandidate_AddScoutAsset puts on the list after this). Every Wiesel
+       and Dingo used to be let through as a scout: in "Flucht nach vorn" with Ares played by the computer (game of
+       27.12.2026) the base army of Dingos took the store down to 90 Xenit and the pioneer waited at the deposit for
+       a mine nobody could pay. The units let through in one round share what is above the reserve. Once everything in
+       reach is seen and still no Xenite is known, there is nothing to save for and the rule rests (the first mission
+       of the main campaign has no deposits at all). */
     const bool xeniteInSight = AiImproved_KnowsSiteFor(ARM_0330_BUILDING_MDL0303) || factionMemory->bridgeValid != 0 ||
                                !AiImproved_ExploreExhausted(factionIndex);
     if (xeniteInSight) {
@@ -8815,7 +8821,7 @@ void AiImproved_BalanceResourceCandidates(FactionRuntimeIndex factionIndex)
       uint32_t reserve = (uint32_t)AiCandidateWorkspace_GetEntryXeniteCost(&probe);
       probe.entityIdAndMultiplicity = (uint32_t)ARM_0333_BUILDING_MDL0307;
       reserve += (uint32_t)AiCandidateWorkspace_GetEntryXeniteCost(&probe);
-      const uint64_t store = (uint64_t)record->xeniteCurrentQ4;
+      uint64_t store = (uint64_t)record->xeniteCurrentQ4;
       uint32_t kept = 0;
       for (uint32_t i = 0; i < g_AiCandidateWorkspaceEntryCount;) {
         AiCandidateWorkspaceEntry *entry = &g_AiWorkspace13Candidates[i];
@@ -8824,12 +8830,16 @@ void AiImproved_BalanceResourceCandidates(FactionRuntimeIndex factionIndex)
                                 (uint32_t)AI_CANDIDATE_KIND_TECHNOLOGY;
         const bool wayToMine = technology ? (id == (uint32_t)TEC_011_PIONEER_VEHICLE) :
             (id == (uint32_t)ARM_0330_BUILDING_MDL0303 || id == (uint32_t)ARM_0333_BUILDING_MDL0307 ||
-             id == (uint32_t)ARM_0050_UNIT_MDL0103 || AiImproved_IsScoutAsset(id));
-        if (!wayToMine && store < (uint64_t)AiCandidateWorkspace_GetEntryXeniteCost(entry) + reserve) {
+             id == (uint32_t)ARM_0050_UNIT_MDL0103);
+        const uint64_t cost = (uint64_t)(uint32_t)AiCandidateWorkspace_GetEntryXeniteCost(entry);
+        if (!wayToMine && store < cost + reserve) {
           *entry = g_AiWorkspace13Candidates[g_AiCandidateWorkspaceEntryCount - 1];
           g_AiCandidateWorkspaceEntryCount--;
           kept++;
           continue;
+        }
+        if (!wayToMine && !technology && id < (uint32_t)ARM_0300_BUILDING_MDL0301) {
+          store -= cost;
         }
         i++;
       }
