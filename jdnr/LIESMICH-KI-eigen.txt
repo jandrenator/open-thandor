@@ -117,6 +117,8 @@ BM. Geleitschutz fuer den Pionier (Gruppe Angriff, "geleitschutz")
      die naechst schwaecheren).
    - 2 Felder vor ihm Richtung Ziel, nie mehr als 5 Felder weg. Am neuen
      Platz Wache, bis ein Turm steht (hoechstens 5 Minuten).
+   - Solange die KI noch keine Xenitmine hat, faehrt der Pionier ohne
+     Geleit, und sie kauft auch keins (seit 28.12.2026).
 
 BN. Beschuss bekannter Stellungen (Gruppe Angriff, "beschuss")
    - Haubitze, Moerser und Artillerie der KI nehmen einen gesehenen Turm in

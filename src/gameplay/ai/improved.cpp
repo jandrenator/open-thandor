@@ -2281,6 +2281,7 @@ struct AiImprovedFactionMemory {
   uint32_t escortSeenTick[AI_IMPROVED_ESCORT_MAX];
   uint32_t escortGuardUntilTick;
   uint32_t escortLogged;
+  uint32_t escortAloneSentTick; /* the pioneerSentTick logged as driving without an escort */
   /* v18o zweite_basis: 0 nothing to do, 1 the pioneer is wanted there, 2 the headquarters, 3 it stands; the place
      (where the defeated faction's main headquarters stood), whose it was, the state last logged and when */
   uint32_t secondBaseState;
@@ -10472,6 +10473,13 @@ static uint32_t AiImproved_EscortWanted()
   return level >= 2 ? (uint32_t)level + 2 : 0;
 }
 
+/* the user's wish of 28.12.2026: while the faction has no Xenite mine its pioneer drives without an escort, so
+   nothing is bought or held for it before the first income */
+static bool AiImproved_EscortAllowed()
+{
+  return AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0330_BUILDING_MDL0303) != 0;
+}
+
 /* the pioneer the escort goes with: the one sent last, while it lives (nullptr = none) */
 static ArmyRuntimeSlot *AiImproved_EscortedPioneer(FactionRuntimeIndex factionIndex)
 {
@@ -10502,7 +10510,7 @@ static bool AiImproved_EscortUnitFits(ArmyRuntimeSlot *armyRuntime)
 static void AiImproved_AddEscortCandidates(FactionRuntimeIndex factionIndex)
 {
   if (!AiImproved_IsActive() || !AiImproved_Module(AI_MODULE_ESCORT) || g_AiKnowledgeData == nullptr ||
-      factionIndex < 1 || factionIndex > 7 || AiImproved_EscortWanted() == 0 ||
+      factionIndex < 1 || factionIndex > 7 || AiImproved_EscortWanted() == 0 || !AiImproved_EscortAllowed() ||
       (AiImproved_EscortedPioneer(factionIndex) == nullptr && !AiImproved_PioneerUnderWay())) {
     return;
   }
@@ -10562,6 +10570,13 @@ bool AiImproved_HandleEscortUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlo
   }
   else {
     factionMemory->escortGuardUntilTick = 0;
+    if (!AiImproved_EscortAllowed()) {
+      if (factionMemory->escortAloneSentTick != factionMemory->pioneerSentTick) {
+        factionMemory->escortAloneSentTick = factionMemory->pioneerSentTick;
+        AiImproved_Log("Partei %d: Pionier faehrt ohne Geleitschutz, noch keine Xenitmine",factionIndex);
+      }
+      pioneer = nullptr; /* no new members, and those it has are released below */
+    }
   }
   int member = -1;
   for (uint32_t i = 0; i < AI_IMPROVED_ESCORT_MAX; i++) {
