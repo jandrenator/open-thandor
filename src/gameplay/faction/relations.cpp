@@ -22,7 +22,7 @@ void GameFactionRelations_UpdateAllPairsForFaction
   int opposingFactionIndex;
   bool pairTestResult;
 
-  /* gefecht.ini "ki_diplomatie": the improved AI decides by the situation instead of by chance */
+  /* diplomatie.ini "ki_diplomatie": the improved AI decides by the situation instead of by chance */
   if (Diplomacy_UpdateFaction(sourceFactionIndex,worldRuntime)) {
     return;
   }

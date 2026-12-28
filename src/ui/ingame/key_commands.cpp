@@ -458,6 +458,18 @@ void InGameUiRuntime_DispatchWorldContextActionCallback(WorldRuntimeContext *wor
   }
 }
 
+void InGameNotificationQueue_ReplaceRelationMovie(InGameNotificationMovieId movieId)
+{
+  InGameNotificationQueueRecord *const queue = g_InGameRuntimeRoot->notificationQueue;
+  for (uint32_t slot = INGAME_NOTIFICATION_QUEUE_SLOTS; slot-- != 0;) {
+    if (500 <= queue[slot].movieId && queue[slot].movieId <= 512) {
+      THANDOR_ATOMIC_EXCHANGE(&queue[slot].movieId,movieId); /* the timer thread pops the queue */
+      return;
+    }
+  }
+  InGameNotificationQueue_InsertPriorityRecord(NOTIFICATION_PAYLOAD_NONE,0,0,0,0,0,2,movieId);
+}
+
 /* Queues an in-game notification (movie id, priority and position/orientation payload) in the four-slot
    queue g_InGameRuntimeRoot->notificationQueue, which is kept sorted by descending priority: every slot
    of lower priority is swapped (atomic exchange per dword) with the carried record, so lower entries move down one slot and the

@@ -5,6 +5,7 @@ Alles hier gehoert in den Spielordner, neben ThJaNDoR.exe (z. B. C:\Program File
 
 mods\              jede Datei mods\<name>.ini ist ein Mod:
   jdnr.ini         Hauptmod (ohne sie wirkt kein anderer Mod und es spielt die Original-KI)
+  diplomatie.ini   Diplomatie (Verhandeln, Verrat, Kapitulation, Hilfe, Meldungen)
   gefecht.ini      Gefecht
   grafik.ini       Grafik (Glaettung, Konturen, Boden, Wasser, Himmel ...)
   sandkasten.ini   Sandkasten

@@ -33,6 +33,10 @@ void Movie_SetAudioGainQ15(MovieAudioGainQ15 gainQ15);
 
 void Movie_Rewind();
 
+/* Not in the original: starts the pictures over while the soundtrack goes on; false once the soundtrack has ended (or
+   there is none). Only for a movie that is loaded whole (the in-game notifications). */
+bool Movie_RepeatPicturesUnderSound();
+
 void Movie_Close();
 
 void IntroMovie_TimerTick();

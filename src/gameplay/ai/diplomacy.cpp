@@ -18,6 +18,7 @@
 #include <thandor/gameplay/ai/improved.h>
 #include <thandor/gameplay/faction/relations.h>
 #include <thandor/platform/sdl3/platform.h>
+#include <thandor/ui/ingame/key_commands.h>
 
 using namespace DiplomacyCore;
 
@@ -41,6 +42,8 @@ constexpr uint32_t BRIBE_CONFIRM_TICKS = 30 * SECOND;
 constexpr uint32_t ASK_PAUSE_TICKS = 5 * MINUTE;
 constexpr uint32_t HELP_MESSAGE_TICKS = 2 * MINUTE;
 constexpr uint32_t HIT_PAUSE_TICKS = 5 * SECOND;
+constexpr uint32_t HITS_FORGOTTEN_TICKS = 3 * MINUTE;
+constexpr int HITS_TOO_MANY = 8; /* from the player: a partner breaks with him */
 constexpr uint32_t ATTITUDE_FADE_TICKS = 30 * SECOND;
 constexpr uint32_t RECENT_ATTACK_TICKS = 60 * SECOND;
 constexpr uint32_t STRENGTH_CACHE_TICKS = 3 * SECOND;
@@ -99,6 +102,7 @@ struct PairMemory {
   uint32_t nextOfferTick;
   uint32_t friendlySince; /* peace seen since */
   uint32_t hitTick;
+  int hits;               /* by the other one since the peace, a salvo counts once */
   int price;              /* asked for peace, 0: none */
   uint32_t priceUntil;
 };
@@ -346,7 +350,31 @@ std::string Latin1(const char *utf8)
 }
 
 /* A message to the player; speech names the sound files that say it in this order (all or none are played). */
-void Say(std::initializer_list<const char *> speech,const char *format,...)
+/* The films of the mod: eight parties in the order of their colours, seven sentences each. */
+enum class Film { Refuse, Accept, OfferPeace, OfferAlliance, Capitulate, Cancel, CancelAttacked };
+constexpr int FILMS_PER_PARTY = 7;
+
+/* The number of a party's film, 0 when the films are off or this one is missing. */
+uint32_t FilmOf(int faction,Film film)
+{
+  const uint32_t color = g_GameFactionRuntimeImage.records[faction].colorIndex;
+  if (!Diplomacy_PartActive(DiplomacyPart::Films) || color < 1 || color > 8) {
+    return 0;
+  }
+  const uint32_t number = DIPLOMACY_FILM_FIRST + (color - 1) * FILMS_PER_PARTY + (uint32_t)film;
+  char path[64];
+  std::snprintf(path,sizeof path,DIPLOMACY_FILM_PATH_FORMAT,(unsigned)number);
+  std::FILE *file = std::fopen(path,"rb");
+  if (file == nullptr) {
+    return 0;
+  }
+  std::fclose(file);
+  return number;
+}
+
+/* A message for the player: the text, and with it the film (its number, 0: none) or else the parts of the speech. A film
+   takes the place of the original's message about the same change. */
+void Say(uint32_t film,std::initializer_list<const char *> speech,const char *format,...)
 {
   char text[240];
   va_list arguments;
@@ -355,6 +383,11 @@ void Say(std::initializer_list<const char *> speech,const char *format,...)
   va_end(arguments);
   AiImproved_ShowPlayerMessage(Latin1(text).c_str());
   AiImproved_Log("Diplomatie: %s",text);
+  if (film != 0) {
+    AiImproved_Log("Diplomatie: Film %u",(unsigned)film);
+    InGameNotificationQueue_ReplaceRelationMovie(film);
+    return;
+  }
   std::string paths[4];
   const char *files[4];
   int count = 0;
@@ -443,7 +476,7 @@ void ClosePair(int faction,int other)
 void SayRefusal(int faction,int other,const ReasonText &reason)
 {
   if (IsPlayer(other)) {
-    Say({(std::string("partei_") + Name(faction).key).c_str(),"lehnen_ab",reason.key},"%s lehnen ab: %s",
+    Say(FilmOf(faction,Film::Refuse),{(std::string("partei_") + Name(faction).key).c_str(),"lehnen_ab",reason.key},"%s lehnen ab: %s",
         Name(faction).nominative,reason.text);
   }
 }
@@ -468,11 +501,11 @@ void AnswerPeace(int faction,int other)
     ClosePair(faction,other);
     if (player) {
       reason = TextOf(verdict.agreement);
-      Say({(std::string("partei_") + Name(faction).key).c_str(),"nehmen_frieden_an",reason.key},
+      Say(FilmOf(faction,Film::Accept),{(std::string("partei_") + Name(faction).key).c_str(),"nehmen_frieden_an",reason.key},
           "%s nehmen den Frieden an: %s",Name(faction).nominative,reason.text);
     }
     else {
-      Say({},"%s haben Frieden mit %s geschlossen.",Name(faction).nominative,Name(other).dative);
+      Say(0,{},"%s haben Frieden mit %s geschlossen.",Name(faction).nominative,Name(other).dative);
     }
     return;
   }
@@ -480,7 +513,7 @@ void AnswerPeace(int faction,int other)
   if (price != 0) {
     pair.price = price;
     pair.priceUntil = After(PRICE_OPEN_TICKS);
-    Say({(std::string("partei_") + Name(faction).key).c_str(),"verlangen_xenit"},
+    Say(0,{(std::string("partei_") + Name(faction).key).c_str(),"verlangen_xenit"},
         "%s verlangen %d Xenit für den Frieden: Alt+Klick auf ihr Zeichen zahlt.",Name(faction).nominative,price);
     return;
   }
@@ -521,11 +554,11 @@ void AnswerAlliance(int faction,int other)
     SayRefusal(faction,other,reason);
   }
   else if (IsPlayer(other)) {
-    Say({(std::string("partei_") + Name(faction).key).c_str(),"nehmen_buendnis_an",reason.key},
+    Say(FilmOf(faction,Film::Accept),{(std::string("partei_") + Name(faction).key).c_str(),"nehmen_buendnis_an",reason.key},
         "%s nehmen das Bündnis an: %s",Name(faction).nominative,reason.text);
   }
   else {
-    Say({},"%s haben ein Bündnis mit %s geschlossen.",Name(faction).nominative,Name(other).dative);
+    Say(0,{},"%s haben ein Bündnis mit %s geschlossen.",Name(faction).nominative,Name(other).dative);
   }
 }
 
@@ -535,7 +568,7 @@ void AnswerUnion(int faction,int other)
       WantsUnion(Attitude(faction,other),s_strength[faction].military,s_strength[other].military)) {
     ClosePair(faction,other);
     if (IsPlayer(other)) {
-      Say({(std::string("partei_") + Name(faction).key).c_str(),"schliessen_sich_an"},
+      Say(0,{(std::string("partei_") + Name(faction).key).c_str(),"schliessen_sich_an"},
           "%s schließen sich dir an.",Name(faction).nominative);
     }
     Advance(faction,other);
@@ -564,7 +597,7 @@ void ConsiderOffer(int faction,int other,int state)
         WantsUnion(Attitude(faction,other),s_strength[faction].military,s_strength[other].military)) {
       Advance(faction,other);
       pair.offerTick = After(0);
-      Say({(std::string("partei_") + Name(faction).key).c_str(),"wollen_sich_anschliessen"},
+      Say(0,{(std::string("partei_") + Name(faction).key).c_str(),"wollen_sich_anschliessen"},
           "%s wollen sich dir anschließen: Linksklick auf ihr Zeichen übernimmt sie, Rechtsklick lehnt ab.",
           Name(faction).nominative);
     }
@@ -585,15 +618,51 @@ void ConsiderOffer(int faction,int other,int state)
   if (player) {
     const ReasonText reason = TextOf(verdict.agreement);
     const bool peace = state < FACTION_RELATION_STATE_FRIENDLY;
-    Say({(std::string("partei_") + Name(faction).key).c_str(),peace ? "bieten_frieden" : "bieten_buendnis",reason.key},
+    Say(FilmOf(faction,peace ? Film::OfferPeace : Film::OfferAlliance),{(std::string("partei_") + Name(faction).key).c_str(),peace ? "bieten_frieden" : "bieten_buendnis",reason.key},
         "%s bieten dir %s an: %s",Name(faction).nominative,peace ? "Frieden" : "ein Bündnis",reason.text);
   }
+}
+
+/* An AI faction ends its peace or alliance. */
+void BreakUp(int traitor,int victim)
+{
+  /* codes 11 and 12: the texts of a peace and of an alliance broken by an attack */
+  const uint32_t code = State(traitor,victim) >= FACTION_RELATION_STATE_ALLIED ? 12 : 11;
+  GameFactionRuntime_ApplyPairwiseRelationTransition(code,code,0,0,traitor,victim);
+  ClosePair(traitor,victim);
+  ClosePair(victim,traitor);
+  ChangeAttitude(traitor,victim,-20);
+  ChangeAttitude(victim,traitor,-20);
+}
+
+/* A partner the player hits again and again breaks with him. */
+bool BreakForHits(int faction,int player,int state)
+{
+  PairMemory &pair = s_memory[faction].pair[player];
+  if (state < FACTION_RELATION_STATE_FRIENDLY || state >= FACTION_RELATION_MERGE) {
+    pair.hits = 0;
+    return false;
+  }
+  if (!IsPlayer(player) || Frozen(state) || pair.hits < HITS_TOO_MANY) {
+    return false;
+  }
+  const bool allied = state >= FACTION_RELATION_STATE_ALLIED;
+  pair.hits = 0;
+  BreakUp(faction,player);
+  Say(allied ? FilmOf(faction,Film::CancelAttacked) : 0,
+      {(std::string("partei_") + Name(faction).key).c_str(),allied ? "kuendigen_buendnis" : "kuendigen_frieden",
+       "grund_angegriffen"},
+      "%s kündigen %s: Du hast sie zu oft angegriffen.",Name(faction).nominative,allied ? "das Bündnis" : "den Frieden");
+  return true;
 }
 
 void UpdatePair(int faction,int other)
 {
   PairMemory &pair = s_memory[faction].pair[other];
   const int state = State(faction,other);
+  if (BreakForHits(faction,other,state)) {
+    return;
+  }
   if (state < FACTION_RELATION_STATE_FRIENDLY) {
     pair.friendlySince = 0;
   }
@@ -608,7 +677,7 @@ void UpdatePair(int faction,int other)
       if (Reached(pair.priceUntil)) {
         Refuse(faction,other);
         ClosePair(faction,other);
-        Say({},"%s haben kein Xenit bekommen: kein Frieden.",Name(faction).nominative);
+        Say(0,{},"%s haben kein Xenit bekommen: kein Frieden.",Name(faction).nominative);
       }
     }
     else if (pair.decisionTick == 0) {
@@ -662,7 +731,7 @@ void UpdateCapitulation(int faction)
     return;
   }
   memory.capitulationUntil = After(CAPITULATION_OPEN_TICKS);
-  Say({(std::string("partei_") + Name(faction).key).c_str(),"kapitulieren"},
+  Say(FilmOf(faction,Film::Capitulate),{(std::string("partei_") + Name(faction).key).c_str(),"kapitulieren"},
       "%s kapitulieren: Linksklick auf ihr Zeichen übernimmt sie, Rechtsklick lehnt ab.",Name(faction).nominative);
 }
 
@@ -672,7 +741,7 @@ void TakeOver(int faction,int player)
   if (s_betrayal.briber == faction || s_betrayal.traitor == faction) {
     s_betrayal = BetrayalMemory{};
   }
-  Say({(std::string("partei_") + Name(faction).key).c_str(),"gehoeren_dir"},
+  Say(0,{(std::string("partei_") + Name(faction).key).c_str(),"gehoeren_dir"},
       "%s gehören jetzt dir: Einheiten, Gebäude, Vorräte und Forschung.",Name(faction).nominative);
   /* code 8 is the original's text of a union; the faction with the human player survives */
   GameFactionRuntime_ApplyPairwiseRelationTransition(8,8,FACTION_RELATION_MERGE,FACTION_RELATION_MERGE,faction,player);
@@ -689,17 +758,6 @@ bool CanBetray(int traitor,int partner)
          state < FACTION_RELATION_MERGE && !Frozen(state);
 }
 
-void BreakUp(int traitor,int victim)
-{
-  /* codes 11 and 12: the texts of a peace and of an alliance broken by an attack */
-  const uint32_t code = State(traitor,victim) >= FACTION_RELATION_STATE_ALLIED ? 12 : 11;
-  GameFactionRuntime_ApplyPairwiseRelationTransition(code,code,0,0,traitor,victim);
-  ClosePair(traitor,victim);
-  ClosePair(victim,traitor);
-  ChangeAttitude(traitor,victim,-20);
-  ChangeAttitude(victim,traitor,-20);
-}
-
 void FinishBetrayal()
 {
   const BetrayalMemory betrayal = s_betrayal;
@@ -709,15 +767,16 @@ void FinishBetrayal()
     return;
   }
   Pay(betrayal.briber,betrayal.traitor,betrayal.amount);
+  const bool allied = State(betrayal.traitor,betrayal.victim) >= FACTION_RELATION_STATE_ALLIED;
   BreakUp(betrayal.traitor,betrayal.victim);
   ChangeAttitude(betrayal.traitor,betrayal.briber,20);
   if (IsPlayer(betrayal.victim)) {
-    Say({(std::string("partei_") + Name(betrayal.traitor).key).c_str(),"verraten_dich"},
+    Say(allied ? FilmOf(betrayal.traitor,Film::Cancel) : 0,{(std::string("partei_") + Name(betrayal.traitor).key).c_str(),"verraten_dich"},
         "%s verraten dich: %d Xenit von %s waren ihnen lieber.",Name(betrayal.traitor).nominative,betrayal.amount,
         Name(betrayal.briber).dative);
   }
   else {
-    Say({},"%s brechen für %d Xenit mit %s.",Name(betrayal.traitor).nominative,betrayal.amount,
+    Say(0,{},"%s brechen für %d Xenit mit %s.",Name(betrayal.traitor).nominative,betrayal.amount,
         Name(betrayal.victim).dative);
   }
 }
@@ -773,12 +832,12 @@ void UpdateBetrayal(int faction)
   s_betrayal = {faction,bestTraitor,bestVictim,bestPrice,After(BETRAYAL_WARNING_TICKS)};
   if (IsPlayer(bestVictim)) {
     if (Diplomacy_PartActive(DiplomacyPart::Resources)) {
-      Say({(std::string("partei_") + Name(bestTraitor).key).c_str(),"kuendigen_in_60_sekunden"},
+      Say(0,{(std::string("partei_") + Name(bestTraitor).key).c_str(),"kuendigen_in_60_sekunden"},
           "%s bekommen %d Xenit, wenn sie dich verraten. Alt+Klick zahlt ihnen in 60 Sekunden genauso viel.",
           Name(bestTraitor).nominative,bestPrice);
     }
     else {
-      Say({(std::string("partei_") + Name(bestTraitor).key).c_str(),"kuendigen_in_60_sekunden"},
+      Say(0,{(std::string("partei_") + Name(bestTraitor).key).c_str(),"kuendigen_in_60_sekunden"},
           "%s sind bestochen und verlassen dich in 60 Sekunden.",Name(bestTraitor).nominative);
     }
   }
@@ -799,7 +858,7 @@ void PayPeace(int other,int player)
   PairMemory &pair = s_memory[other].pair[player];
   const int price = pair.price;
   if (Whole(g_GameFactionRuntimeImage.records[player].xeniteCurrentQ4) < price) {
-    Say({},"Dir fehlt Xenit: %s verlangen %d.",Name(other).nominative,price);
+    Say(0,{},"Dir fehlt Xenit: %s verlangen %d.",Name(other).nominative,price);
     return;
   }
   Pay(player,other,price);
@@ -809,7 +868,7 @@ void PayPeace(int other,int player)
   if (Attitude(other,player) < 0) {
     ChangeAttitude(other,player,-Attitude(other,player));
   }
-  Say({(std::string("partei_") + Name(other).key).c_str(),"nehmen_frieden_an"},
+  Say(FilmOf(other,Film::Accept),{(std::string("partei_") + Name(other).key).c_str(),"nehmen_frieden_an"},
       "%s nehmen den Frieden an: Du hast %d Xenit bezahlt.",Name(other).nominative,price);
 }
 
@@ -818,13 +877,13 @@ void KeepPartner(int other,int player)
 {
   const int price = s_betrayal.amount;
   if (Whole(g_GameFactionRuntimeImage.records[player].xeniteCurrentQ4) < price) {
-    Say({},"Dir fehlt Xenit: %s verlangen %d.",Name(other).nominative,price);
+    Say(0,{},"Dir fehlt Xenit: %s verlangen %d.",Name(other).nominative,price);
     return;
   }
   s_betrayal = BetrayalMemory{};
   Pay(player,other,price);
   ChangeAttitude(other,player,GiftAttitude(price));
-  Say({(std::string("partei_") + Name(other).key).c_str(),"bleiben_treu"},
+  Say(0,{(std::string("partei_") + Name(other).key).c_str(),"bleiben_treu"},
       "%s bleiben dir treu: Du hast %d Xenit bezahlt.",Name(other).nominative,price);
 }
 
@@ -842,17 +901,17 @@ void Gift(int other,int player,bool xenite)
   GameFactionRuntimeRecord &to = g_GameFactionRuntimeImage.records[other];
   const char *resource = xenite ? "Xenit" : "Tritium";
   if (Whole(xenite ? from.xeniteCurrentQ4 : from.tritiumCurrentQ4) <= 0) {
-    Say({},"Du hast kein %s zum Verschenken.",resource);
+    Say(0,{},"Du hast kein %s zum Verschenken.",resource);
     return;
   }
   const int given = xenite ? Transfer(&from.xeniteCurrentQ4,&to.xeniteCurrentQ4,to.xeniteStorageLimitQ4,GIFT_AMOUNT) :
                              Transfer(&from.tritiumCurrentQ4,&to.tritiumCurrentQ4,to.tritiumStorageLimitQ4,GIFT_AMOUNT);
   if (given == 0) {
-    Say({},"%s nehmen kein %s an: Ihre Lager sind voll.",Name(other).nominative,resource);
+    Say(0,{},"%s nehmen kein %s an: Ihre Lager sind voll.",Name(other).nominative,resource);
     return;
   }
   ChangeAttitude(other,player,GiftAttitude(given));
-  Say({(std::string("partei_") + Name(other).key).c_str(),"danken"},"%s danken dir für %d %s.",Name(other).nominative,
+  Say(0,{(std::string("partei_") + Name(other).key).c_str(),"danken"},"%s danken dir für %d %s.",Name(other).nominative,
       given,resource);
 }
 
@@ -860,11 +919,11 @@ void Ask(int other,int player)
 {
   FactionMemory &memory = s_memory[other];
   if (State(other,player) < FACTION_RELATION_STATE_ALLIED) {
-    Say({},"%s geben nichts: Nur Verbündete helfen mit Rohstoffen.",Name(other).nominative);
+    Say(0,{},"%s geben nichts: Nur Verbündete helfen mit Rohstoffen.",Name(other).nominative);
     return;
   }
   if (memory.nextAskTick != 0 && !Reached(memory.nextAskTick)) {
-    Say({},"%s haben dir gerade erst geholfen. Frag in %u Sekunden wieder.",Name(other).nominative,
+    Say(0,{},"%s haben dir gerade erst geholfen. Frag in %u Sekunden wieder.",Name(other).nominative,
         (unsigned)SecondsUntil(memory.nextAskTick));
     return;
   }
@@ -876,7 +935,7 @@ void Ask(int other,int player)
   const bool xeniteSpare = Whole(from.xeniteCurrentQ4) >= GIFT_AMOUNT + AI_RESERVE;
   const bool tritiumSpare = Whole(from.tritiumCurrentQ4) >= GIFT_AMOUNT + AI_RESERVE;
   if (!xeniteSpare && !tritiumSpare) {
-    Say({(std::string("partei_") + Name(other).key).c_str(),"brauchen_selbst"},"%s brauchen ihre Rohstoffe selbst.",
+    Say(0,{(std::string("partei_") + Name(other).key).c_str(),"brauchen_selbst"},"%s brauchen ihre Rohstoffe selbst.",
         Name(other).nominative);
     return;
   }
@@ -885,12 +944,12 @@ void Ask(int other,int player)
   const int given = xenite ? Transfer(&from.xeniteCurrentQ4,&to.xeniteCurrentQ4,to.xeniteStorageLimitQ4,GIFT_AMOUNT) :
                              Transfer(&from.tritiumCurrentQ4,&to.tritiumCurrentQ4,to.tritiumStorageLimitQ4,GIFT_AMOUNT);
   if (given == 0) {
-    Say({},"Deine Lager sind voll.");
+    Say(0,{},"Deine Lager sind voll.");
     return;
   }
   memory.nextAskTick = After(ASK_PAUSE_TICKS);
   ChangeAttitude(other,player,-5);
-  Say({(std::string("partei_") + Name(other).key).c_str(),"schicken_rohstoffe"},"%s schicken dir %d %s.",
+  Say(0,{(std::string("partei_") + Name(other).key).c_str(),"schicken_rohstoffe"},"%s schicken dir %d %s.",
       Name(other).nominative,given,resource);
 }
 
@@ -898,11 +957,11 @@ void JointAttack(int other,int player)
 {
   if (s_jointTarget == other) {
     s_jointTarget = 0;
-    Say({},"Deine Verbündeten wählen ihre Ziele wieder selbst.");
+    Say(0,{},"Deine Verbündeten wählen ihre Ziele wieder selbst.");
     return;
   }
   if (State(player,other) >= FACTION_RELATION_STATE_FRIENDLY) {
-    Say({},"%s sind nicht dein Feind.",Name(other).nominative);
+    Say(0,{},"%s sind nicht dein Feind.",Name(other).nominative);
     return;
   }
   int allies = 0;
@@ -916,17 +975,17 @@ void JointAttack(int other,int player)
     if (State(ally,other) < FACTION_RELATION_STATE_FRIENDLY) atWar++;
   }
   if (allies == 0) {
-    Say({},"Du hast keine Verbündeten, die angreifen könnten.");
+    Say(0,{},"Du hast keine Verbündeten, die angreifen könnten.");
     return;
   }
   if (atWar == 0) {
-    Say({},"Deine Verbündeten haben Frieden mit %s.",Name(other).dative);
+    Say(0,{},"Deine Verbündeten haben Frieden mit %s.",Name(other).dative);
     return;
   }
   s_jointTarget = other;
   /* every name begins with "Die": inside a sentence in small letters */
   const std::string target = std::string("d") + (Name(other).nominative + 1);
-  Say({"verbuendete_greifen_an",(std::string("partei_") + Name(other).key).c_str()},
+  Say(0,{"verbuendete_greifen_an",(std::string("partei_") + Name(other).key).c_str()},
       AiImproved_GraceActive(other) ? "Deine Verbündeten greifen %s an, sobald die Schonfrist vorbei ist." :
                                       "Deine Verbündeten greifen %s an.",target.c_str());
 }
@@ -943,12 +1002,12 @@ void Bribe(int other,int player)
     }
   }
   if (partner == 0) {
-    Say({},"%s haben kein Bündnis mit einem deiner Feinde.",Name(other).nominative);
+    Say(0,{},"%s haben kein Bündnis mit einem deiner Feinde.",Name(other).nominative);
     return;
   }
   const int price = BetrayalPrice(Attitude(other,partner),State(other,partner) >= FACTION_RELATION_STATE_ALLIED);
   if (price == 0) {
-    Say({(std::string("partei_") + Name(other).key).c_str(),"nicht_bestechlich"},
+    Say(0,{(std::string("partei_") + Name(other).key).c_str(),"nicht_bestechlich"},
         "%s sind nicht bestechlich: Sie halten zu %s.",Name(other).nominative,Name(partner).dative);
     return;
   }
@@ -956,19 +1015,19 @@ void Bribe(int other,int player)
                          s_bribeQuestion.price == price && !Reached(s_bribeQuestion.until);
   if (!confirmed) {
     s_bribeQuestion = {other,partner,price,After(BRIBE_CONFIRM_TICKS)};
-    Say({},"%s brechen für %d Xenit mit %s: noch einmal Alt+Umschalt+Klick zahlt.",Name(other).nominative,price,
+    Say(0,{},"%s brechen für %d Xenit mit %s: noch einmal Alt+Umschalt+Klick zahlt.",Name(other).nominative,price,
         Name(partner).dative);
     return;
   }
   if (Whole(g_GameFactionRuntimeImage.records[player].xeniteCurrentQ4) < price) {
-    Say({},"Dir fehlt Xenit: %s verlangen %d.",Name(other).nominative,price);
+    Say(0,{},"Dir fehlt Xenit: %s verlangen %d.",Name(other).nominative,price);
     return;
   }
   s_bribeQuestion = BribeQuestion{};
   Pay(player,other,price);
   BreakUp(other,partner);
   ChangeAttitude(other,player,10);
-  Say({(std::string("partei_") + Name(other).key).c_str(),"brechen_buendnis"},"%s brechen mit %s.",
+  Say(0,{(std::string("partei_") + Name(other).key).c_str(),"brechen_buendnis"},"%s brechen mit %s.",
       Name(other).nominative,Name(partner).dative);
 }
 
@@ -1055,6 +1114,7 @@ void Diplomacy_OnHit(FactionRuntimeIndex targetFaction,FactionRuntimeIndex shoot
   if (pair.hitTick != 0 && Now() - pair.hitTick < HIT_PAUSE_TICKS) {
     return; /* a salvo counts once */
   }
+  pair.hits = pair.hitTick != 0 && Now() - pair.hitTick < HITS_FORGOTTEN_TICKS ? pair.hits + 1 : 1;
   pair.hitTick = After(0);
   ChangeAttitude(targetFaction,shooterFaction,building ? -2 : -1);
 }
@@ -1091,7 +1151,7 @@ void Diplomacy_PlayerAction(uint32_t playerRuntimeId,uint32_t action,FactionRunt
     if (Diplomacy_CapitulationPending(otherFaction)) {
       s_memory[otherFaction].capitulationUntil = 0;
       s_memory[otherFaction].nextCapitulationTick = After(CAPITULATION_PAUSE_TICKS);
-      Say({},"Du hast die Kapitulation abgelehnt.");
+      Say(0,{},"Du hast die Kapitulation abgelehnt.");
     }
     break;
   }
@@ -1170,7 +1230,7 @@ void Diplomacy_NoteHelpSent(FactionRuntimeIndex factionIndex,FactionRuntimeIndex
     return;
   }
   memory.helpMessageTick = After(0);
-  Say({(std::string("partei_") + Name(factionIndex).key).c_str(),"schicken_einheiten"},"%s schicken dir Einheiten zu Hilfe.",
+  Say(0,{(std::string("partei_") + Name(factionIndex).key).c_str(),"schicken_einheiten"},"%s schicken dir Einheiten zu Hilfe.",
       Name(factionIndex).nominative);
 }
 
@@ -1209,6 +1269,9 @@ void Diplomacy_TestCommand(const char *arguments)
   else if (!std::strcmp(what,"tritium")) {
     g_GameFactionRuntimeImage.records[a].tritiumCurrentQ4 = (uint32_t)b << 4;
     g_GameFactionRuntimeImage.records[a].tritiumStorageLimitQ4 = 20000u << 4;
+  }
+  else if (!std::strcmp(what,"hits")) {
+    s_memory[a].pair[b & 7].hits = value;
   }
   else if (!std::strcmp(what,"soon")) {
     for (int faction = 1; faction < FACTIONS; faction++) {

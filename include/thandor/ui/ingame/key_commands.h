@@ -38,6 +38,10 @@ void InGameUiRuntime_ResetNotificationButtonCursor(void *worldView);
 
 void InGameUiRuntime_DispatchWorldContextActionCallback(WorldRuntimeContext *world);
 
+/* Not in the original: a film of the mod "diplomatie" takes the place of the newest waiting message about a relation
+   (movies 500 to 512), or is queued like one when none waits. */
+void InGameNotificationQueue_ReplaceRelationMovie(InGameNotificationMovieId movieId);
+
 void InGameNotificationQueue_InsertPriorityRecord(InGameNotificationPayloadKind payloadKind,uint32_t payloadReserved,
           uint32_t orientationValue,AngleTurn32 orientationAngle,
           Q12 secondaryWorldCoordinateQ12,Q12 primaryWorldCoordinateQ12,

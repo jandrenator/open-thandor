@@ -78,7 +78,7 @@ void AiUnitBehavior_UpdateOwnUnits(FactionRuntimeIndex factionIndex,WorldRuntime
         if (AiUnitBehavior_HandleScout(factionIndex,unitArmyRuntime)) {
           continue;
         }
-        /* gefecht.ini "verbuendete_helfen": units on their way to an attacked ally */
+        /* diplomatie.ini "verbuendete_helfen": units on their way to an attacked ally */
         if (AiImproved_HandleAllyHelpUnit(factionIndex,unitArmyRuntime)) {
           continue;
         }
@@ -162,7 +162,7 @@ void AiUnitBehavior_SelectBestAnchorAction
     currentBestScore = workspaceScore;
     selectedWorkspaceEntry = workspaceSelection.selectedEntry;
   }
-  /* gefecht.ini "verbuendete_helfen": while the player names a joint target, an ally with a few units stops
+  /* diplomatie.ini "verbuendete_helfen": while the player names a joint target, an ally with a few units stops
      exploring the general sites with them and collects them for the attack */
   if (workspaceScore != 0 && g_AiWorkspace01Count >= AI_JOINT_TARGET_MIN_UNITS &&
       Diplomacy_JointTarget(factionIndex) != 0) {

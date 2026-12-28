@@ -1,7 +1,7 @@
 /*
  * Open Thandor
  * File: include/thandor/gameplay/ai/diplomacy.h
- * Diplomacy of the improved AI (own edition, not part of the original game): the group "diplomatie" of gefecht.ini.
+ * Diplomacy of the improved AI (own edition, not part of the original game): the mod "diplomatie" (mods\diplomatie.ini).
  * Single player only, from AI level 1 on, never with "Original Thandor". Every part has its own switch:
  *   ki_diplomatie        the AI decides by strength, common enemies and what happened, and says why
  *   kapitulation         a faction close to destruction offers itself to the player, a devoted weak ally as well
@@ -19,7 +19,11 @@
 
 struct WorldRuntimeContext;
 
-enum class DiplomacyPart : uint8_t { Decisions, Capitulation, Betrayal, Help, Resources };
+enum class DiplomacyPart : uint8_t { Decisions, Capitulation, Betrayal, Help, Resources, Films };
+
+/* The films of the mod (a talking picture in the message window): mods\diplomatie\movie1000.flm and on. */
+inline constexpr uint32_t DIPLOMACY_FILM_FIRST = 1000;
+inline constexpr const char *DIPLOMACY_FILM_PATH_FORMAT = "mods\\diplomatie\\movie%04u.flm";
 
 /* What a click on the relation icon asks for (payload 1 of Diplomacy_PlayerAction; recorded, so the values stay). */
 enum class DiplomacyAction : uint32_t {

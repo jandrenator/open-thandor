@@ -308,19 +308,6 @@ inline const ModSetting s_gefecht_buendnis[] = {
      "Buendnis halten (aus Open Thandor Rust): an = ein Treffer bricht nie ein Buendnis. Mit einer anderen\nPartei gibt es Krieg nur, wenn du (oder die KI) sie ausdruecklich angreifst, nicht durch einen\nverirrten Schuss. Im Original erklaert schon ein Treffer den Krieg. Gilt fuer alle Parteien, auch die KI.\nNur im Einzelspiel."},
 };
 
-inline const ModSetting s_gefecht_diplomatie[] = {
-    {"ki_diplomatie","KI entscheidet mit Verstand",ModKind::Switch,nullptr,"an","aus",
-     "KI-Diplomatie: an = die Computergegner wuerfeln Frieden und Buendnis nicht mehr aus. Sie vergleichen die\nStaerke (Xenit-Wert der Einheiten mal Zustand, Tuerme halb), zaehlen gemeinsame Feinde und merken sich,\nwer sie angegriffen oder beschenkt hat. Sie antworten nach wenigen Sekunden, nennen den Grund und bieten\nselbst Frieden oder ein Buendnis an. Rechtsklick auf das Zeichen lehnt ab oder kuendigt. Stufe 7 macht mit\ndir nie Frieden, der letzte Gegner auch nicht. Nur im Einzelspiel ab KI-Stufe 1. aus = Zufall wie im\nOriginal."},
-    {"kapitulation","Kapitulation: Partei \xfc""bernehmen",ModKind::Switch,nullptr,"an","aus",
-     "Kapitulation: an = eine Partei kurz vor dem Ende (kaum noch Kampfkraft und hoechstens ein Drittel ihrer\nGebaeude) ergibt sich dir. Linksklick auf ihr Zeichen im Diplomatiefenster uebernimmt Einheiten, Gebaeude,\nVorraete und Forschung, Rechtsklick lehnt ab. Auch ein treuer, viel schwaecherer Verbuendeter kann sich dir\nanschliessen. Nicht auf Stufe 7 und nicht auf Karten, die Buendnisse festlegen (die meisten Missionen).\nNur im Einzelspiel ab KI-Stufe 1. an oder aus."},
-    {"verrat","Verrat: Parteien lassen sich bestechen",ModKind::Switch,nullptr,"an","aus",
-     "Verrat: an = eine Gegnerpartei kann deinem Partner Xenit bieten, damit er dich verlaesst. Du wirst 60\nSekunden vorher gewarnt und kannst mit Alt+Klick auf sein Zeichen genauso viel bieten (braucht\nrohstoffe_schenken = an). Du kannst das auch: Alt+Umschalt+Klick auf eine Partei nennt den Preis, damit sie\nmit deinem Feind bricht, ein zweiter Klick zahlt. Wer dir sehr zugetan ist, laesst sich nicht kaufen. Nur im\nEinzelspiel ab KI-Stufe 1. an oder aus."},
-    {"verbuendete_helfen","Verb\xfcndete helfen im Kampf",ModKind::Switch,nullptr,"an","aus",
-     "Verbuendete helfen: an = werden Gebaeude eines Verbuendeten angegriffen, schickt die KI bis zu einem Drittel\nihrer Kampfeinheiten (hoechstens 10), solange ihre eigene Basis ruhig ist. Umschalt+Klick auf einen Gegner im\nDiplomatiefenster: alle deine Verbuendeten greifen ihn an, noch einmal hebt es auf. Nur im Einzelspiel ab\nKI-Stufe 1. an oder aus."},
-    {"rohstoffe_schenken","Rohstoffe schenken und fordern",ModKind::Switch,nullptr,"an","aus",
-     "Rohstoffe schenken: an = Alt+Klick auf das Zeichen einer Partei schenkt ihr 500 Xenit, Alt+Rechtsklick 500\nTritium. Das merkt sie sich. Umschalt+Rechtsklick bittet einen Verbuendeten um Rohstoffe, er gibt nur, wenn\ner genug hat. Reicht es nicht ganz fuer den Frieden, nennt die KI einen Preis, Alt+Klick zahlt ihn. Nur im\nEinzelspiel ab KI-Stufe 1. an oder aus."},
-};
-
 inline const ModSetting s_spielhilfen_bauen[] = {
     {"dicht_bauen","Deine Geb\xe4ude dicht bauen",ModKind::Switch,nullptr,"an","aus",
      "Dicht bauen (nur deine Gebaeude): an = deine Gebaeude, Tuerme und Mauern duerfen beim Bauen naeher\nan andere Gebaeude (3/4 des Abstands), sodass sie sich beruehren. Durchfahren koennen Einheiten dort\nnicht, sie fahren wie vorher drumherum. Die KI baut weiter mit dem alten Abstand. aus = wie im\nOriginal. Deine hohe Mauer laesst sich immer, auch mit aus, wie die anderen Mauern Stueck an Stueck\nbauen."},
@@ -388,7 +375,6 @@ inline const ModGroup s_gefecht_groups[] = {
     {"eigenbeschuss","Kein Eigenbeschuss","Schuesse treffen keine eigenen Einheiten. Gruppe aus = wie im Original.",true,s_gefecht_eigenbeschuss,1},
     {"zielwahl","Zielwahl","Welche Ziele Einheiten und Tuerme sich von selbst suchen.",true,s_gefecht_zielwahl,2},
     {"buendnis","B\xfc""ndnisse halten","Wann ein Treffer Krieg bedeutet.",true,s_gefecht_buendnis,1},
-    {"diplomatie","Diplomatie","Frieden, Buendnis, Geschenke, Verrat und Kapitulation im Einzelspiel.",true,s_gefecht_diplomatie,5},
 };
 
 inline const ModGroup s_spielhilfen_groups[] = {
@@ -452,6 +438,31 @@ inline const ModGroup s_grafik_groups[] = {
     {"umgebung","Umgebung","Boden, Haenge, Wasser und Himmel.",true,s_grafik_umgebung,4},
 };
 
+/* Jdnr: the mod "diplomatie" (gameplay/ai/diplomacy.cpp); its films lie in mods\diplomatie\movieNNNN.flm. */
+inline const ModSetting s_diplomatie_verhandeln[] = {
+    {"ki_diplomatie","KI entscheidet mit Verstand",ModKind::Switch,nullptr,"an","aus",
+     "KI-Diplomatie: an = die Computergegner wuerfeln Frieden und Buendnis nicht mehr aus. Sie vergleichen die\nStaerke (Xenit-Wert der Einheiten mal Zustand, Tuerme halb), zaehlen gemeinsame Feinde und merken sich,\nwer sie angegriffen oder beschenkt hat. Sie antworten nach wenigen Sekunden, nennen den Grund und bieten\nselbst Frieden oder ein Buendnis an. Rechtsklick auf das Zeichen lehnt ab oder kuendigt. Stufe 7 macht mit\ndir nie Frieden, der letzte Gegner auch nicht. Nur im Einzelspiel ab KI-Stufe 1. aus = Zufall wie im\nOriginal."},
+    {"kapitulation","Kapitulation: Partei \xfc""bernehmen",ModKind::Switch,nullptr,"an","aus",
+     "Kapitulation: an = eine Partei kurz vor dem Ende (kaum noch Kampfkraft und hoechstens ein Drittel ihrer\nGebaeude) ergibt sich dir. Linksklick auf ihr Zeichen im Diplomatiefenster uebernimmt Einheiten, Gebaeude,\nVorraete und Forschung, Rechtsklick lehnt ab. Auch ein treuer, viel schwaecherer Verbuendeter kann sich dir\nanschliessen. Nicht auf Stufe 7 und nicht auf Karten, die Buendnisse festlegen (die meisten Missionen).\nNur im Einzelspiel ab KI-Stufe 1. an oder aus."},
+    {"verrat","Verrat: Parteien lassen sich bestechen",ModKind::Switch,nullptr,"an","aus",
+     "Verrat: an = eine Gegnerpartei kann deinem Partner Xenit bieten, damit er dich verlaesst. Du wirst 60\nSekunden vorher gewarnt und kannst mit Alt+Klick auf sein Zeichen genauso viel bieten (braucht\nrohstoffe_schenken = an). Du kannst das auch: Alt+Umschalt+Klick auf eine Partei nennt den Preis, damit sie\nmit deinem Feind bricht, ein zweiter Klick zahlt. Wer dir sehr zugetan ist, laesst sich nicht kaufen. Nur im\nEinzelspiel ab KI-Stufe 1. an oder aus."},
+};
+inline const ModSetting s_diplomatie_beistand[] = {
+    {"verbuendete_helfen","Verb\xfcndete helfen im Kampf",ModKind::Switch,nullptr,"an","aus",
+     "Verbuendete helfen: an = werden Gebaeude eines Verbuendeten angegriffen, schickt die KI bis zu einem Drittel\nihrer Kampfeinheiten (hoechstens 10), solange ihre eigene Basis ruhig ist. Umschalt+Klick auf einen Gegner im\nDiplomatiefenster: alle deine Verbuendeten greifen ihn an, noch einmal hebt es auf. Nur im Einzelspiel ab\nKI-Stufe 1. an oder aus."},
+    {"rohstoffe_schenken","Rohstoffe schenken und fordern",ModKind::Switch,nullptr,"an","aus",
+     "Rohstoffe schenken: an = Alt+Klick auf das Zeichen einer Partei schenkt ihr 500 Xenit, Alt+Rechtsklick 500\nTritium. Das merkt sie sich. Umschalt+Rechtsklick bittet einen Verbuendeten um Rohstoffe, er gibt nur, wenn\ner genug hat. Reicht es nicht ganz fuer den Frieden, nennt die KI einen Preis, Alt+Klick zahlt ihn. Nur im\nEinzelspiel ab KI-Stufe 1. an oder aus."},
+};
+inline const ModSetting s_diplomatie_meldungen[] = {
+    {"diplomatie_filme","Gesprochene Meldungen mit Bild",ModKind::Switch,nullptr,"an","aus",
+     "Gesprochene Meldungen: an = lehnt eine Partei ab, nimmt sie an, bietet sie Frieden oder ein Buendnis an,\nkapituliert sie oder kuendigt sie dein Buendnis, laeuft dazu ein kleiner Film mit Sprache rechts im\nMeldungsfenster (Ordner mods\\diplomatie, movie1000.flm bis movie1055.flm). Fehlt ein Film, bleibt es beim\nText. aus = nur Text und die Meldungen des Originals."},
+};
+inline const ModGroup s_diplomatie_groups[] = {
+    {"verhandeln","Verhandeln und Verrat","Frieden, Buendnis, Kapitulation und Verrat.",true,s_diplomatie_verhandeln,3},
+    {"beistand","Verb\xfcndete und Rohstoffe","Was Verbuendete fuereinander tun.",true,s_diplomatie_beistand,2},
+    {"meldungen","Meldungen","Wie die Parteien mit dir reden.",true,s_diplomatie_meldungen,1},
+};
+
 inline const ModEntry MODS[] = {
     {"jdnr",nullptr,"Jdnr (Hauptmod)","Die Hauptmod von Jandrenator: ohne sie gibt es keine der anderen Mods und keine KI-Ausgabe, das Spiel\nlaeuft dann wie Open Thandor 1.0.8. Sie bringt den Knopf \"Jdnr\" in die Optionen, die Behebung zweier\nFehler im Spielkern und die Protokolle. Uebergangsweise, bis Open Thandor selbst Mods einbinden kann.",
      true,true,nullptr,0,s_jdnr_groups,2},
@@ -459,13 +470,15 @@ inline const ModEntry MODS[] = {
     {"wegfindung",nullptr,"Wegfindung und Fahrt","Eigene Wegfindung und Fahrt (seit 17t). Gilt fuer alle Fahrzeuge, deine und die der KI, auf jeder Stufe,\nnur im Einzelspiel und nie mit \"Original Thandor\". Jeder Teil laesst sich einzeln abschalten.",
      true,true,s_wegfindung_lead,1,s_wegfindung_groups,4},
     {"gefecht",nullptr,"Gefecht","Gefecht (seit 18k, frueher die Mods Kein Eigenbeschuss und Spielregeln): wie Einheiten und Tuerme\nkaempfen. Gilt fuer alle Parteien, auch die KI, nur im Einzelspiel.",
-     true,true,nullptr,0,s_gefecht_groups,4},
+     true,true,nullptr,0,s_gefecht_groups,3},
     {"spielhilfen",nullptr,"Spielhilfen","Spielhilfen (seit 18k, frueher die Mods Bauhilfen, Schadensklappe, Zielplatz, Friedensvertrag und\nGegenseite, dazu Golrathen aus den Spielregeln). Nur im Einzelspiel.",
      true,true,nullptr,0,s_spielhilfen_groups,3},
     {"sandkasten",nullptr,"Sandkasten","Sandkasten (seit 18l eine Mod, vorher ein eigenes Testpaket mit sandkasten.ini): freies Bauen, z. B. um\nBasen von Hand zu bauen und zu zeigen, wie die KI sie bauen koennte. aktiv = an: jedes Spiel allein gegen den\nComputer ist ein Sandkasten; aktiv = aus (ab Werk): normales Spiel. Nie im Netzwerk, nie mit \"Original Thandor\".\nStrg+Alt+P: du spielst die naechste Partei (B springt zu ihrem Hauptquartier). Strg+Alt+L: ab da spielt die\nKI weiter (Frieden und unendliche Rohstoffe enden, Forschung bleibt). Strg+Alt+K oder Speichern im Spielmenue:\nKartenabbild (sandkasten_<karte>_<n>.txt und .bmp im Ordner kartenabbilder). Ein Sandkasten-Spiel laesst sich\nnicht speichern, und eine gewonnene Mission bekommt keinen Haken auf der Kampagnenkarte.",
      true,false,nullptr,0,s_sandkasten_groups,3},
     {"grafik",nullptr,"Grafik","Grafik (aus Open Thandor Rust): wie die Schlacht gezeichnet wird. Nur eine Anzeige, am Spiel aendert sie\nnichts; sie gilt darum auch im Netzwerkspiel. Nur mit dem Renderer Vulkan oder DirectX 12, nie mit\n\"Original Thandor\".",
      true,true,nullptr,0,s_grafik_groups,2},
+    {"diplomatie",nullptr,"Diplomatie","Diplomatie: die Computergegner verhandeln mit Verstand, helfen Verbuendeten, lassen sich bestechen und\nkapitulieren. Bedient wird sie im Diplomatiefenster. Nur im Einzelspiel ab KI-Stufe 1 und nicht auf Karten mit\nfesten Buendnissen (die meisten Missionen), nie mit \"Original Thandor\".",
+     true,true,nullptr,0,s_diplomatie_groups,3},
 };
 
 inline constexpr int MOD_COUNT = (int)(sizeof MODS / sizeof MODS[0]);

@@ -33,6 +33,12 @@ cp "$DIST/thandor.exe" "$DIST/thandor.sym" "$DIST/SDL3.dll" "$STAGE/"
 x86_64-w64-mingw32-strip --strip-debug "$STAGE/SDL3.dll" "$STAGE/thandor.exe" 2>/dev/null || true
 cp "$ROOT/jdnr/Jdnr-Erklaerungen.txt" "$ROOT/jdnr/SPRACHE-Diplomatie.txt" "$ROOT/jdnr/ki.ini" "$ROOT/jdnr/ki-werte.ini" "$STAGE/"
 cp "$ROOT/jdnr/mods/"*.ini "$STAGE/mods/"
+# FILME=<Ordner mit movie1000.flm bis movie1055.flm>: die gesprochenen Meldungen der Mod Diplomatie. Sie sind aus
+# Bildern des Originalspiels gemacht: nicht ins Repo und nicht in den Patch fuer GitHub.
+if [[ -n "${FILME:-}" ]]; then
+    mkdir -p "$STAGE/mods/diplomatie"
+    cp "$FILME"/movie1*.flm "$STAGE/mods/diplomatie/"
+fi
 cp "$ROOT/jdnr/ki-plaetze/"*.txt "$STAGE/ki-plaetze/"
 # Windows-Zeilenenden fuer Notepad
 sed 's/\r*$/\r/' "$HERE/LIESMICH-Jdnr.txt" > "$STAGE/LIESMICH-Jdnr.txt"
@@ -97,6 +103,7 @@ for variante in "${varianten[@]}"; do
     defs=(-DSTAGE="$STAGE" -DOUTDIR="$OUT" -DSTAND="$STAND" -DVERSION4="$VERSION4" "${stil[@]}")
     [[ -f "$STAGE/setup/start-$variante.bmp" ]] && defs+=(-DSTARTBMP="$STAGE/setup/start-$variante.bmp")
     if [[ "$variante" == update ]]; then defs+=(-DUPDATE); else defs+=(-DDATEN="$DSTAGE"); fi
+    [[ -d "$STAGE/mods/diplomatie" ]] && defs+=(-DFILME)
     makensis -V2 "${defs[@]}" "$HERE/open-thandor-jdnr.nsi"
 done
 ls -la "$OUT"/*.exe "$OUT"/*.zip

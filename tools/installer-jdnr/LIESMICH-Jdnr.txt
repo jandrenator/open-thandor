@@ -6,7 +6,7 @@ Was ist das?
 ------------
 ThJaNDoR ist Jans eigene Ausgabe von Open Thandor 1.0.8 (quelloffene
 Neuumsetzung von Thandor in C++ fuer 64-Bit-Windows) mit der Jdnr-KI und den
-Mods Jdnr, Gefecht, Grafik, Sandkasten, Spielhilfen und Wegfindung.
+Mods Jdnr, Diplomatie, Gefecht, Grafik, Sandkasten, Spielhilfen, Wegfindung.
 Das Programm heisst ThJaNDoR.exe, damit es eine thandor.exe (z. B. das
 originale Open Thandor 1.0.8) nie ueberschreibt.
 
@@ -50,7 +50,8 @@ Im Diplomatiefenster auf das Zeichen einer Partei:
   Umschalt+Klick            Verbuendete greifen diesen Gegner an (noch
                             einmal: hebt es auf)
   Alt+Umschalt+Klick        Preis fuer Verrat nennen, zweiter Klick zahlt
-Abschalten: Optionen > Jdnr > Gefecht > Diplomatie, jeder Teil einzeln.
+Eigene Mod: Optionen > Jdnr > Diplomatie, jeder Teil einzeln abschaltbar.
+Gesprochene Meldungen: mods\diplomatie\movie1000.flm bis movie1055.flm.
 Auf Karten mit festen Buendnissen (die meisten Missionen) bleibt es dabei.
 Eigene Tondateien fuer die Meldungen: SPRACHE-Diplomatie.txt.
 

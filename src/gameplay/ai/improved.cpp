@@ -191,7 +191,8 @@ struct AiImprovedSettings {
                            window, lightened colours with a dark outline (objective_overlay.cpp, hud.cpp) */
   bool keepAlliance;    /* buendnis_halten (from Open Thandor Rust, 6.12.2026): a hit starts no war between allies,
                            with any other party only an explicit attack on it (ShotRuntime_ApplyArmyHit...) */
-  bool diplomacy[5];    /* ki_diplomatie, kapitulation, verrat, verbuendete_helfen, rohstoffe_schenken (diplomacy.cpp) */
+  bool diplomacy[6];    /* ki_diplomatie, kapitulation, verrat, verbuendete_helfen, rohstoffe_schenken, diplomatie_filme
+                           (diplomacy.cpp) */
   bool grafikSmoothing; /* grafik.ini glaettung (from Open Thandor Rust): the battle drawn at twice the width and height
                            and averaged down (platform/sdl3/gpu_renderer.cpp, RecordGrafikScene) */
   bool grafikOutlines;  /* grafik.ini konturen (from Open Thandor Rust): dark contours at depth steps */
@@ -739,6 +740,9 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"rohstoffe_schenken")) {
     if (AiImproved_ParseBool(value,&flag)) settings->diplomacy[4] = flag;
+  }
+  else if (!strcmp(key,"diplomatie_filme")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->diplomacy[5] = flag;
   }
   else if (!strcmp(key,"glaettung")) {
     if (AiImproved_ParseBool(value,&flag)) settings->grafikSmoothing = flag;
@@ -3003,7 +3007,7 @@ static void AiMods_LogActive()
   if (!changedValues.empty()) Thandor_Log("Mods: geaenderte Werte:%s",changedValues.c_str());
 }
 
-/* gefecht.ini "verbuendete_helfen": the units a faction has sent to an ally (AiImproved_HandleAllyHelpUnit) */
+/* diplomatie.ini "verbuendete_helfen": the units a faction has sent to an ally (AiImproved_HandleAllyHelpUnit) */
 static constexpr uint32_t AI_IMPROVED_HELPERS_MAX = 10;
 struct AiImprovedHelper {
   uint32_t slotPlusOne; /* 0: free */
@@ -6615,7 +6619,7 @@ uint32_t AiImproved_GroupAttackStrength(FactionRuntimeIndex factionIndex,uint32_
   uint32_t reachable = ownUnitCount * 3 / 4;
   if (reachable < 2) reachable = 2;
   if (units > reachable) units = reachable;
-  /* gefecht.ini "verbuendete_helfen": the player named a joint target and waits for his allies: a third of the
+  /* diplomatie.ini "verbuendete_helfen": the player named a joint target and waits for his allies: a third of the
      units, at least three, are enough, also slightly damaged ones (three quarters of full strength) */
   if (Diplomacy_JointTarget(factionIndex) != 0) {
     const uint32_t third = std::max<uint32_t>(ownUnitCount / 3,3);
@@ -6913,7 +6917,7 @@ ModelRuntimeSlot *AiImproved_SelectGroupTarget(FactionRuntimeIndex factionIndex,
 
   int64_t bestScore = 0;
   ModelRuntimeSlot *bestTarget = nullptr;
-  /* gefecht.ini "verbuendete_helfen": the player's allies attack the faction the player named, as long as it has
+  /* diplomatie.ini "verbuendete_helfen": the player's allies attack the faction the player named, as long as it has
      anything to attack; otherwise they choose as usual */
   const FactionRuntimeIndex jointTarget = Diplomacy_JointTarget(factionIndex);
   if (jointTarget != 0) {

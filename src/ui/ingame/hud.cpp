@@ -276,7 +276,7 @@ void DiplomacyTreaty_WriteText(uint32_t secondsLeft)
   *cursor = 0;
 }
 
-/* gefecht.ini, group "diplomatie": the note of each row (capitulation, price, betrayal, joint target) */
+/* diplomatie.ini: the note of each row (capitulation, price, betrayal, joint target) */
 uint16_t s_DiplomacyNoteText[7][48] = {};
 
 void DiplomacyNote_Write(uint32_t slotIndex)

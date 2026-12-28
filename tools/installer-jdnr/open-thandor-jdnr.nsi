@@ -728,6 +728,10 @@ Section "-Mod-Dateien" SEC_MODS
   SetOverwrite off
   SetOutPath "$INSTDIR\mods"
   File "${STAGE}\mods\*.ini"
+!ifdef FILME
+  SetOutPath "$INSTDIR\mods\diplomatie"
+  File "${STAGE}\mods\diplomatie\*.flm"
+!endif
   SetOutPath "$INSTDIR\ki-plaetze"
   File "${STAGE}\ki-plaetze\*.txt"
   SetOutPath "$INSTDIR"

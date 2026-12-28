@@ -5,7 +5,11 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include <algorithm>
+#include <cstdio>
+
 #include <thandor/ui/ingame/notifications.h>
+#include <thandor/gameplay/ai/diplomacy.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/debug/hooks.h>
@@ -19,6 +23,19 @@ static uint16_t g_FlmMovie000FlmPathUtf16[17] = {'f', 'l', 'm', '\\', 'm', 'o', 
 
 uint32_t g_InGameSessionNotificationTimeoutTicks = 0;
 
+/* The mod "diplomatie": movies from this number on are its films, loose files in the mod's folder. */
+static uint16_t *InGameNotification_DiplomacyFilmPath(uint32_t movieNumber)
+{
+  static uint16_t path[64];
+  char name[64];
+  std::snprintf(name,sizeof name,DIPLOMACY_FILM_PATH_FORMAT,(unsigned)movieNumber);
+  std::copy_n(name,sizeof name,path);
+  return path;
+}
+
+/* whether the playing notification is such a film: its pictures repeat until the sentence is spoken */
+static bool s_DiplomacyFilmPlaying = false;
+
 /* Opens the movie of the notification queue head ("flm\movie%03d.flm"). When its first frame is ready, the movie
    becomes the notification button's texture source and the head's payload the active notification; a payload with
    a map target makes the button clickable. */
@@ -29,9 +46,16 @@ static void InGameNotification_StartQueueHeadMovie(InGameRuntimeRoot *inGameRoot
   MovieRuntime *notificationMovie;
 
   notificationMovieNumber = inGameRoot->notificationQueue[0].movieId;
-  g_WideNumberFormatUtf16
-            (WIDE_FORMAT_PAD_WITH_ZERO,0,3,1,notificationMovieNumber,&g_FlmMovie000FlmPathUtf16[9]);
-  if (!Movie_Open(MovieOpenFlags::MOVIE_OPEN_PACKAGE_ONLY,g_FlmMovie000FlmPathUtf16,nullptr,nullptr)) {
+  uint16_t *moviePath = g_FlmMovie000FlmPathUtf16;
+  s_DiplomacyFilmPlaying = DIPLOMACY_FILM_FIRST <= notificationMovieNumber;
+  if (s_DiplomacyFilmPlaying) {
+    moviePath = InGameNotification_DiplomacyFilmPath(notificationMovieNumber);
+  }
+  else {
+    g_WideNumberFormatUtf16
+              (WIDE_FORMAT_PAD_WITH_ZERO,0,3,1,notificationMovieNumber,&g_FlmMovie000FlmPathUtf16[9]);
+  }
+  if (!Movie_Open(MovieOpenFlags::MOVIE_OPEN_PACKAGE_ONLY,moviePath,nullptr,nullptr)) {
     return;
   }
   /* movies 100-299 and 700-899 play at the alternate movie gain */
@@ -94,7 +118,7 @@ void InGameRuntime_ProcessQueuedSessionNotificationTimer()
   }
   /* notificationButtonTextureSource holds the playing movie, or the panel texture source when none plays */
   if (panelTextureSource != static_cast<GraphicsTextureSourceAsset *>(inGameRoot->notificationButtonTextureSource)) {
-    if (!Movie_AdvanceFrame(nullptr,nullptr)) {
+    if (!Movie_AdvanceFrame(nullptr,nullptr) && !(s_DiplomacyFilmPlaying && Movie_RepeatPicturesUnderSound())) {
       /* The original closes the movie first and switches the button back to the panel afterwards, so a frame
          drawn on the main thread in between reads the freed movie; reordered here because the button must
          stop referring to the movie before it is freed (the resulting state is the same). */

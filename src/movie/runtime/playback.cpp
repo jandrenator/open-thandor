@@ -546,6 +546,23 @@ void Movie_Rewind()
   }
 }
 
+bool Movie_RepeatPicturesUnderSound()
+{
+  MovieRuntime *movie = g_ActiveMovie;
+  if (movie == nullptr || movie->activeAudioBuffer == nullptr || movie->remainingVideoBytes != 0 ||
+      g_SoundIsVoiceFinished(movie->activeAudioBuffer)) {
+    return false;
+  }
+  /* Movie_AdvanceFrame starts the soundtrack with the first frame: it must not find it this time */
+  SoundVoiceSet *const soundtrack = movie->audioVoiceSet;
+  movie->audioVoiceSet = nullptr;
+  movie->currentFrameIndex = 0;
+  movie->videoStreamOffset = MOVIE_FILE_HEADER_BYTES;
+  const bool shown = Movie_AdvanceFrame(nullptr,nullptr);
+  movie->audioVoiceSet = soundtrack;
+  return shown;
+}
+
 /* Closes g_ActiveMovie. With the arena allocator a refill worker may run: it is told to stop and waited for
    (with the process dropped from real-time to normal priority so the worker gets CPU time while this thread
    spins), then the semaphore is closed. Frees the FLM buffer, the soundtrack voice set, a still-open own

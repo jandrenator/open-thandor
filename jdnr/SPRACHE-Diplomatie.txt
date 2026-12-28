@@ -33,6 +33,8 @@ nehmen_frieden_an.wav    nehmen den Frieden an.   (nach einer Zahlung ohne Grund
 nehmen_buendnis_an.wav   nehmen das Bündnis an.
 bieten_frieden.wav       bieten dir Frieden an.
 bieten_buendnis.wav      bieten dir ein Bündnis an.
+kuendigen_buendnis.wav     kündigen das Bündnis.   (Grund: grund_angegriffen)
+kuendigen_frieden.wav      kündigen den Frieden.   (Grund: grund_angegriffen)
 
 
 3. GRÜNDE
