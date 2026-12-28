@@ -237,6 +237,10 @@ TerrainOccupancyMask_ResolveRuntimeClassFlags
   if ((primaryOccupancyMask & factionSeenBit * 2) != 0) {
     resolvedClassFlags = ToBits(TERRAIN_OCCUPANCY_FLAG_PRESENT);
   }
+  /* open-thandor: "karte_aufdecken" shows every object, also one no faction sees (display only, as above) */
+  if (AiImproved_MapRevealed()) {
+    resolvedClassFlags = ToBits(TERRAIN_OCCUPANCY_FLAG_PRESENT);
+  }
   resolvedMasks.primaryOccupancyMask = combinedOccupancyMask;
   resolvedMasks.runtimeFlags = resolvedClassFlags;
   return resolvedMasks;
@@ -349,7 +353,8 @@ bool TerrainGrid_TestProjectedCellMaskBits01(Q12 worldYQ12,Q12 worldXQ12,WorldRu
   }
   FieldGridCell *soundCell = &activeFieldGrid->cells[(int32_t)(activeFieldGrid->gridWidth * gridRowIndex + gridColumnIndex)];
   /* open-thandor: while spectating with "zuschauen_alles" the sounds of every faction's sight play */
-  occupancyByte = AiImproved_SpectatorSeesAll() ? FieldGridCell_AllFactionsOccupancyByte(soundCell) :
+  occupancyByte = AiImproved_MapRevealed() ? FIELD_CELL_OCCUPANCY_REVEALED_BYTE :
+                  AiImproved_SpectatorSeesAll() ? FieldGridCell_AllFactionsOccupancyByte(soundCell) :
                   FieldGridCell_OccupancyByte(soundCell,worldRuntime->activeFactionRuntimeIndex);
   return (occupancyByte & FIELD_CELL_OCCUPANCY_BITS01) == 0;
 }

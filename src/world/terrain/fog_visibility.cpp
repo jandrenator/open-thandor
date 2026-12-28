@@ -36,11 +36,13 @@ void FieldGrid_ApplyByteClampLookupToCells(FieldGridByteOffset factionIndex,Fiel
   clampLookup = g_TerrainByteClampLookup;
   /* open-thandor: while spectating with "zuschauen_alles" the fog follows every faction's sight */
   const bool allFactions = AiImproved_SpectatorSeesAll();
+  const bool mapRevealed = AiImproved_MapRevealed(); /* open-thandor: "karte_aufdecken", no fog at all */
   for (rowsRemaining = fieldGrid->gridHeight; rowsRemaining != 0; rowsRemaining--) {
     for (columnsRemaining = gridWidth; columnsRemaining != 0; columnsRemaining--) {
       /* The lookup is 64-KiB aligned: the original puts the occupancy byte and the lighting index into the
          pointer's low word, i.e. indexes the table with (occupancy << 8) | lighting index. */
-      const uint8_t occupancyByte = allFactions ? FieldGridCell_AllFactionsOccupancyByte(currentCell) :
+      const uint8_t occupancyByte = mapRevealed ? FIELD_CELL_OCCUPANCY_REVEALED_BYTE :
+                                    allFactions ? FieldGridCell_AllFactionsOccupancyByte(currentCell) :
                                                   FieldGridCell_OccupancyByte(currentCell,factionIndex);
       mappedLightingIndex =
            clampLookup[(uint32_t)occupancyByte << 8 |
@@ -67,8 +69,10 @@ void FieldGrid_ClassifyCellFlagsToRuntimeByte(FieldGridByteOffset factionSlot,Fi
   /* for loop instead of the original's do-while (0 cells: no pass instead of 2^32) */
   currentCell = fieldGrid->cells;
   const bool allFactions = AiImproved_SpectatorSeesAll(); /* open-thandor, see above */
+  const bool mapRevealed = AiImproved_MapRevealed();
   for (cellsRemaining = fieldGrid->gridWidth * fieldGrid->gridHeight; cellsRemaining != 0; cellsRemaining--) {
-    occupancyByte = allFactions ? FieldGridCell_AllFactionsOccupancyByte(currentCell) :
+    occupancyByte = mapRevealed ? FIELD_CELL_OCCUPANCY_REVEALED_BYTE :
+                    allFactions ? FieldGridCell_AllFactionsOccupancyByte(currentCell) :
                                   FieldGridCell_OccupancyByte(currentCell,factionSlot);
     if ((occupancyByte & FIELD_CELL_OCCUPANCY_CURRENT_PRESENCE_BITS) != 0) {
       lightingIndex = FIELD_CELL_LIGHTING_VISIBLE;

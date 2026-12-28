@@ -393,8 +393,10 @@ void TerrainCompositeTexture_RebuildPlane0()
   /* The original loops with a do/while, so a cell count of 0 (a malformed level) touches 2^32 cells; bounded
      here because such a grid is reachable (a guarded loop, same body and order for a count >= 1). */
   const bool allFactions = AiImproved_SpectatorSeesAll(); /* open-thandor: spectating with "zuschauen_alles" */
+  const bool mapRevealed = AiImproved_MapRevealed(); /* open-thandor: "karte_aufdecken" */
   while (cellsRemaining != 0) {
-    visibilityFlags = allFactions ? FieldGridCell_AllFactionsOccupancyByte(fieldCell) :
+    visibilityFlags = mapRevealed ? FIELD_CELL_OCCUPANCY_REVEALED_BYTE :
+                      allFactions ? FieldGridCell_AllFactionsOccupancyByte(fieldCell) :
                                     FieldGridCell_OccupancyByte(fieldCell,activeFactionIndex);
     pixelArgb = (uint32_t)visibilityFlags;
     if ((visibilityFlags & FIELD_CELL_OCCUPANCY_CURRENT_PRESENCE_BITS) == 0) {
