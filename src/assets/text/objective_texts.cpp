@@ -11,6 +11,7 @@
    Text ids TEXT_ID_MISSION_OBJECTIVE_SHORT_BASE + table index (resources.h). The maps of level.dat and add-on
    levels have no entry; their objective is generated from the victory triggers (plan 3b). */
 
+#include <thandor/assets/text/enemy_side_texts.h>
 #include <thandor/assets/text/resources.h>
 
 #include <cstddef>
@@ -172,5 +173,9 @@ bool TextResource_TryResolveMissionObjective(TextResourceId resourceId,uint16_t 
   }
   const MissionObjectiveEntry &entry = g_MissionObjectives[resourceId - TEXT_ID_MISSION_OBJECTIVE_SHORT_BASE];
   *outText = TextResource_ProjectTextsAreGerman() ? entry.german : entry.english;
+  if (entry.german == g_MissionObjectiveGerman_N1.units || entry.german == g_MissionObjectiveGerman_N4.units ||
+      entry.german == g_MissionObjectiveGerman_N5.units) {
+    *outText = EnemySideTexts_NameEnemy(*outText); /* Jdnr: "Nimm 2" names its enemy after the colour it plays in */
+  }
   return true;
 }

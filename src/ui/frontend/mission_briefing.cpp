@@ -7,6 +7,8 @@
 
 #include <thandor/ui/controls/text.h>
 #include <thandor/gameplay/ai/improved.h>
+#include <thandor/assets/text/enemy_side_texts.h>
+#include <thandor/gameplay/session/enemy_side.h>
 #include <thandor/ui/frontend/mission_briefing.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
@@ -145,6 +147,15 @@ void FrontendMissionBriefingPage_Initialize(UiRootNode *frontendRoot)
        THANDOR_PTR32_BITS(playerRecord->factionAssignment.factionAssignmentIndex + TEXT_ID_LEVEL_BRIEFING_BASE +
        g_FrontendLoadedLevelAsset->header.titleTextResourceIndex * TEXT_ID_LEVEL_DESCRIPTION_STRIDE);
   briefingText = TextResource_Resolve(titleTextId + TEXT_ID_LEVEL_TITLE_BASE);
+  /* Jdnr: on the opposing side its own description and title, where there are some (enemy_side_texts.h) */
+  const uint32_t opposingFaction =
+      (uint32_t)EnemySide_FactionForLevel(reinterpret_cast<const LevelAssetRuntimePrefix *>(g_FrontendLoadedLevelAsset));
+  if (EnemySideTexts_Has((uint32_t)titleTextId,opposingFaction)) {
+    ui->briefingText.text =
+         THANDOR_PTR32_BITS(opposingFaction + TEXT_ID_LEVEL_BRIEFING_BASE +
+         titleTextId * TEXT_ID_LEVEL_DESCRIPTION_STRIDE);
+    briefingText = EnemySideTexts_Title((uint32_t)titleTextId);
+  }
   *briefingText = FRONTEND_TEXT_STYLE_NORMAL;
   templateText = TextResource_Resolve(TEXT_ID_MISSION_BRIEFING_TEMPLATE);
   RichTextCommandStream_PatchPayloadBySelector(0,briefingText,templateText);

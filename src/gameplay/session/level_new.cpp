@@ -5,6 +5,7 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include <thandor/ui/frontend/campaign_factions.h>
 #include <thandor/gameplay/session/level_new.h>
 #include <thandor/thandor.h>
 #include <thandor/assets/record_bytes.h>
@@ -234,6 +235,9 @@ static void NewLevel_ApplyNimm2Purple()
   const uint32_t purple = 7;
   const uint32_t active = g_GameFactionRuntimeImage.tail.activeFactionCount;
 
+  if (CampaignFactions_ColoursChosen()) {
+    return; /* the player chose the colours (campaign_factions.h) */
+  }
   if (!AiImproved_Nimm2PurpleActive() || !NewLevel_IsNimm2Level(g_LevelEndingMovieSourcePath)) {
     return;
   }

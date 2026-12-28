@@ -8,6 +8,8 @@
 #include <thandor/ui/frontend/faction_setup.h>
 #include <thandor/thandor.h>
 #include <thandor/gameplay/ai/improved.h>
+#include <thandor/ui/frontend/campaign_factions.h>
+#include <thandor/ui/frontend/session.h>
 #include <thandor/platform/bootstrap/image.h>
 
 /* Module data. */
@@ -98,6 +100,12 @@ void FrontendFactionSetupAction_ChooseFaction(UiNodeBase *selectionRowControl)
 void FrontendFactionSetupAction_ReturnToMainPage(uint32_t callbackArgument)
 
 {
+  if (CampaignFactions_PageOpen()) {
+    /* not in the original: the page of a campaign mission - as the briefing's "Exit" */
+    CampaignFactions_Leave();
+    FrontendSessionAction_ReleaseCampaignAndReturnToMainPage(callbackArgument);
+    return;
+  }
   FrontendCommand_Issue<FrontendSession_ReturnToMainPage>(0,0,0);
 }
 
@@ -140,15 +148,25 @@ void FrontendFactionSetup_CycleFactionColour
       playerSlotOffset = g_InGameLevelRuntimeGlobalBlock.playerSlotByteOffsets[rowIndex];
       selectionControl = Thandor_At<UiFramedTextButtonControl>
            (g_FrontendRootNode,g_FrontendTaskAssignmentControlOffsets.factionControls.offsets[rowIndex]);
-      nextSelectionTextId = selectionControl->textResourceId + 1;
-      selectionCycleCounterField =
-           reinterpret_cast<int *>(&Thandor_At<LevelPlayerSlotRecord>(g_FrontendLoadedLevelAsset->playerSlots,playerSlotOffset)->aiClassOrMode);
-      *selectionCycleCounterField = *selectionCycleCounterField + 1;
-      if (selectionTextCycleLength + (TEXT_ID_FACTION_NAME_BASE + 1U) <= nextSelectionTextId) {
-        nextSelectionTextId = TEXT_ID_FACTION_NAME_BASE + 1;
-        levelCycleCounterField = reinterpret_cast<int *>(&Thandor_At<LevelPlayerSlotRecord>(loadedLevelAsset->playerSlots,playerSlotOffset)->aiClassOrMode);
-        *levelCycleCounterField = *levelCycleCounterField - selectionTextCycleLength;
-      }
+      nextSelectionTextId = selectionControl->textResourceId;
+      /* one step; not in the original: on the page of a campaign mission colours of other factions are left out (at
+         most as many steps as there are colours) */
+      int stepsLeft = selectionTextCycleLength;
+      do {
+        nextSelectionTextId++;
+        selectionCycleCounterField =
+             reinterpret_cast<int *>(&Thandor_At<LevelPlayerSlotRecord>(g_FrontendLoadedLevelAsset->playerSlots,playerSlotOffset)->aiClassOrMode);
+        *selectionCycleCounterField = *selectionCycleCounterField + 1;
+        if (selectionTextCycleLength + (TEXT_ID_FACTION_NAME_BASE + 1U) <= nextSelectionTextId) {
+          /* the original steps back by the cycle length; the same here, but from the grey of a level's own slot too */
+          levelCycleCounterField = reinterpret_cast<int *>(&Thandor_At<LevelPlayerSlotRecord>(loadedLevelAsset->playerSlots,playerSlotOffset)->aiClassOrMode);
+          *levelCycleCounterField = CampaignFactions_PageOpen() ? 1 - ((int)rowIndex + 1)
+                                                                : *levelCycleCounterField - selectionTextCycleLength;
+          nextSelectionTextId = TEXT_ID_FACTION_NAME_BASE + 1;
+        }
+        stepsLeft--;
+      } while (CampaignFactions_PageOpen() && stepsLeft > 0 &&
+               CampaignFactions_ColourTaken((int)rowIndex,(int)(nextSelectionTextId - TEXT_ID_FACTION_NAME_BASE)));
       selectionControl->textResourceId = nextSelectionTextId;
       return;
     }
@@ -173,6 +191,9 @@ void FrontendFactionSetup_ToggleFactionActive
   
   if (!FrontendFactionSetup_IsValidRowIndex(rowIndex,"toggle active")) {
     return;
+  }
+  if (CampaignFactions_PageOpen()) {
+    return; /* not in the original: every faction of a campaign mission takes part */
   }
   remainingPlayerBlocks = g_FrontendPlayerRuntimeBlockCount;
   playerBlock = g_FrontendPlayerRuntimeBlocks;

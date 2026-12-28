@@ -333,6 +333,10 @@ static_assert(TEXT_ID_MISSION_OBJECTIVE_SHORT_BASE + TEXT_ID_MISSION_OBJECTIVE_S
 static_assert(TEXT_ID_CUSTOM_MAPS_HINT_BASE + TEXT_ID_CUSTOM_MAPS_HINT_RESERVED <= TEXT_ID_AI_SETTINGS_BASE,
               "the custom maps hint texts end before the AI settings texts");
 
+/* Not in the original (Jdnr): the campaign names seen from the opposing side (enemy_side_texts.h). */
+#define TEXT_ID_ENEMY_SIDE_CAMPAIGN_NIMM2 (TEXT_ID_PROJECT_BASE + 0x500) /* "Die Verteidigung von Kyrrdon" */
+#define TEXT_ID_ENEMY_SIDE_CAMPAIGN_LUKE (TEXT_ID_PROJECT_BASE + 0x501) /* "Freiheitskampf der Piraten" */
+
 /* Not in the original: the text id of the hand-written short objective of level levelName (the level file base name
    as LevelAssetHeader.levelFileNameUtf16 holds it, terminated; a directory before the last '\' or '/' and an
    extension from the first '.' are ignored, as is ASCII/Latin-1 case) for faction (1..7), or TEXT_RESOURCE_ID_NONE

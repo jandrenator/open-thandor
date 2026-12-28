@@ -546,8 +546,13 @@ Datei mods\spielhilfen.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       Auswahlrahmen: an = ziehst du mit der Maus einen Rahmen auf, in dem Einheiten stehen, waehlt er nur die
       Einheiten. Mauern, Tuerme und andere Gebaeude darin bleiben weg. Im Original zaehlen sie mit, und weil
       hoechstens 32 ausgewaehlt sein koennen, blieben neben Mauern und Tuermen Einheiten zurueck, wenn du die
-      Gruppe losgeschickt hast. Stehen im Rahmen nur Gebaeude, waehlt er sie wie bisher. Nur im Einzelspiel.
-      an oder aus.
+      Gruppe losgeschickt hast. Stehen im Rahmen nur Gebaeude, waehlt er sie wie bisher. Nur im Einzelspiel. an oder aus.
+
+    Partei und Farben bei Nimm 2 und Luke   [kampagne_farbwahl, ab Werk an]
+      Kampagne Farbwahl: an = vor jeder Mission der Kampagnen Kyrrdon (Nimm 2) und Piraten (Luke) kommt die Seite
+      "Partei auswaehlen": du waehlst, welche der zwei verbuendeten Parteien du fuehrst, und klickst die Farbe jeder
+      Partei durch. Jede Farbe gibt es nur einmal. Die Wahl gilt fuer die naechsten Missionen, bis du das Spiel
+      beendest. Nicht auf der Gegenseite. Nur im Einzelspiel. aus = wie im Original.
 
     Friedensvertrag im Diplomatie-Menue   [friedensvertrag, ab Werk an]
       Friedensvertrag (seit 18d): an = im Diplomatie-Menue steht bei jeder Partei, deren Schonfrist noch

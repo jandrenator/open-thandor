@@ -9,6 +9,7 @@
 #include <thandor/ui/frontend/main_loop.h>
 #include <thandor/thandor.h>
 #include <thandor/gameplay/session/enemy_side.h>
+#include <thandor/ui/frontend/campaign_factions.h>
 #include <thandor/platform/bootstrap/image.h>
 
 /* Views this file needs (genuine reinterpretations, in one place). */
@@ -575,6 +576,13 @@ static bool FrontendMainLoop_PerformPageAction(RomRecordId frontendEntryRecordId
     FrontendScenarioTransfer_ProcessReceivedAsset();
     if (FrontendMainLoop_AllPlayersHaveRoleState(FRONTEND_PLAYER_STATE_LEVEL_READY_MASK)) {
       FrontendMainLoop_ReleaseHostTransfer();
+      if (CampaignFactions_OpensPageFirst()) {
+        /* not in the original: Nimm 2 and Luke played alone - faction and colours first (campaign_factions.h) */
+        FrontendTaskAssignmentPage_Initialize(FrontendMainLoop_RootView<FrontendTaskAssignmentPageInitView>());
+        CampaignFactions_ApplyRemembered();
+        g_FrontendPendingPageAction = FRONTEND_PAGE_ACTION_NONE;
+        return true;
+      }
       FrontendMissionBriefingPage_Initialize(&g_FrontendRootNode->frontendRoot.root);
       g_FrontendPendingPageAction = FRONTEND_PAGE_ACTION_NONE;
     }

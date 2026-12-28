@@ -231,6 +231,7 @@ struct AiImprovedSettings {
   bool damageFlap;      /* schadensklappe: the plate below the THANDOR logo opens while the pointer is on a target */
   /* v18c: the target slot of a move order (gameplay/selection/commands.cpp, ui/ingame/preview_markers.cpp) */
   bool targetSlot;      /* zielplatz: own spot for every unit of a group, the marker at the final target */
+  bool campaignColours; /* kampagne_farbwahl: faction and colours before a mission of Nimm 2 and Luke */
   bool boxUnitsOnly;    /* auswahl_einheiten: the selection box leaves buildings and walls out when it holds units
                            (ui/ingame/world_input.cpp) */
   /* v18d: the peace treaty of the diplomacy panel (ui/ingame/hud.cpp) */
@@ -330,6 +331,7 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     0,                          /* enemySide */
     true,                       /* damageFlap */
     true,                       /* targetSlot */
+    true,                       /* campaignColours */
     true,                       /* boxUnitsOnly */
     true,                       /* peaceTreaty */
     1,                          /* friendlyFire: aus */
@@ -649,6 +651,9 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"zielplatz") || !strcmp(key,"target_slot")) {
     if (AiImproved_ParseBool(value,&flag)) settings->targetSlot = flag;
+  }
+  else if (!strcmp(key,"kampagne_farbwahl")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->campaignColours = flag;
   }
   else if (!strcmp(key,"auswahl_einheiten")) {
     if (AiImproved_ParseBool(value,&flag)) settings->boxUnitsOnly = flag;
@@ -1619,6 +1624,7 @@ void AiImproved_LoadSettings()
     settings.enemySide = 0;
     settings.damageFlap = false;
     settings.targetSlot = false;
+    settings.campaignColours = false;
     settings.boxUnitsOnly = false;
     settings.peaceTreaty = false;
     settings.friendlyFire = 0;
@@ -1865,6 +1871,13 @@ int AiImproved_EnemySideSetting()
 bool AiImproved_TargetSlotActive()
 {
   return AiImproved_SinglePlayer() && AiImproved_Settings().targetSlot && !OriginalMode_IsOn();
+}
+
+/* spielhilfen.ini "kampagne_farbwahl" (ui/frontend/campaign_factions.h); single player only, never with "Original
+   Thandor" */
+bool AiImproved_CampaignColoursActive()
+{
+  return AiImproved_SinglePlayer() && AiImproved_Settings().campaignColours && !OriginalMode_IsOn();
 }
 
 /* ki.ini "auswahl_einheiten"; single player only, never with "Original Thandor" */

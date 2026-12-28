@@ -131,6 +131,9 @@ bool AiImproved_KeepMouseActive();
    party (colour index 8, the Golrathen look) plays in purple (7), so that purple has a part too; only when no active
    party is purple already (NewLevel_ApplyPlayerSlots). Single player only, never with "Original Thandor". */
 bool AiImproved_Nimm2PurpleActive();
+
+/* spielhilfen.ini "kampagne_farbwahl" (ui/frontend/campaign_factions.h) */
+bool AiImproved_CampaignColoursActive();
 /* Taken over from Open Thandor Rust (mod "grafik", mods\grafik.ini, both default on in the file, off without it):
    "glaettung" draws every 3D scene at twice the width and height and averages it down (supersampling), "konturen"
    darkens the nearer side of depth steps. Display only, also in network games, never with "Original Thandor"; Vulkan

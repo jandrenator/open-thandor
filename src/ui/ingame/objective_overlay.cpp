@@ -44,6 +44,8 @@
 #include <thandor/gameplay/ai/improved.h>
 #include <thandor/ui/ingame/hud.h>
 #include <thandor/gameplay/session/enemy_side.h>
+#include <thandor/assets/text/enemy_side_texts.h>
+#include <thandor/ui/frontend/scenario_selection.h>
 #include <thandor/gameplay/session/mission_objective.h>
 #include <thandor/platform/bootstrap/image.h>
 
@@ -837,6 +839,17 @@ void ObjectiveOverlay_Update()
            is the defeat of the factions the mission is written for */
         if (s_Update.objective.source == MissionObjectiveSource::NONE && EnemySide_SessionActive()) {
             s_Update.objective = MissionObjective_BuildOpposing(storage, faction, EnemySide_OpponentsBeyondMission());
+            /* Jdnr: the short text of the opposing side's mission in place of the generated line, where there is one */
+            const uint32_t title = storage != nullptr ? (uint32_t)storage->levelImage.header.titleTextResourceIndex : 0;
+            if (s_Update.objective.source != MissionObjectiveSource::NONE && EnemySideTexts_Has(title, faction)) {
+                const uint16_t *text = TextResource_Resolve(
+                    (TextResourceId)(TEXT_ID_LEVEL_DESCRIPTION_BASE + TEXT_ID_LEVEL_DESCRIPTION_STRIDE * title + faction));
+                size_t unit = 0;
+                for (; text[unit] != 0 && unit + 1 < MISSION_OBJECTIVE_LINE_UNITS; unit++) {
+                    s_Update.objective.line1[unit] = text[unit];
+                }
+                s_Update.objective.line1[unit] = 0;
+            }
         }
         s_Update.built = true;
         s_Update.builtGeneration = s_Update.attachGeneration;

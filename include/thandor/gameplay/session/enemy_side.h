@@ -43,6 +43,10 @@
    its slot in the loaded level copy) only. */
 void EnemySide_ApplyBeforeNewSession(LevelAssetRuntimePrefix *levelAsset);
 
+/* The faction EnemySide_ApplyBeforeNewSession would give the local player for this level (loaded in the menu), 0 when
+   the switch is off or the level has none: the mission briefing shows that side's text. */
+int EnemySide_FactionForLevel(const LevelAssetRuntimePrefix *levelAsset);
+
 /* The running session is played from the opposing side (see above). False without a session. */
 bool EnemySide_SessionActive();
 

@@ -5,6 +5,7 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include <thandor/ui/frontend/campaign_factions.h>
 #include <thandor/gameplay/session/scenario_load.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/debug/hooks.h>
@@ -98,6 +99,10 @@ static FrontendLoadedLevelAsset *FrontendScenarioSession_LoadCheckedLevel(const 
 void FrontendScenarioAction_StartFieldGridLoad(void *source)
 
 {
+  if (CampaignFactions_PageOpen()) {
+    CampaignFactions_Finish(); /* not in the original: a campaign mission, its level is loaded already */
+    return;
+  }
   if ((g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK) ==
       SESSION_NETWORK_ROLE_LOCAL) {
     /* the original pushes the four command-handler arguments (g_LocalPlayerRuntimeId,0,0,0) */

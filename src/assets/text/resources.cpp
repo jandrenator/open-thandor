@@ -5,6 +5,8 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include <thandor/assets/text/enemy_side_texts.h>
+#include <thandor/core/settings/original_mode.h>
 #include <thandor/assets/text/resources.h>
 #include <thandor/thandor.h>
 #include <thandor/assets/record_bytes.h>
@@ -1081,6 +1083,9 @@ bool TextResource_TryResolve(TextResourceId resourceId,uint16_t **outText)
       TextResource_TryResolveMissionObjective(resourceId,outText)) {
     return true; /* not in the original: the hand-written short objectives (objective_texts.cpp) */
   }
+  if (!OriginalMode_IsOn() && EnemySideTexts_TryResolve(resourceId,outText)) {
+    return true; /* not in the original: the opposing side's mission texts of Nimm 2 and Luke (enemy_side_texts.h) */
+  }
   if (CustomMaps_TryResolveText(resourceId,outText)) {
     return true; /* not in the original: the titles and descriptions of custom maps (custom_maps.h) */
   }
@@ -1117,6 +1122,8 @@ bool TextResource_TryResolve(TextResourceId resourceId,uint16_t **outText)
     if ((localeBlock != nullptr) &&
        ((resourceId & 0xffff) < localeBlock->stringCount)) {
       *outText = Asset_RecordAt<uint16_t>(localeBlock,Asset_RecordAfter<uint32_t>(localeBlock)[resourceId & 0xffff]);
+      /* not in the original: the enemy of "Nimm 2" is named after the colour it plays in */
+      *outText = EnemySideTexts_NameNimm2Enemy(resourceId,*outText);
       return true;
     }
   }

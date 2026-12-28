@@ -26,6 +26,8 @@
    first argument, which every peer receives (an original peer ignores it). Clients show the host's selection
    with their own progress and cannot select or start themselves. */
 
+#include <thandor/assets/text/enemy_side_texts.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/ui/frontend/campaign_tab.h>
 
 #include <stdio.h>
@@ -482,10 +484,20 @@ static CampaignTabMissionStatus CampaignTab_MissionStatus(const CampaignTabCampa
   return status;
 }
 
+/* Jdnr: the switch "gegenseite" is on and the mission has its own texts for that side (enemy_side_texts.h). */
+static bool CampaignTab_OpposingTexts(int32_t titleIndex)
+{
+  return (titleIndex >= 0) && !CampaignTab_IsNetworked() && (AiImproved_EnemySideSetting() != 0) &&
+         EnemySideTexts_Has(static_cast<uint32_t>(titleIndex),3);
+}
+
 static uint16_t *CampaignTab_MissionTitle(const CampaignTabCampaign &campaign,int node)
 {
   const int32_t titleIndex = campaign.graph.nodes[node].titleTextIndex;
 
+  if (CampaignTab_OpposingTexts(titleIndex)) {
+    return EnemySideTexts_Title(static_cast<uint32_t>(titleIndex));
+  }
   return (titleIndex >= 0) ? TextResource_Resolve(TEXT_ID_LEVEL_TITLE_BASE + titleIndex) : nullptr;
 }
 
@@ -511,7 +523,8 @@ static void CampaignTab_ShowMission(FrontendUiImage *ui)
     if (node.titleTextIndex >= 0) {
       CampaignTab_SetText(&ui->campaignMissionDescriptionText,
                           static_cast<TextResourceId>(TEXT_ID_LEVEL_DESCRIPTION_BASE +
-                                                      TEXT_ID_LEVEL_DESCRIPTION_STRIDE * node.titleTextIndex));
+                                                      TEXT_ID_LEVEL_DESCRIPTION_STRIDE * node.titleTextIndex +
+                                                      (CampaignTab_OpposingTexts(node.titleTextIndex) ? 3 : 0)));
     }
     if (status.templateId != TEXT_RESOURCE_ID_NONE) {
       const int reference = (status.referenceNode >= 0) ? status.referenceNode : s_CampaignTabSelectedNode;
@@ -545,7 +558,11 @@ static void CampaignTab_ShowCampaign(FrontendUiImage *ui,int index,int node)
   s_CampaignTabSelectedNode = node;
   s_CampaignTabRememberedName = campaign.name;
   CampaignTab_SelectButton(ui);
-  CampaignTab_SetText(&ui->campaignTitleText,TEXT_ID_CAMPAIGN_TITLE_BASE + campaign.titleIndex);
+  TextResourceId campaignTitle = TEXT_ID_CAMPAIGN_TITLE_BASE + campaign.titleIndex;
+  if (!campaign.graph.nodes.empty() && CampaignTab_OpposingTexts(campaign.graph.nodes[0].titleTextIndex)) {
+    campaignTitle = EnemySideTexts_CampaignTitle(static_cast<uint32_t>(campaign.graph.nodes[0].titleTextIndex));
+  }
+  CampaignTab_SetText(&ui->campaignTitleText,campaignTitle);
   FrontendCampaignMapControl_SetGraph(&ui->campaignMap,&campaign.graph,&campaign.layout,campaign.nodeStates);
   FrontendCampaignMapControl_SetSelectedNode(&ui->campaignMap,node);
   CampaignTab_ShowMission(ui);

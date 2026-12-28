@@ -86,6 +86,22 @@ uint32_t LocalFaction()
 
 } // namespace
 
+int EnemySide_FactionForLevel(const LevelAssetRuntimePrefix *levelAsset)
+{
+  EnemySideCore::LevelFacts facts;
+  const int setting = AiImproved_EnemySideSetting();
+  if (setting == 0 || levelAsset == nullptr || g_FrontendLoadedCampaignAsset == nullptr || !LocalGame() ||
+      g_FrontendPlayerRuntimeBlocks == nullptr || g_FrontendPlayerRuntimeBlockCount != 1 ||
+      !ReadFacts(levelAsset,&facts)) {
+    return 0;
+  }
+  const int current = (int)(g_FrontendPlayerRuntimeBlocks->factionAssignment).factionAssignmentIndex;
+  if (current < 1 || current > 7 || (facts.triggerFactionMask & (1u << current)) == 0) {
+    return 0;
+  }
+  return EnemySideCore::Choose(facts,setting >= 2 ? setting : 0);
+}
+
 void EnemySide_ApplyBeforeNewSession(LevelAssetRuntimePrefix *levelAsset)
 {
   EnemySideCore::LevelFacts facts;
@@ -216,10 +232,8 @@ void EnemySide_OnSimulationStep()
   }
   char text[320];
   snprintf(text,sizeof text,
-           "Gegenseite: du spielst Partei %u, den Rest spielt der Computer. Du gewinnst, wenn Partei %d ihre "
-           "Mission verliert und kein anderer Gegner mehr steht. In der Schonfrist sind Gebaeude geschuetzt.%s",
-           (unsigned)local,s_missionFaction,
-           s_resourcesFromMission ? " Startrohstoffe wie Ares (im Level hatte deine Partei keine)." : "");
+           "Gegenseite: du spielst Partei %u. Du gewinnst, wenn kein Gegner mehr steht. Schonfrist: Gebaeude sind "
+           "geschuetzt.%s",(unsigned)local,s_resourcesFromMission ? " Startrohstoffe wie Ares." : "");
   AiImproved_ShowPlayerMessage(text);
   AiImproved_Log("Gegenseite: der Spieler fuehrt Partei %u statt Partei %d",(unsigned)local,s_missionFaction);
 }

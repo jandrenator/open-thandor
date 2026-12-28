@@ -59,6 +59,7 @@ add_executable(thandor WIN32
     src/assets/shot/catalog.cpp
     src/assets/sprite/catalog.cpp
     src/assets/text/hd_font_data.cpp
+    src/assets/text/enemy_side_texts.cpp
     src/assets/text/objective_texts.cpp
     src/assets/text/project_texts_en.cpp
     src/assets/text/resources.cpp
@@ -249,6 +250,7 @@ add_executable(thandor WIN32
     src/ui/frontend/display_settings.cpp
     src/ui/frontend/end_movie.cpp
     src/ui/frontend/end_movie_commands.cpp
+    src/ui/frontend/campaign_factions.cpp
     src/ui/frontend/faction_setup.cpp
     src/ui/frontend/key_bindings_page.cpp
     src/ui/frontend/ai_settings_panel.cpp
