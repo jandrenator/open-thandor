@@ -22,6 +22,8 @@ inline constexpr auto AI_SITE_SCRATCH_OBSTACLE_BITS =
    GRID_SCRATCH_TERRAIN_CLASS_BIT28); /* 0xf0000000 */
 inline constexpr auto AI_SITE_SCRATCH_BANDS_CLASSES_0_TO_5 = 0x3f * GRID_SCRATCH_LOW_BAND0; /* 0x3f00 */
 
+/* Empties the workspaces 00-12 (start of a session and of every rebuild). */
+void AiPlanning_ClearFactionWorkspaces();
 void AiPlanning_RebuildFactionWorkspaces(AiPlanningPhaseIndex planningPhaseDispatchIndex,
           FactionRuntimeIndex unusedFactionIndex,FactionRuntimeIndex factionIndex,
           WorldRuntimeContext *worldRuntime);

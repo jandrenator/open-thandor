@@ -440,6 +440,28 @@ static void AiPlanningRebuild_CollectResearchCandidates(FactionRuntimeIndex fact
   }
 }
 
+/* Empties the AI workspaces 00-12. The entries point into the runtime pools of the session they were made in, so this
+   also runs at the start of every session: units look at workspace 02 in every simulation step, before the first
+   planning pass has rebuilt it (crash reports of 27.12.2026: second mission of a program run, artillery on the
+   computer's side from the first step). */
+void AiPlanning_ClearFactionWorkspaces()
+{
+  g_AiWorkspace00Count = 0;
+  g_AiWorkspace04Count = 0;
+  g_AiWorkspace01Count = 0;
+  g_AiWorkspace02Count = 0;
+  g_AiWorkspace03Count = 0;
+  g_AiWorkspace05Count = 0;
+  g_AiWorkspace06Count = 0;
+  g_AiWorkspace07Count = 0;
+  g_AiWorkspace08Count = 0;
+  g_AiWorkspace09Count = 0;
+  g_AiWorkspace10Count = 0;
+  g_AiWorkspace11Count = 0;
+  g_AiWorkspace12Count = 0;
+  g_AiWorkspaceOwnedAsset300Runtime = nullptr;
+}
+
 /* Rebuilds the faction's AI workspaces at the start of a planning pass:
    - world entities: own units (ARM < 300) into 01, own structures into 00 (ARM 300 also remembered); entities
      of factions whose capability bit for us is clear into 03 or 02, depending on their visibility bits;
@@ -457,20 +479,7 @@ void AiPlanning_RebuildFactionWorkspaces(AiPlanningPhaseIndex planningPhaseDispa
           WorldRuntimeContext *worldRuntime)
 
 {
-  g_AiWorkspace00Count = 0;
-  g_AiWorkspace04Count = 0;
-  g_AiWorkspace01Count = 0;
-  g_AiWorkspace02Count = 0;
-  g_AiWorkspace03Count = 0;
-  g_AiWorkspace05Count = 0;
-  g_AiWorkspace06Count = 0;
-  g_AiWorkspace07Count = 0;
-  g_AiWorkspace08Count = 0;
-  g_AiWorkspace09Count = 0;
-  g_AiWorkspace10Count = 0;
-  g_AiWorkspace11Count = 0;
-  g_AiWorkspace12Count = 0;
-  g_AiWorkspaceOwnedAsset300Runtime = nullptr;
+  AiPlanning_ClearFactionWorkspaces();
   /* Original quirk: the pending and in-production assets are only added when the world owner list is not
      empty. */
   if (worldRuntime->ownerListHead != nullptr) {
