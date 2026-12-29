@@ -8,8 +8,11 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <algorithm>
+#include <utility>
 #include <vector>
 #include <thandor/gameplay/ai/base_reach.h>
+#include <thandor/gameplay/army/evade.h>
 #include <thandor/thandor.h>
 #include <thandor/gameplay/ai/improved.h>
 
@@ -625,6 +628,27 @@ bool AiBaseReach_PointHasWayOut(Q12 worldX,Q12 worldY)
   return (s_last->hasCandidate ? s_last->after[nearest] : s_last->before[nearest]) != 0;
 }
 
+bool AiBaseReach_PointIsOpen(Q12 worldX,Q12 worldY)
+{
+  if (s_last == nullptr || !s_last->usable) {
+    return true;
+  }
+  const ReachState &s = *s_last;
+  int row;
+  int column;
+  WorldToScratch(worldX,worldY,&row,&column);
+  row -= s.row0;
+  column -= s.col0;
+  if (row < 0 || column < 0 || row >= s.rows || column >= s.cols) {
+    return DistanceSquared(worldX,worldY,s.centreX,s.centreY) > s.radius * s.radius;
+  }
+  const int index = row * s.cols + column;
+  if (DistanceSquared(worldX,worldY,s.centreX,s.centreY) > s.radius * s.radius) {
+    return true; /* beyond the window nothing is known */
+  }
+  return s.open[index] != 0 && !InCandidate(s,index) && (s.hasCandidate ? s.after[index] : s.before[index]) != 0;
+}
+
 void AiBaseReach_CountEnclosed(FactionRuntimeIndex factionIndex,uint32_t *outUnits,uint32_t *outDoors)
 {
   *outUnits = 0;
@@ -843,6 +867,72 @@ int Freed(ReachState &s,ModelRuntimeSlot *removed,const std::vector<Target> &tar
   return freed;
 }
 
+/* A new unit that stands in its factory's door for good: the ground before the door is as narrow as another building
+   or a cliff left it, and the circles of the two overlap, so no way out is ever found (factories the mission puts side
+   by side; test of 29.12.2026: hansolo 23, Lucas 02 and 03 - the factory then built nothing more all game). After
+   eight tries (about half a minute) the unit is set on the nearest free ground with a way out, at most six fields from
+   its place. */
+constexpr uint32_t AI_BASE_REACH_DOOR_TRIES = 8;
+constexpr int64_t AI_BASE_REACH_DOOR_LIFT_Q12 = 6 * (int64_t)Q12_ONE;
+
+void LiftOutOfDoors(FactionRuntimeIndex factionIndex)
+{
+  if (g_InGameRuntimeRoot == nullptr) {
+    return;
+  }
+  WorldRuntimeContext *worldRuntime = &g_InGameRuntimeRoot->worldRuntime;
+  for (int i = 0; i < ARMY_RUNTIME_SLOT_COUNT; i++) {
+    ArmyRuntimeSlot *unit = &g_ArmyRuntimeSlots[i];
+    if (unit->modelNodeRuntime == nullptr || unit->factionIndex != factionIndex) continue;
+    ModelRuntimeSlot *unitModel = unit->modelRuntimeOrSavedOffset.modelRuntime;
+    if (unitModel == nullptr) continue;
+    ModelDefinition *definition = unitModel->definitionOrSavedId.runtimeDefinition;
+    if (definition == nullptr || definition->targetClassIndex == 5 ||
+        ArmyEvade_FactoryExitRetries(unit) < AI_BASE_REACH_DOOR_TRIES) continue;
+    const int radiusClass = (int)definition->footprintRadiusClass;
+    const int traversalClass = (int)definition->terrainTraversalClass;
+    if (radiusClass < 0 || radiusClass > 7 || traversalClass < 1 || traversalClass > 6 ||
+        !Build(s_scratchState,factionIndex,radiusClass,traversalClass)) continue;
+    const ReachState &s = s_scratchState;
+    ModelRuntimeNode *node = unit->modelNodeRuntime;
+    const Q12 fromX = (node->worldTransform).translation.x;
+    const Q12 fromY = (node->worldTransform).translation.y;
+    std::vector<std::pair<int64_t,int>> cells;
+    for (int index = 0; index < s.rows * s.cols; index++) {
+      if (s.open[index] == 0 || s.before[index] == 0) continue;
+      const int64_t distance = DistanceSquared(s.wx[index],s.wy[index],fromX,fromY);
+      if (distance <= AI_BASE_REACH_DOOR_LIFT_Q12 * AI_BASE_REACH_DOOR_LIFT_Q12) cells.emplace_back(distance,index);
+    }
+    std::sort(cells.begin(),cells.end());
+    bool lifted = false;
+    for (const auto &cell : cells) {
+      const Q12 x = s.wx[cell.second];
+      const Q12 y = s.wy[cell.second];
+      uint32_t unused = 0;
+      /* the placement tests take the world y first */
+      if (!ArmyPlacement_CanPlaceMobileUnit(0,0,0,0,y,x,definition,factionIndex,worldRuntime,&unused)) continue;
+      GameEntityRuntime *entity = ModelView_Cast<GameEntityRuntime>(unitModel);
+      const uint32_t classId = (uint32_t)definition->runtimeClassId;
+      (*g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.gridInfluenceRemove[classId])(entity);
+      g_ArmyPlacementContactKindDispatchTable.callbacks[definition->placementContactKindIndex]
+                (definition->placementHeightOffsetQ12,y,x,node,worldRuntime);
+      (*g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.gridInfluenceAdd[classId])(entity);
+      (unitModel->classState).linkedArmyRuntimeOrSavedOffset.modelRuntime = nullptr;
+      unit->movementStateFlags = unit->movementStateFlags & ~ARMY_MOVEMENT_LOCKED;
+      ArmyRuntime_SetPendingMoveTarget(y,x,ModelView_Cast<ArmyMovementRuntime>(unit));
+      AiImproved_Log("Partei %d: Einheit ARM %u kam nicht aus dem Fabriktor bei %d/%d, sie wird auf den freien Platz "
+                     "bei %d/%d gestellt",(int)factionIndex,(unsigned)unit->armyAssetId,fromX / Q12_ONE,fromY / Q12_ONE,
+                     x / Q12_ONE,y / Q12_ONE);
+      lifted = true;
+      break;
+    }
+    if (!lifted) {
+      AiImproved_Log("Partei %d: Einheit ARM %u steckt im Fabriktor bei %d/%d, kein freier Platz in der Naehe (%u geprueft)",
+                     (int)factionIndex,(unsigned)unit->armyAssetId,fromX / Q12_ONE,fromY / Q12_ONE,(unsigned)cells.size());
+    }
+  }
+}
+
 } // namespace
 
 void AiBaseReach_FreeShutIn(FactionRuntimeIndex factionIndex)
@@ -861,6 +951,7 @@ void AiBaseReach_FreeShutIn(FactionRuntimeIndex factionIndex)
     return;
   }
   last = now == 0 ? 1 : now;
+  LiftOutOfDoors(factionIndex);
   ReachState &s = s_scratchState;
   if (!Build(s,factionIndex,AI_BASE_REACH_CLASS_CORE,AI_BASE_REACH_TRAVERSAL_CLASS)) {
     s_rescueStreak[factionIndex] = 0;

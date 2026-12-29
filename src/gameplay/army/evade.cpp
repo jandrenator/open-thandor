@@ -1156,6 +1156,9 @@ bool ArmyEvade_FactoryExitRetry(ArmyRuntimeSlot *leavingArmy,ModelRuntimeSlot *f
     const Q12 unitWorldX = (leavingArmy->modelNodeRuntime->worldTransform).translation.x;
     const Q12 unitWorldY = (leavingArmy->modelNodeRuntime->worldTransform).translation.y;
     if (unitWorldX != state->exitWorldX || unitWorldY != state->exitWorldY) {
+      if (abs(unitWorldX - state->exitWorldX) + abs(unitWorldY - state->exitWorldY) > Q12_ONE / 4) {
+        state->exitRetries = 0; /* it got on, or it is another unit in this slot */
+      }
       state->exitWorldX = unitWorldX;
       state->exitWorldY = unitWorldY;
       state->exitStandTicks = 0;
@@ -1259,6 +1262,15 @@ bool ArmyEvade_FactoryExitRetry(ArmyRuntimeSlot *leavingArmy,ModelRuntimeSlot *f
                    doorWorldYQ12 / Q12_ONE,(abs(doorWorldYQ12) & 0xfff) * 100 >> 12);
   }
   return true;
+}
+
+uint32_t ArmyEvade_FactoryExitRetries(const ArmyRuntimeSlot *armyRuntime)
+{
+  const int slotIndex = ArmyEvade_SlotIndex(armyRuntime);
+  if (slotIndex < 0 || !ArmyEvade_LeavingFactory(armyRuntime)) {
+    return 0;
+  }
+  return s_ArmyEvadeUnitState[slotIndex].exitRetries;
 }
 
 void ArmyEvade_OnSessionStart()

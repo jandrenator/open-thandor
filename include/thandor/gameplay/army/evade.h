@@ -78,6 +78,9 @@ void ArmyEvade_OnSessionStart();
 /* v17s, with ki.ini "ausweichen = an": called every step by a unit factory that waits for its new unit to leave
    (ARMY_FACTORY_STATE_WAITING_EXIT). True when the unit has been standing in the door for three seconds and is to be
    sent out again, to the point returned (in turns the door point and a point farther out). */
+/* how often a unit standing on one spot in its factory's door has been sent out again (0: it stands in no door) */
+uint32_t ArmyEvade_FactoryExitRetries(const ArmyRuntimeSlot *armyRuntime);
+
 bool ArmyEvade_FactoryExitRetry(ArmyRuntimeSlot *leavingArmy,ModelRuntimeSlot *factoryModelRuntime,Q12 doorWorldXQ12,
                                 Q12 doorWorldYQ12,Q12 *outTargetWorldXQ12,Q12 *outTargetWorldYQ12);
 

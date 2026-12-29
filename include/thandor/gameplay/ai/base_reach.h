@@ -52,6 +52,10 @@ bool AiBaseReach_CandidateKeepsGround(Q12 worldX,Q12 worldY,uint32_t footprintRa
    within 2 fields; units coming out of a blocked cell drive to the nearest open one) has the way out. */
 bool AiBaseReach_PointHasWayOut(Q12 worldX,Q12 worldY);
 
+/* the same, but a unit must be able to stand on the point itself (AiBaseReach_PointHasWayOut also accepts a point up
+   to two fields inside a cliff or a building) */
+bool AiBaseReach_PointIsOpen(Q12 worldX,Q12 worldY);
+
 /* Protocol (status line): how many of the faction's ground units stand in the base window on ground without the
    way out (each with its own radius and traversal class), and how many factory doors open onto such ground
    (class 2). */

@@ -307,7 +307,10 @@ struct AiConstructionVitalSite {
   uint32_t sendTick;    /* last units sent off it */
   uint32_t clearTick;   /* last building pulled down for it */
   int cleared;
+  int breadth;          /* AiConstruction_DoorBreadth of its best door when it was chosen */
 };
+/* a factory's place with a narrower front than this is only kept until a broader one turns up */
+static constexpr int AI_CONSTRUCTION_VITAL_BREADTH = 12;
 static AiConstructionVitalSite s_AiConstructionVitalSite[8][3];
 
 static int AiConstruction_VitalSlot(PckArmyAssetIdCatalog armyAssetId)
@@ -320,12 +323,17 @@ static int AiConstruction_VitalSlot(PckArmyAssetIdCatalog armyAssetId)
 
 static bool AiConstruction_StructureDoor(ModelRuntimeSlot *structure,Q12 *outDoorX,Q12 *outDoorY);
 
-/* whether a building leaves the ground before the doors of the planning faction's own factories open: a strip of two
-   and a half fields straight out, wide enough for a vehicle (test of 29.12.2026 on Lucas 03: a silo two fields
+static bool AiConstruction_WaitedVeryLong(FactionRuntimeIndex factionIndex,PckArmyAssetIdCatalog armyAssetId,
+                                          uint32_t seconds = 240);
+
+/* whether a building leaves the ground before the doors of the planning faction's own factories open: a strip of four
+   fields straight out (two and a half for a building that has waited two minutes for a place), wide enough for a
+   vehicle - walls and towers too (test of 29.12.2026 on Lucas 03: a silo two fields
    before the first light factory shut its door, and its units stood inside for good) */
 static bool AiConstruction_KeepsDoorsFree(PckArmyAssetIdCatalog armyAssetId,Q12 worldX,Q12 worldY)
 {
   int64_t reach = -1;
+  int halves = 8;
   for (uint32_t i = 0; i < g_AiWorkspace00Count; i++) {
     ModelRuntimeSlot *structure = g_AiWorkspace00Structures[i].runtimeSlotAddressOrZero;
     if (structure == nullptr || structure->rootModelNodeOrSavedOffset.modelNode == nullptr ||
@@ -337,16 +345,23 @@ static bool AiConstruction_KeepsDoorsFree(PckArmyAssetIdCatalog armyAssetId,Q12 
       ModelDefinition *definition = AiConstruction_AssetDefinition(armyAssetId);
       if (definition == nullptr) return true;
       reach = (int64_t)definition->footprintRadius + Q12_ONE * 3 / 4;
+      const ArmyRuntimeSlot *owner = structure->ownerArmyRuntimeOrSavedOffset.armyRuntime;
+      if (owner != nullptr && AiConstruction_WaitedVeryLong((FactionRuntimeIndex)owner->factionIndex,armyAssetId,120)) {
+        halves = 5;
+      }
     }
     const auto &middle = structure->rootModelNodeOrSavedOffset.modelNode->worldTransform.translation;
     const int64_t outX = (int64_t)doorX - middle.x;
     const int64_t outY = (int64_t)doorY - middle.y;
     const int64_t outLength = (int64_t)FixedMath_Length2((int32_t)outX,(int32_t)outY);
-    for (int half = 0; half <= 5; half++) {
+    /* three quarters of a field beside a vehicle's way are too little for two vehicles: one and a half, as long as the
+       building has not waited */
+    const int64_t clear = halves == 5 ? reach : reach + Q12_ONE * 3 / 4;
+    for (int half = 0; half <= halves; half++) {
       const int64_t beyond = outLength > 0 ? half * (int64_t)Q12_ONE / 2 : 0;
       const Q12 x = outLength > 0 ? (Q12)(doorX + outX * beyond / outLength) : doorX;
       const Q12 y = outLength > 0 ? (Q12)(doorY + outY * beyond / outLength) : doorY;
-      if (AiImproved_DistanceSquaredQ12(worldX,worldY,x,y) < reach * reach) return false;
+      if (AiImproved_DistanceSquaredQ12(worldX,worldY,x,y) < clear * clear) return false;
     }
   }
   return true;
@@ -611,6 +626,40 @@ static constexpr Q12 AI_CONSTRUCTION_DOOR_STEP_Q12 = Q12_ONE * 45 / 100; /* v17v
    heading with the full run must still have two units of open ground, the door point alone is not enough */
 static bool g_AiConstructionStrictLastStep = false;
 
+/* Levels 5 and up: the ground before a door is looked at exactly. The way-out test accepts a point up to two fields inside
+   a cliff, so doors faced the rock wall or a slit beside it and the vehicles jammed there (Jan, 29.12.2026: "wo es sich
+   staut, weil zur Wand hin und nicht breitbeinig ist"). The last resort turns it off when nothing else is left. */
+static bool g_AiConstructionDoorLenient = false;
+
+static bool AiConstruction_DoorPointOpen(Q12 pointX,Q12 pointY)
+{
+  return !g_AiConstructionDoorLenient && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY ?
+             AiBaseReach_PointIsOpen(pointX,pointY) : AiBaseReach_PointHasWayOut(pointX,pointY);
+}
+
+/* How broad the open ground before a door is: over the first four fields the half fields to the left and the right of the
+   way out, up to two fields on each side, without a gap. 32: broad all the way, 0: a slit or a wall. */
+static constexpr int AI_CONSTRUCTION_DOOR_BROAD = 32;
+
+static int AiConstruction_DoorBreadth(Q12 worldX,Q12 worldY,Q12 doorX,Q12 doorY)
+{
+  const int64_t outX = (int64_t)doorX - worldX;
+  const int64_t outY = (int64_t)doorY - worldY;
+  const int64_t outLength = (int64_t)FixedMath_Length2((int32_t)outX,(int32_t)outY);
+  int breadth = 0;
+  for (int64_t ahead = Q12_ONE; ahead <= 4 * (int64_t)Q12_ONE && outLength > 0; ahead += Q12_ONE) {
+    const auto open = [&](int64_t side) {
+      return AiBaseReach_PointIsOpen((Q12)(doorX + (outX * ahead - outY * side) / outLength),
+                                     (Q12)(doorY + (outY * ahead + outX * side) / outLength));
+    };
+    if (!open(0)) break;
+    for (int hand = -1; hand <= 1; hand += 2) {
+      for (int half = 1; half <= 4 && open(hand * half * (int64_t)Q12_ONE / 2); half++) breadth++;
+    }
+  }
+  return breadth;
+}
+
 static int AiConstruction_DoorOpenness(Q12 worldX,Q12 worldY,Q12 doorX,Q12 doorY)
 {
   const int64_t outX = (int64_t)doorX - worldX;
@@ -631,7 +680,7 @@ static int AiConstruction_DoorOpenness(Q12 worldX,Q12 worldY,Q12 doorX,Q12 doorY
   for (int64_t unit = 1; unit <= AI_CONSTRUCTION_DOOR_LOOK_UNITS; unit++) {
     const Q12 pointX = (Q12)(doorX + outX * unit * Q12_ONE / outLength);
     const Q12 pointY = (Q12)(doorY + outY * unit * Q12_ONE / outLength);
-    if (!AiBaseReach_PointHasWayOut(pointX,pointY)) break;
+    if (!AiConstruction_DoorPointOpen(pointX,pointY)) break;
     Q12 height = 0;
     if (heights && FieldGrid_InterpolateTerrainHeight(pointY,pointX,grid,&height)) {
       if (height - doorHeight > AI_CONSTRUCTION_DOOR_RISE_Q12) break;
@@ -751,7 +800,7 @@ static bool AiConstruction_VitalWaitedLong(FactionRuntimeIndex factionIndex,PckA
    queue of bought buildings holds eight; without this they stood in it for the rest of the mission and nothing else
    was bought (Schluchten der Titanen and Auf dem Vormarsch, 29.12.2026). */
 static bool AiConstruction_WaitedVeryLong(FactionRuntimeIndex factionIndex,PckArmyAssetIdCatalog armyAssetId,
-                                          uint32_t seconds = 240)
+                                          uint32_t seconds)
 {
   const uint32_t id = (uint32_t)armyAssetId;
   if (AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY ||
@@ -795,7 +844,11 @@ static constexpr int64_t AI_CONSTRUCTION_DROP_SIDE_Q12 = 2 * (int64_t)Q12_ONE;
 static constexpr int64_t AI_CONSTRUCTION_DROP_STRAIGHT_Q12 = 1 * (int64_t)Q12_ONE;
 static constexpr int64_t AI_CONSTRUCTION_DROP_TIP_Q12 = 8 * (int64_t)Q12_ONE;
 
-static bool AiConstruction_DropShapeClear(ModelDefinition *definition,Q12 worldX,Q12 worldY,Q12 doorX,Q12 doorY)
+/* sideQ12, tipQ12: how far the shape reaches beyond the factory's sides and how long it is (levels 5 and up: a smaller
+   one for a factory that has waited three minutes) */
+static bool AiConstruction_DropShapeClear(ModelDefinition *definition,Q12 worldX,Q12 worldY,Q12 doorX,Q12 doorY,
+                                          int64_t sideQ12 = AI_CONSTRUCTION_DROP_SIDE_Q12,
+                                          int64_t tipQ12 = AI_CONSTRUCTION_DROP_TIP_Q12)
 {
   const int64_t outX = (int64_t)doorX - worldX;
   const int64_t outY = (int64_t)doorY - worldY;
@@ -804,16 +857,15 @@ static bool AiConstruction_DropShapeClear(ModelDefinition *definition,Q12 worldX
     return false;
   }
   FieldGridAsset *grid = g_InGameRuntimeRoot != nullptr ? g_InGameRuntimeRoot->worldRuntime.fieldGrid : nullptr;
-  const int64_t halfWidth = (int64_t)definition->footprintRadius + AI_CONSTRUCTION_DROP_SIDE_Q12;
+  const int64_t halfWidth = (int64_t)definition->footprintRadius + sideQ12;
   const int64_t halfStep = Q12_ONE / 2;
   /* the side axis: the way out turned by a quarter */
   for (int64_t side = -halfWidth; side <= halfWidth; side += halfStep) {
     Q12 previousHeight = 0;
     bool havePrevious = false;
-    for (int64_t ahead = halfStep; ahead <= AI_CONSTRUCTION_DROP_TIP_Q12; ahead += halfStep) {
+    for (int64_t ahead = halfStep; ahead <= tipQ12; ahead += halfStep) {
       const int64_t reach = ahead <= AI_CONSTRUCTION_DROP_STRAIGHT_Q12 ? halfWidth :
-                            halfWidth * (AI_CONSTRUCTION_DROP_TIP_Q12 - ahead) /
-                            (AI_CONSTRUCTION_DROP_TIP_Q12 - AI_CONSTRUCTION_DROP_STRAIGHT_Q12);
+                            halfWidth * (tipQ12 - ahead) / (tipQ12 - AI_CONSTRUCTION_DROP_STRAIGHT_Q12);
       if (side > reach || -side > reach) break;
       const Q12 pointX = (Q12)(doorX + (outX * ahead - outY * side) / outLength);
       const Q12 pointY = (Q12)(doorY + (outY * ahead + outX * side) / outLength);
@@ -989,8 +1041,13 @@ static bool AiConstruction_KeepsWayOut(PckArmyAssetIdCatalog armyAssetId,Faction
       mask = doorOnlyMask;
     }
   }
-  /* v18n tropfenform: only headings with the free drop shape, until the factory has waited three minutes */
-  if (mask != 0 && AiImproved_DropShapeActive() && !AiConstruction_WaitedForStrictPlace(factionIndex,armyAssetId)) {
+  /* v18n tropfenform: only headings with the free drop shape, until the factory has waited three minutes; from level 5
+     on then a smaller one, half a field beside the factory and five fields long, until six minutes */
+  const bool dropShape = mask != 0 && AiImproved_DropShapeActive();
+  const bool wholeShape = dropShape && !AiConstruction_WaitedForStrictPlace(factionIndex,armyAssetId);
+  if (dropShape &&
+      (wholeShape || (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY &&
+                      !AiConstruction_WaitedVeryLong(factionIndex,armyAssetId,360)))) {
     uint32_t dropMask = 0;
     for (int step = 0; step < AI_CONSTRUCTION_HEADING_STEPS; step++) {
       if ((mask & (1u << step)) == 0) continue;
@@ -999,7 +1056,9 @@ static bool AiConstruction_KeepsWayOut(PckArmyAssetIdCatalog armyAssetId,Faction
       Q12 doorX;
       Q12 doorY;
       AiConstruction_DoorForHeading(definition,heading,worldX,worldY,&doorX,&doorY);
-      if (AiConstruction_DropShapeClear(definition,worldX,worldY,doorX,doorY)) dropMask |= 1u << step;
+      if (wholeShape ? AiConstruction_DropShapeClear(definition,worldX,worldY,doorX,doorY) :
+                       AiConstruction_DropShapeClear(definition,worldX,worldY,doorX,doorY,Q12_ONE / 2,
+                                                     5 * (int64_t)Q12_ONE)) dropMask |= 1u << step;
     }
     mask = dropMask;
   }
@@ -1020,8 +1079,10 @@ static bool AiConstruction_KeepsWayOut(PckArmyAssetIdCatalog armyAssetId,Faction
 
 /* The last resort's door test: the headings whose door point has a way out and at least one open unit before it. */
 static uint32_t AiConstruction_LastResortDoorMask(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,
-                                                  Q12 worldX,Q12 worldY,bool *outKeepsGround,bool needsWayOut = true)
+                                                  Q12 worldX,Q12 worldY,bool *outKeepsGround,bool needsWayOut = true,
+                                                  int *outBreadth = nullptr)
 {
+  if (outBreadth != nullptr) *outBreadth = AI_CONSTRUCTION_DOOR_BROAD;
   ModelDefinition *definition = AiConstruction_AssetDefinition(armyAssetId);
   if (definition == nullptr) {
     return 0;
@@ -1034,6 +1095,9 @@ static uint32_t AiConstruction_LastResortDoorMask(PckArmyAssetIdCatalog armyAsse
   }
   uint32_t mask = 0;
   int bestOpenness = 1;
+  /* the broadest front first; only when no door has a single open field before it, the old test */
+  for (int pass = 0; pass < 2 && mask == 0; pass++) {
+  g_AiConstructionDoorLenient = pass == 1;
   for (int step = 0; step < AI_CONSTRUCTION_HEADING_STEPS; step++) {
     const uint32_t heading = (uint32_t)((step * FIXED_ANGLE16_FULL_TURN) / AI_CONSTRUCTION_HEADING_STEPS) &
                              FIXED_ANGLE16_MASK;
@@ -1045,14 +1109,25 @@ static uint32_t AiConstruction_LastResortDoorMask(PckArmyAssetIdCatalog armyAsse
     const int open = AiConstruction_DoorOpenness(worldX,worldY,doorX,doorY);
     if (open < 1) continue;
     if (AiConstruction_PlaceableHeadings(1u << step,armyAssetId,factionIndex,worldX,worldY) == 0) continue;
-    const int openness = open +
+    const int breadth = AiConstruction_DoorBreadth(worldX,worldY,doorX,doorY);
+    const int openness = open + 2 * breadth +
         (AiConstruction_DoorFacesVitalSite(factionIndex,AiConstruction_VitalSlot(armyAssetId),worldX,worldY,doorX,doorY) ? 0 : 100);
     if (openness < bestOpenness) continue;
     if (openness > bestOpenness) mask = 0;
     bestOpenness = openness;
     mask |= 1u << step;
+    if (outBreadth != nullptr) *outBreadth = breadth;
   }
+  }
+  g_AiConstructionDoorLenient = false;
   return mask;
+}
+
+/* a place whose door has a narrow front counts as up to twelve fields farther away */
+static int64_t AiConstruction_NarrowDoorDetour(int breadth)
+{
+  static constexpr int ENOUGH = 24;
+  return breadth >= ENOUGH ? 0 : (int64_t)(ENOUGH - breadth) * Q12_ONE / 2;
 }
 
 /* What an own building costs when it is pulled down for a factory; 0: it stays. */
@@ -1188,7 +1263,8 @@ static void AiConstruction_KeepVitalSites(FactionRuntimeIndex factionIndex,World
         AiConstruction_ClearingCost(definition,factionIndex,site.cell,worldRuntime,nullptr) != 0) {
       site.radius = 0; /* a building stands there meanwhile */
     }
-    if (definition == nullptr || site.radius != 0 || (site.searchTick != 0 && now - site.searchTick < 30u * 20u)) {
+    const bool narrow = slot < 2 && site.radius != 0 && site.cleared == 0 && site.breadth < AI_CONSTRUCTION_VITAL_BREADTH;
+    if (definition == nullptr || (site.radius != 0 && !narrow) || (site.searchTick != 0 && now - site.searchTick < 30u * 20u)) {
       continue;
     }
     site.searchTick = now;
@@ -1196,20 +1272,28 @@ static void AiConstruction_KeepVitalSites(FactionRuntimeIndex factionIndex,World
     FieldGridAsset *grid = worldRuntime->fieldGrid;
     FieldGridCell *cell = grid->cells;
     int64_t bestDistance = INT64_MAX;
+    FieldGridCell *best = nullptr;
+    int bestBreadth = 0;
     for (uint32_t c = 0; c < grid->gridWidth * grid->gridHeight; c++, cell++) {
-      const int64_t distance = AiImproved_DistanceSquaredQ12(cell->worldX,cell->worldY,base.x,base.y);
-      if (distance >= bestDistance || distance > 20 * (int64_t)Q12_ONE * 20 * Q12_ONE) continue;
+      const int64_t distance = FixedMath_Length2(cell->worldX - (int32_t)base.x,cell->worldY - (int32_t)base.y);
+      if (distance >= bestDistance || distance > 20 * (int64_t)Q12_ONE) continue;
       if (Any(cell->flagsAndMaterial & FIELD_CELL_XENITE_OR_TRITIUM_SUPPORT_MASK) ||
           !AiImproved_InOwnLand(factionIndex,cell->worldX,cell->worldY) ||
           !AiConstruction_KeepsDepositsFree(asset,cell->worldX,cell->worldY,1) ||
           !AiConstruction_CanPlaceOnCell(cell,asset,factionIndex,worldRuntime)) continue;
       bool keepsGround = true;
-      if (AiConstruction_LastResortDoorMask(asset,factionIndex,cell->worldX,cell->worldY,&keepsGround) == 0 ||
+      int breadth = AI_CONSTRUCTION_DOOR_BROAD;
+      if (AiConstruction_LastResortDoorMask(asset,factionIndex,cell->worldX,cell->worldY,&keepsGround,true,&breadth) == 0 ||
           !keepsGround) continue;
-      bestDistance = distance;
-      site.cell = cell;
+      const int64_t whole = distance + AiConstruction_NarrowDoorDetour(breadth);
+      if (whole >= bestDistance) continue;
+      bestDistance = whole;
+      best = cell;
+      bestBreadth = breadth;
     }
-    if (bestDistance != INT64_MAX) {
+    if (best != nullptr && (!narrow || bestBreadth > site.breadth)) {
+      site.cell = best;
+      site.breadth = bestBreadth;
       site.worldX = site.cell->worldX;
       site.worldY = site.cell->worldY;
       site.radius = definition->footprintRadius;
@@ -1266,7 +1350,14 @@ static bool AiConstruction_PlaceOnVitalSite(PckArmyAssetIdCatalog armyAssetId,Fa
     return false;
   }
   bool keepsGround = true;
-  uint32_t mask = AiConstruction_LastResortDoorMask(armyAssetId,factionIndex,site.worldX,site.worldY,&keepsGround);
+  int breadth = AI_CONSTRUCTION_DOOR_BROAD;
+  uint32_t mask = AiConstruction_LastResortDoorMask(armyAssetId,factionIndex,site.worldX,site.worldY,&keepsGround,true,
+                                                    &breadth);
+  if (slot < 2 && mask != 0 && site.cleared == 0 && breadth < AI_CONSTRUCTION_VITAL_BREADTH &&
+      !AiConstruction_WaitedVeryLong(factionIndex,armyAssetId,90)) {
+    site.breadth = breadth; /* its door would open into a slit: a minute and a half for a better place */
+    return false;
+  }
   if (mask == 0 && site.cleared != 0 && (slot != 1 || AiConstruction_HeavyFactoriesStanding() == 0)) {
     /* room was made here: the factory goes up in any case, and AiBaseReach_FreeShutIn opens its door */
     mask = AiConstruction_LastResortDoorMask(armyAssetId,factionIndex,site.worldX,site.worldY,&keepsGround,false);
@@ -1394,6 +1485,12 @@ static uint32_t AiConstruction_PlacementHeading(FieldGridCell *cell,PckArmyAsset
   }
   uint32_t bestHeading = cellHeading;
   int64_t bestDistance = -1;
+  if (AiImproved_IsActive() && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY && AiImproved_IsAiFaction(factionIndex)) {
+    /* the ground with the factory on this cell: until now the doors were judged with the last cell the search had
+       looked at */
+    AiBaseReach_Prepare(factionIndex,AI_BASE_REACH_CLASS_CORE);
+    AiBaseReach_CandidateKeepsGround(cell->worldX,cell->worldY,definition->footprintRadius,AI_BASE_REACH_CLASS_CORE,false);
+  }
   /* first only headings whose door keeps away from the free deposits (the original gives up a deposit with a
      factory door within 2.0 of it), then, when none passes, any heading */
   for (int depositPass = 0; depositPass < 2 && bestDistance < 0; depositPass++) {
@@ -1413,6 +1510,9 @@ static uint32_t AiConstruction_PlacementHeading(FieldGridCell *cell,PckArmyAsset
       static const bool s_oldDoorChoice = getenv("OPEN_THANDOR_AI_OLD_DOOR") != nullptr;
       if (AiImproved_IsActive() && !s_oldDoorChoice) {
         int openness = AiConstruction_DoorOpenness(cell->worldX,cell->worldY,doorX,doorY);
+        if (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY) {
+          openness += 2 * AiConstruction_DoorBreadth(cell->worldX,cell->worldY,doorX,doorY);
+        }
         distance = (int64_t)openness * ((int64_t)1 << 50) + (distance >> 8);
       }
       if (distance <= bestDistance) {
@@ -1436,9 +1536,10 @@ static uint32_t AiConstruction_PlacementHeading(FieldGridCell *cell,PckArmyAsset
     Q12 doorX;
     Q12 doorY;
     AiConstruction_DoorForHeading(definition,bestHeading,cell->worldX,cell->worldY,&doorX,&doorY);
-    AiImproved_Log("Partei %d: Tor von ARM %u zeigt nach %d/%d, davor %d von %d Feldern frei und eben",factionIndex,
+    AiImproved_Log("Partei %d: Tor von ARM %u zeigt nach %d/%d, davor %d von %d Feldern frei und eben, Breite %d von %d",factionIndex,
                    (uint32_t)armyAssetId,doorX / Q12_ONE,doorY / Q12_ONE,
-                   AiConstruction_DoorOpenness(cell->worldX,cell->worldY,doorX,doorY),AI_CONSTRUCTION_DOOR_LOOK_UNITS);
+                   AiConstruction_DoorOpenness(cell->worldX,cell->worldY,doorX,doorY),AI_CONSTRUCTION_DOOR_LOOK_UNITS,
+                   AiConstruction_DoorBreadth(cell->worldX,cell->worldY,doorX,doorY),AI_CONSTRUCTION_DOOR_BROAD);
   }
   return bestHeading;
 }
@@ -2882,13 +2983,15 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
       if (!AiConstruction_KeepsDepositsFree(armyAssetId,wideCell->worldX,wideCell->worldY,2)) continue;
       if (!AiConstruction_CanPlaceOnCell(wideCell,armyAssetId,factionIndex,worldRuntime)) continue;
       bool keepsGround = true;
+      int breadth = AI_CONSTRUCTION_DOOR_BROAD;
       const uint32_t resortMask = AiConstruction_LastResortDoorMask(armyAssetId,factionIndex,wideCell->worldX,
-                                                                    wideCell->worldY,&keepsGround);
+                                                                    wideCell->worldY,&keepsGround,true,&breadth);
       if (resortMask == 0 || (resortMask == UINT32_MAX && !keepsGround)) continue;
       const bool narrows = !keepsGround ||
           AiConstruction_RingFallsApart((uint32_t)radiusMetric,wideCell->worldX,wideCell->worldY);
       if (narrows && !vital && !(mayNarrow && keepsGround)) continue;
-      const int64_t resortDistance = distance + (narrows ? 30 * (int64_t)Q12_ONE : 0);
+      const int64_t resortDistance = distance + (narrows ? 30 * (int64_t)Q12_ONE : 0) +
+                                     AiConstruction_NarrowDoorDetour(breadth);
       if (resortDistance >= wideBestDistance) continue;
       wideBest = wideCell;
       wideBestDistance = resortDistance;
