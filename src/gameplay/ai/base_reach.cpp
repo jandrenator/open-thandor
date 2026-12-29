@@ -354,7 +354,71 @@ int NearestOpen(const ReachState &s,Q12 worldX,Q12 worldY)
   return best;
 }
 
-bool Build(ReachState &s,FactionRuntimeIndex factionIndex,int radiusClass,int traversalClass)
+/* Levels 5 and up: a stretch of the window's rim is a way out only when the ground goes on behind it. In Kampf um die
+   Kristallfelder the rim ran through a dead end behind the base; it counted as the way out, and a laboratory closed the
+   real one (test of 29.12.2026: a factory and five units shut in for good). Followed outward from the rim over the open
+   ground until it has AI_BASE_REACH_LARGE_CELLS cells. Keeps all seeds when none passes (a very small map). */
+void KeepSeedsLeadingOn(ReachState &s,uint32_t blockingMask,int64_t innerRim)
+{
+  static std::vector<uint32_t> visited; /* the number of the search that came by; odd: it led on */
+  static uint32_t generation = 0;
+  static std::vector<int> found;
+  const int width = (int)g_GridScratchWidth;
+  const int height = (int)g_GridScratchHeight;
+  const size_t cells = (size_t)width * height;
+  if (visited.size() != cells || generation > UINT32_MAX - 100000) {
+    visited.assign(cells,0);
+    generation = 0;
+  }
+  const uint32_t first = generation + 2; /* the marks of this call start here */
+  generation = first;
+  const int offsets[6] = {-width,-width + 1,-1,1,width - 1,width};
+  std::vector<int> kept;
+  for (int seed : s.seeds) {
+    const int start = (s.row0 + seed / s.cols) * width + s.col0 + seed % s.cols;
+    if (visited[start] < first) {
+      generation += 2;
+      bool leadsOn = false;
+      found.clear();
+      found.push_back(start);
+      visited[start] = generation;
+      for (size_t head = 0; head < found.size() && !leadsOn; head++) {
+        for (int n = 0; n < 6 && !leadsOn; n++) {
+          const int next = found[head] + offsets[n];
+          const int row = next / width;
+          const int column = next % width;
+          if (next < 0 || row < 1 || column < 1 || row >= height - 1 || column >= width - 1) continue;
+          if (visited[next] >= first) {
+            if ((visited[next] & 1) != 0) leadsOn = true;
+            continue;
+          }
+          if (((uint32_t)g_GridScratchPrimary[next].stateMask & blockingMask) != 0) continue;
+          int32_t x;
+          int32_t y;
+          ScratchCellCentre(row,column,&x,&y);
+          if (DistanceSquared(x,y,s.centreX,s.centreY) < innerRim) continue;
+          visited[next] = generation;
+          found.push_back(next);
+        }
+        if (found.size() >= AI_BASE_REACH_LARGE_CELLS) leadsOn = true;
+      }
+      if (leadsOn) {
+        for (int cell : found) visited[cell] |= 1u;
+      }
+    }
+    if ((visited[start] & 1) != 0) kept.push_back(seed);
+  }
+  if (!kept.empty()) s.seeds.swap(kept);
+}
+
+/* around: the middle of the window when it is not the headquarters (with the smallest window) */
+struct WindowMiddle {
+  Q12 x;
+  Q12 y;
+};
+
+bool Build(ReachState &s,FactionRuntimeIndex factionIndex,int radiusClass,int traversalClass,
+           const WindowMiddle *around = nullptr)
 {
   s.usable = false;
   s.hasCandidate = false;
@@ -404,6 +468,11 @@ bool Build(ReachState &s,FactionRuntimeIndex factionIndex,int radiusClass,int tr
   radius += AI_BASE_REACH_MARGIN_Q12;
   if (radius < AI_BASE_REACH_MIN_RADIUS_Q12) radius = AI_BASE_REACH_MIN_RADIUS_Q12;
   if (radius > AI_BASE_REACH_MAX_RADIUS_Q12) radius = AI_BASE_REACH_MAX_RADIUS_Q12;
+  if (around != nullptr) {
+    s.centreX = around->x;
+    s.centreY = around->y;
+    radius = AI_BASE_REACH_MIN_RADIUS_Q12;
+  }
   s.radius = radius;
   /* the rectangle of scratch cells around the disc (the projection is affine: the corners bound it) */
   int rowMin = INT32_MAX;
@@ -471,6 +540,9 @@ bool Build(ReachState &s,FactionRuntimeIndex factionIndex,int radiusClass,int tr
       s.open[index] = 1;
       if (distance >= innerRim) s.seeds.push_back(index);
     }
+  }
+  if (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY && !s.seeds.empty()) {
+    KeepSeedsLeadingOn(s,blockingMask,innerRim);
   }
   s.natural.clear();
   FillNatural(s);
@@ -870,13 +942,42 @@ int Freed(ReachState &s,ModelRuntimeSlot *removed,const std::vector<Target> &tar
 /* A new unit that stands in its factory's door for good: the ground before the door is as narrow as another building
    or a cliff left it, and the circles of the two overlap, so no way out is ever found (factories the mission puts side
    by side; test of 29.12.2026: hansolo 23, Lucas 02 and 03 - the factory then built nothing more all game). After
-   eight tries (about half a minute) the unit is set on the nearest free ground with a way out, at most six fields from
+   eight tries (about half a minute) the unit is set on the nearest free ground with a way out, at most eight fields from
    its place. */
 constexpr uint32_t AI_BASE_REACH_DOOR_TRIES = 8;
-constexpr int64_t AI_BASE_REACH_DOOR_LIFT_Q12 = 6 * (int64_t)Q12_ONE;
+/* at a door that has held a unit before */
+constexpr uint32_t AI_BASE_REACH_DOOR_TRIES_AGAIN = 2;
+constexpr uint32_t AI_BASE_REACH_DOOR_LOOK_TICKS = 5 * 20;
+constexpr int64_t AI_BASE_REACH_DOOR_LIFT_Q12 = 8 * (int64_t)Q12_ONE;
+
+struct HeldDoor {
+  Q12 x;
+  Q12 y;
+};
+HeldDoor s_heldDoors[8][4];
+int s_heldDoorNext[8];
+uint32_t s_heldDoorLook[8];
+
+bool HeldBefore(FactionRuntimeIndex factionIndex,Q12 x,Q12 y)
+{
+  for (const HeldDoor &door : s_heldDoors[factionIndex]) {
+    if (door.x != 0 && DistanceSquared(door.x,door.y,x,y) <= (int64_t)Q12_ONE * Q12_ONE) return true;
+  }
+  return false;
+}
 
 void LiftOutOfDoors(FactionRuntimeIndex factionIndex)
 {
+  const uint32_t now = AiImproved_GameTicks();
+  uint32_t &look = s_heldDoorLook[factionIndex];
+  if (now < look) { /* a new session */
+    look = 0;
+    memset(s_heldDoors[factionIndex],0,sizeof s_heldDoors[factionIndex]);
+  }
+  if (look != 0 && now - look < AI_BASE_REACH_DOOR_LOOK_TICKS) {
+    return;
+  }
+  look = now == 0 ? 1 : now;
   if (g_InGameRuntimeRoot == nullptr) {
     return;
   }
@@ -888,15 +989,19 @@ void LiftOutOfDoors(FactionRuntimeIndex factionIndex)
     if (unitModel == nullptr) continue;
     ModelDefinition *definition = unitModel->definitionOrSavedId.runtimeDefinition;
     if (definition == nullptr || definition->targetClassIndex == 5 ||
-        ArmyEvade_FactoryExitRetries(unit) < AI_BASE_REACH_DOOR_TRIES) continue;
-    const int radiusClass = (int)definition->footprintRadiusClass;
-    const int traversalClass = (int)definition->terrainTraversalClass;
-    if (radiusClass < 0 || radiusClass > 7 || traversalClass < 1 || traversalClass > 6 ||
-        !Build(s_scratchState,factionIndex,radiusClass,traversalClass)) continue;
-    const ReachState &s = s_scratchState;
+        ArmyEvade_FactoryExitRetries(unit) < AI_BASE_REACH_DOOR_TRIES_AGAIN) continue;
     ModelRuntimeNode *node = unit->modelNodeRuntime;
     const Q12 fromX = (node->worldTransform).translation.x;
     const Q12 fromY = (node->worldTransform).translation.y;
+    const bool heldBefore = HeldBefore(factionIndex,fromX,fromY);
+    if (!heldBefore && ArmyEvade_FactoryExitRetries(unit) < AI_BASE_REACH_DOOR_TRIES) continue;
+    /* the factory may stand far from the headquarters: the window around its door */
+    const WindowMiddle middle = {fromX,fromY};
+    const int radiusClass = (int)definition->footprintRadiusClass;
+    const int traversalClass = (int)definition->terrainTraversalClass;
+    if (radiusClass < 0 || radiusClass > 7 || traversalClass < 1 || traversalClass > 6 ||
+        !Build(s_scratchState,factionIndex,radiusClass,traversalClass,&middle)) continue;
+    const ReachState &s = s_scratchState;
     std::vector<std::pair<int64_t,int>> cells;
     for (int index = 0; index < s.rows * s.cols; index++) {
       if (s.open[index] == 0 || s.before[index] == 0) continue;
@@ -924,6 +1029,9 @@ void LiftOutOfDoors(FactionRuntimeIndex factionIndex)
                      "bei %d/%d gestellt",(int)factionIndex,(unsigned)unit->armyAssetId,fromX / Q12_ONE,fromY / Q12_ONE,
                      x / Q12_ONE,y / Q12_ONE);
       lifted = true;
+      if (!heldBefore) {
+        s_heldDoors[factionIndex][s_heldDoorNext[factionIndex]++ & 3] = HeldDoor{fromX,fromY};
+      }
       break;
     }
     if (!lifted) {
@@ -940,6 +1048,7 @@ void AiBaseReach_FreeShutIn(FactionRuntimeIndex factionIndex)
   if (factionIndex < 1 || factionIndex > 7) {
     return;
   }
+  LiftOutOfDoors(factionIndex);
   const uint32_t now = AiImproved_GameTicks();
   uint32_t &last = s_rescueLastTick[factionIndex];
   if (now < last) {
@@ -951,7 +1060,6 @@ void AiBaseReach_FreeShutIn(FactionRuntimeIndex factionIndex)
     return;
   }
   last = now == 0 ? 1 : now;
-  LiftOutOfDoors(factionIndex);
   ReachState &s = s_scratchState;
   if (!Build(s,factionIndex,AI_BASE_REACH_CLASS_CORE,AI_BASE_REACH_TRAVERSAL_CLASS)) {
     s_rescueStreak[factionIndex] = 0;
