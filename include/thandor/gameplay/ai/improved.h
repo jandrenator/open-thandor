@@ -504,8 +504,11 @@ bool AiImproved_PioneerSiteFailed(const AiImprovedPioneerMemory *memory,Q12 worl
 /* Purchase limit: own units (workspace 01) must be below this count (the original tests < 11). */
 uint32_t AiImproved_ArmyUnitLimit();
 /* Levels 8 to 10: only a few repeated route plans of AI units per simulation step, the others wait one step. True:
-   this one waits. Counts the call. */
-bool AiImproved_RouteRetryMustWait(int factionIndex);
+   this one waits. Counts the call. A unit that was only pushed a little since its last plan waits its pause as well. */
+bool AiImproved_RouteRetryMustWait(int factionIndex,int slotIndex,Q12 worldX,Q12 worldY);
+/* Levels 8 to 10: the pause before the next repeated plan of an AI unit that has not got away since the last ones: twice,
+   then three times as long. The other units and levels: the game's pause. */
+int AiImproved_RouteRetryPause(int factionIndex,int slotIndex,Q12 worldX,Q12 worldY);
 
 /* From level 4 on: with a full Xenite storage the idle factories get a unit of their own
    (AiArmyCandidate_AddIdleFactoryAssets). False below level 4 and in a network game. */

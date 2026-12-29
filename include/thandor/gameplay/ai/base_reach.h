@@ -56,6 +56,13 @@ bool AiBaseReach_PointHasWayOut(Q12 worldX,Q12 worldY);
    to two fields inside a cliff or a building) */
 bool AiBaseReach_PointIsOpen(Q12 worldX,Q12 worldY);
 
+/* The water around a harbour's place, for the widest ship: false when it cannot be judged. WaterAhead: how many fields
+   (0..6) straight out of a harbour door at this place a ship can swim, with a way out. Needs PrepareWater first. */
+bool AiBaseReach_PrepareWater(FactionRuntimeIndex factionIndex,Q12 worldX,Q12 worldY);
+/* Water for ships within the base window (looked at once a minute): without it a harbour is not worth its Xenit. */
+bool AiBaseReach_BaseHasWater(FactionRuntimeIndex factionIndex);
+int AiBaseReach_WaterAhead(Q12 worldX,Q12 worldY,Q12 doorX,Q12 doorY);
+
 /* Protocol (status line): how many of the faction's ground units stand in the base window on ground without the
    way out (each with its own radius and traversal class), and how many factory doors open onto such ground
    (class 2). */

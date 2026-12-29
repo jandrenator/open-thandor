@@ -721,6 +721,51 @@ bool AiBaseReach_PointIsOpen(Q12 worldX,Q12 worldY)
   return s.open[index] != 0 && !InCandidate(s,index) && (s.hasCandidate ? s.after[index] : s.before[index]) != 0;
 }
 
+/* the widest ship's footprint radius class (ARM 280 to 285; the smaller ones have 4 and 6) */
+static constexpr int AI_BASE_REACH_SHIP_RADIUS_CLASS = 7;
+static ReachState s_waterState;
+
+bool AiBaseReach_PrepareWater(FactionRuntimeIndex factionIndex,Q12 worldX,Q12 worldY)
+{
+  const WindowMiddle middle = {worldX,worldY};
+  return Build(s_waterState,factionIndex,AI_BASE_REACH_SHIP_RADIUS_CLASS,0,&middle);
+}
+
+bool AiBaseReach_BaseHasWater(FactionRuntimeIndex factionIndex)
+{
+  static uint32_t s_lookedAt[8];
+  static bool s_water[8];
+  const uint32_t now = AiImproved_GameTicks() == 0 ? 1 : AiImproved_GameTicks();
+  uint32_t &looked = s_lookedAt[factionIndex & 7];
+  if (looked == 0 || now < looked || now - looked >= 60 * 20) {
+    looked = now;
+    s_water[factionIndex & 7] = Build(s_waterState,factionIndex,AI_BASE_REACH_SHIP_RADIUS_CLASS,0) &&
+                                s_waterState.beforeCount >= AI_BASE_REACH_MIN_OUTSIDE_CELLS;
+  }
+  return s_water[factionIndex & 7];
+}
+
+int AiBaseReach_WaterAhead(Q12 worldX,Q12 worldY,Q12 doorX,Q12 doorY)
+{
+  const ReachState &s = s_waterState;
+  const int64_t outX = (int64_t)doorX - worldX;
+  const int64_t outY = (int64_t)doorY - worldY;
+  const int64_t outLength = (int64_t)FixedMath_Length2((int32_t)outX,(int32_t)outY);
+  int free = 0;
+  if (!s.usable || outLength <= 0) return 0;
+  for (int64_t unit = 0; unit <= 5; unit++) {
+    int row;
+    int column;
+    WorldToScratch((Q12)(doorX + outX * unit * Q12_ONE / outLength),(Q12)(doorY + outY * unit * Q12_ONE / outLength),
+                   &row,&column);
+    row -= s.row0;
+    column -= s.col0;
+    if (row < 0 || column < 0 || row >= s.rows || column >= s.cols || s.before[row * s.cols + column] == 0) break;
+    free++;
+  }
+  return free;
+}
+
 void AiBaseReach_CountEnclosed(FactionRuntimeIndex factionIndex,uint32_t *outUnits,uint32_t *outDoors)
 {
   *outUnits = 0;
@@ -981,7 +1026,8 @@ bool SetOnFreeGround(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *unit,int6
   const int radiusClass = (int)definition->footprintRadiusClass;
   const int traversalClass = (int)definition->terrainTraversalClass;
   *outLooked = 0;
-  if (radiusClass < 0 || radiusClass > 7 || traversalClass < 1 || traversalClass > 6 ||
+  /* class 0: ships - the harbours of Nimm 2 04 and Lucas 01 were shut all game (level 10, 29.12.2026) */
+  if (radiusClass < 0 || radiusClass > 7 || traversalClass < 0 || traversalClass > 6 ||
       !Build(s_scratchState,factionIndex,radiusClass,traversalClass,&middle)) {
     return false;
   }

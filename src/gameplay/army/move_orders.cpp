@@ -668,13 +668,15 @@ bool ArmyRuntime_UpdateMovementAndWaypoints
       if (!Pathing_Improved() && OwnDrive_TestArrived(movementRuntime,outWorldXQ12,outWorldYQ12)) {
         return true;
       }
-      if (AiImproved_RouteRetryMustWait((int)movementRuntime->factionIndex)) {
+      const int retrySlot = (int)(ModelView_Cast<ArmyRuntimeSlot>(movementRuntime) - g_ArmyRuntimeSlots);
+      if (AiImproved_RouteRetryMustWait((int)movementRuntime->factionIndex,retrySlot,modelWorldX,modelWorldY)) {
         movementRuntime->movementStateFlags = movementRuntime->movementStateFlags | ARMY_MOVEMENT_ROUTE_POINT_REACHED;
         *outWorldYQ12 = movementRuntime->movementWorldYQ12;
         *outWorldXQ12 = movementRuntime->movementWorldXQ12;
         return false;
       }
-      movementRuntime->retryCountdown = ARMY_MOVEMENT_RETRY_TICKS;
+      movementRuntime->retryCountdown = (uint32_t)AiImproved_RouteRetryPause(
+          (int)movementRuntime->factionIndex,retrySlot,modelWorldX,modelWorldY);
       movementRuntime->lastCheckedWorldXQ12 = modelWorldX;
       movementRuntime->lastCheckedWorldYQ12 = modelWorldY;
       DebugHook_ProfileEnter(DEBUG_PROFILE_PLAN_RETRY);

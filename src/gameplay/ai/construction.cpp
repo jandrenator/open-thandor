@@ -682,7 +682,7 @@ static void AiConstruction_DoorForHeading(ModelDefinition *definition,uint32_t h
      do not count: in a narrow base the building at the end of a corridor cuts off the ground behind it;
    - a factory needs a heading whose door has the way out: in the first two steps for its widest vehicle (light
      factory class 2, walker and glider factory 3, tank factory 5 for the Goliath), later for class 2. The headings
-     that pass are kept for AiConstruction_PlacementHeading. Harbour and airport have no door rule.
+     that pass are kept for AiConstruction_PlacementHeading. The harbour: AiConstruction_HarbourHeadings; the airport has no door rule.
    The size of a cut-off part is a preference like the lanes (the last step, the original's choice, does not ask).
    The doors and the units are a law in every step: in the user's game and in the test runs the last step was the
    one that shut the factory door in (faction 5 of Massiver Angriff: a lab in front of the light factory, 30 units
@@ -785,6 +785,27 @@ static int AiConstruction_DoorOpenness(Q12 worldX,Q12 worldY,Q12 doorX,Q12 doorY
   return open;
 }
 
+
+/* The harbour's headings with this many fields of water straight out of the door that a ship can use; none without
+   enough water around (the last resort still takes any place). Until 29.12.2026 the harbour had no door rule and its door was turned to the most open LAND
+   (Nimm 2 04 and Lucas 01: no ship ever came out). */
+static uint32_t AiConstruction_HarbourHeadings(ModelDefinition *definition,FactionRuntimeIndex factionIndex,
+                                               Q12 worldX,Q12 worldY,int fields)
+{
+  if (!AiBaseReach_PrepareWater(factionIndex,worldX,worldY)) {
+    return 0;
+  }
+  uint32_t mask = 0;
+  for (int step = 0; step < AI_CONSTRUCTION_HEADING_STEPS; step++) {
+    const uint32_t heading = (uint32_t)((step * FIXED_ANGLE16_FULL_TURN) / AI_CONSTRUCTION_HEADING_STEPS) &
+                             FIXED_ANGLE16_MASK;
+    Q12 doorX;
+    Q12 doorY;
+    AiConstruction_DoorForHeading(definition,heading,worldX,worldY,&doorX,&doorY);
+    if (AiBaseReach_WaterAhead(worldX,worldY,doorX,doorY) >= fields) mask |= 1u << step;
+  }
+  return mask;
+}
 
 /* v17v (bauplatz_streng): how long a building of the faction has looked for a strict place. The first call starts
    the clock; true once a factory waited three minutes, another building one minute. The clock stops when the
@@ -1068,6 +1089,15 @@ static bool AiConstruction_KeepsWayOut(PckArmyAssetIdCatalog armyAssetId,Faction
     return false;
   }
   int doorClass = AiConstruction_DoorClass(armyAssetId);
+  if (armyAssetId == ARM_0305_BUILDING_MDL0317 && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING) {
+    const uint32_t waterMask = AiConstruction_HarbourHeadings(definition,factionIndex,worldX,worldY,countSize ? 4 : 2);
+    if (waterMask == 0) {
+      g_AiConstructionWayOutRejects++;
+      return false;
+    }
+    *outDoorMask = waterMask;
+    return true;
+  }
   if (doorClass < 0) {
     return true;
   }
@@ -1179,6 +1209,9 @@ static uint32_t AiConstruction_LastResortDoorMask(PckArmyAssetIdCatalog armyAsse
   AiBaseReach_Prepare(factionIndex,AI_BASE_REACH_CLASS_CORE);
   *outKeepsGround = AiBaseReach_CandidateKeepsGround(worldX,worldY,definition->footprintRadius,
                                                      AI_BASE_REACH_CLASS_CORE,false);
+  if (armyAssetId == ARM_0305_BUILDING_MDL0317 && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING) {
+    return AiConstruction_HarbourHeadings(definition,factionIndex,worldX,worldY,2);
+  }
   if (AiConstruction_DoorClass(armyAssetId) < 0) {
     return UINT32_MAX;
   }
@@ -1633,6 +1666,9 @@ static uint32_t AiConstruction_PlacementHeading(FieldGridCell *cell,PckArmyAsset
     AiBaseReach_Prepare(factionIndex,AI_BASE_REACH_CLASS_CORE);
     AiBaseReach_CandidateKeepsGround(cell->worldX,cell->worldY,definition->footprintRadius,AI_BASE_REACH_CLASS_CORE,false);
   }
+  const bool harbour = armyAssetId == ARM_0305_BUILDING_MDL0317 && AiImproved_IsActive() &&
+                       AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING && AiImproved_IsAiFaction(factionIndex) &&
+                       AiBaseReach_PrepareWater(factionIndex,cell->worldX,cell->worldY);
   /* first only headings whose door keeps away from the free deposits (the original gives up a deposit with a
      factory door within 2.0 of it), then, when none passes, any heading */
   for (int depositPass = 0; depositPass < 2 && bestDistance < 0; depositPass++) {
@@ -1656,6 +1692,7 @@ static uint32_t AiConstruction_PlacementHeading(FieldGridCell *cell,PckArmyAsset
           openness += 2 * AiConstruction_DoorBreadth(cell->worldX,cell->worldY,doorX,doorY) +
                       AiConstruction_DoorTowardRoute((int)factionIndex,cell->worldX,cell->worldY,doorX,doorY);
         }
+        if (harbour) openness = AiBaseReach_WaterAhead(cell->worldX,cell->worldY,doorX,doorY);
         distance = (int64_t)openness * ((int64_t)1 << 50) + (distance >> 8);
       }
       if (distance <= bestDistance) {
@@ -1679,6 +1716,11 @@ static uint32_t AiConstruction_PlacementHeading(FieldGridCell *cell,PckArmyAsset
     Q12 doorX;
     Q12 doorY;
     AiConstruction_DoorForHeading(definition,bestHeading,cell->worldX,cell->worldY,&doorX,&doorY);
+    if (harbour) {
+      AiImproved_Log("Partei %d: Hafentor zeigt nach %d/%d, davor %d von 6 Feldern Wasser",factionIndex,doorX / Q12_ONE,
+                     doorY / Q12_ONE,AiBaseReach_WaterAhead(cell->worldX,cell->worldY,doorX,doorY));
+      return bestHeading;
+    }
     AiImproved_Log("Partei %d: Tor von ARM %u zeigt nach %d/%d, davor %d von %d Feldern frei und eben, Breite %d von %d",factionIndex,
                    (uint32_t)armyAssetId,doorX / Q12_ONE,doorY / Q12_ONE,
                    AiConstruction_DoorOpenness(cell->worldX,cell->worldY,doorX,doorY),AI_CONSTRUCTION_DOOR_LOOK_UNITS,

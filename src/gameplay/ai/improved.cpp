@@ -3125,9 +3125,18 @@ static AiImprovedGarrison g_AiImprovedGarrisons[8];
 
 static bool g_AiImprovedStartResearchGiven = false; /* AiImproved_GiveStartResearch ran in this session */
 
+struct AiImprovedRetryMemory {
+  Q12 x;
+  Q12 y;
+  uint32_t tick;  /* of the last repeated plan */
+  uint32_t count; /* plans at this place, at most 3; 0: none */
+};
+static AiImprovedRetryMemory s_AiImprovedRetries[ARMY_RUNTIME_SLOT_COUNT];
+
 void AiImproved_OnSessionStart(bool loadedFromSave)
 {
   g_AiImprovedStartResearchGiven = false;
+  memset(s_AiImprovedRetries,0,sizeof s_AiImprovedRetries);
   /* the entity lists of the last planning pass belong to the previous session's pools */
   AiPlanning_ClearFactionWorkspaces();
   AiImproved_LoadSettings();
@@ -6927,18 +6936,44 @@ static bool AiImproved_AllArmiesLarge()
   return s_large;
 }
 
-bool AiImproved_RouteRetryMustWait(int factionIndex)
+bool AiImproved_RouteRetryMustWait(int factionIndex,int slotIndex,Q12 worldX,Q12 worldY)
 {
   static constexpr uint32_t RETRIES_PER_STEP = 4;
   static uint32_t s_tick = UINT32_MAX;
   static uint32_t s_retries = 0;
   if (AiImproved_Level() <= AI_IMPROVED_LEVEL_HELL || !AiImproved_IsAiFaction(factionIndex)) return false;
   const uint32_t tick = AiImproved_GameTicks();
+  static const bool s_off = getenv("OPEN_THANDOR_AI_NO_RETRY_PAUSE") != nullptr; /* test aid */
+  if (!s_off && slotIndex >= 0 && slotIndex < ARMY_RUNTIME_SLOT_COUNT) {
+    /* in a jam the units push each other a little; the game then planned anew in every step - most of the four plans
+       of a step went to them (Nimm 2 03, level 10: a quarter of the whole time) */
+    const AiImprovedRetryMemory &memory = s_AiImprovedRetries[slotIndex];
+    const int64_t near = Q12_ONE / 2;
+    if (memory.count != 0 && tick - memory.tick < ARMY_MOVEMENT_RETRY_TICKS * memory.count &&
+        AiImproved_DistanceSquaredQ12(memory.x,memory.y,worldX,worldY) <= near * near) return true;
+  }
   if (s_tick != tick) {
     s_tick = tick;
     s_retries = 0;
   }
   return ++s_retries > RETRIES_PER_STEP;
+}
+
+int AiImproved_RouteRetryPause(int factionIndex,int slotIndex,Q12 worldX,Q12 worldY)
+{
+  static const bool s_off = getenv("OPEN_THANDOR_AI_NO_RETRY_PAUSE") != nullptr; /* test aid */
+  if (s_off || AiImproved_Level() <= AI_IMPROVED_LEVEL_HELL || !AiImproved_IsAiFaction(factionIndex) || slotIndex < 0 ||
+      slotIndex >= ARMY_RUNTIME_SLOT_COUNT) return ARMY_MOVEMENT_RETRY_TICKS;
+  AiImprovedRetryMemory &memory = s_AiImprovedRetries[slotIndex];
+  const int64_t near = Q12_ONE / 2;
+  if (AiImproved_DistanceSquaredQ12(memory.x,memory.y,worldX,worldY) > near * near) {
+    memory.x = worldX;
+    memory.y = worldY;
+    memory.count = 0;
+  }
+  if (memory.count < 3) memory.count++;
+  memory.tick = AiImproved_GameTicks();
+  return ARMY_MOVEMENT_RETRY_TICKS * (int)memory.count;
 }
 
 uint32_t AiImproved_StructureListCapacity()
@@ -13225,6 +13260,9 @@ void AiImproved_FilterModuleCandidates(FactionRuntimeIndex factionIndex)
     for (uint32_t id = AI_IMPROVED_AIRCRAFT_FIRST_ASSET; id <= AI_IMPROVED_AIRCRAFT_LAST_ASSET; id++) {
       removed += AiImproved_RemoveCandidates(id);
     }
+  }
+  if (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING && !AiBaseReach_BaseHasWater(factionIndex)) {
+    removed += AiImproved_RemoveCandidates(ARM_0305_BUILDING_MDL0317);
   }
   if (!AiImproved_Module(AI_MODULE_SPECIAL_LAB)) removed += AiImproved_RemoveCandidates(ARM_0320_BUILDING_MDL0311);
   if (!AiImproved_Module(AI_MODULE_LASER_COILS)) removed += AiImproved_RemoveCandidates(ARM_0345_BUILDING_MDL0315);
