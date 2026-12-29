@@ -225,6 +225,9 @@ int AiImproved_ConfiguredLevel();
 bool AiMods_Value(int mod,const char *key,char *out,size_t size);
 bool AiMods_SetValue(int mod,const char *key,const char *value);
 bool AiImproved_WaitActive();
+/* ki.ini "stau_durchfahren" (gameplay/army/jam_pass.h) and "reparatur_vorfahrt" (gameplay/army/lines.h) */
+bool AiImproved_JamPassActive();
+bool AiImproved_RepairFirstActive();
 bool AiImproved_ArriveActive();
 bool AiImproved_GliderActive();
 /* The two factions are different and friendly or allied toward each other, with the switch on. */

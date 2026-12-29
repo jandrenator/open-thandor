@@ -266,6 +266,12 @@ Gespeichert in thandor.ini, Abschnitt [ki]. Nur in der eigenen Ausgabe (nicht in
       der Turm gebaut werden kann (hoechstens 3 Minuten nach dem letzten Warten), dann kehrt sie in den
       normalen Dienst zurueck. Immer nur eine Wache je Partei. Ab Stufe 2.
 
+    Armee hinter der Engstelle sammeln   [sammeln_draussen, ab Werk an]
+      Draussen sammeln (nur mit sammelpunkt_einheiten = an, ab Stufe 5): liegt die Basis der KI hinter einer
+      Engstelle, fahren drei von vier neuen oder reparierten Einheiten gleich hindurch und sammeln sich
+      dahinter, abseits vom Weg und weit genug von Gegnern. Die vierte bleibt als Wache in der Basis. an
+      oder aus.
+
     Neue Einheiten zum Sammelplatz   [sammelpunkt_einheiten, ab Werk an]
       Sammelpunkt mit Einheiten (seit 18n, nur mit sammelplatz = an): jede neue Kampfeinheit der KI faehrt
       einmal auf den Sammelplatz vor dem HQ, jede auf einen eigenen Platz, statt vor dem Fabriktor stehen zu
@@ -376,6 +382,17 @@ Datei mods\wegfindung.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
     Gleiter behalten ihr Tempo   [gleiter, ab Werk an]
       Gleiter: an = ein Gleiter behaelt an jedem Wegpunkt seine Geschwindigkeit, wenn sich die Richtung wenig
       aendert (im Original bremst er an jedem Punkt auf 0). an oder aus.
+
+    KI-Einheiten im Stau fahren durch   [stau_durchfahren, ab Werk an]
+      Stau durchfahren: an = steht eine Einheit der KI 15 Sekunden im Stau, faehrt sie durch die eigenen
+      Einheiten ihrer Partei hindurch, nie durch fremde, durch Gebaeude oder durch Gelaende. Deine Einheiten
+      fahren wie bisher. an oder aus.
+
+    KI: Vorfahrt zur Reparatur   [reparatur_vorfahrt, ab Werk an]
+      Vorfahrt zur Reparatur (nur mit hintereinander = an): beschaedigte Einheiten der KI auf dem Rueckzug
+      haben in einer Engstelle Vorfahrt, der eigene Gegenverkehr wartet davor. Hoechstens drei fahren
+      zugleich durch, die anderen warten draussen. Wird die Basis angegriffen, gilt die Grenze nicht. an
+      oder aus.
 
     Hinter fahrenden Einheiten kurz warten   [warten, ab Werk an]
       Warten: an = faehrt ein Fahrzeug auf eine eigene oder verbuendete Einheit auf, die gerade faehrt, wartet

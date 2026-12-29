@@ -49,6 +49,10 @@ bool AiMapSites_BuildingAllowed(PckArmyAssetIdCatalog armyAssetId,Q12 worldX,Q12
 bool AiMapSites_HasWallPlan(FactionRuntimeIndex factionIndex);
 /* v17q: distance (Q12) from the field at the point to the nearest route of the map file (the faction's own routes
    and the shared ones); INT64_MAX without a map file or for a point off the grid. */
+/* The point of the faction's routes (and the shared ones) nearest to a point, at most reachQ12 away; false when there
+   is none. Scans the whole map: keep the answer. */
+bool AiMapSites_NearestRoutePoint(Q12 worldX,Q12 worldY,FactionRuntimeIndex factionIndex,int64_t reachQ12,Q12 *outX,
+                                  Q12 *outY);
 int64_t AiMapSites_RouteDistanceAt(Q12 worldX,Q12 worldY,FactionRuntimeIndex factionIndex);
 
 /* The next wall piece of the faction's chosen rows that can be placed now. types lists the wall assets the faction

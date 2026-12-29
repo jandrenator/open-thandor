@@ -26,6 +26,7 @@
 #include <thandor/core/settings/original_mode.h>
 #include <thandor/core/settings/persistent.h>
 #include <thandor/gameplay/army/evade.h>
+#include <thandor/gameplay/army/lines.h>
 #include <thandor/gameplay/sandbox/sandbox.h>
 #include <thandor/gameplay/session/enemy_side.h>
 #include <thandor/gameplay/session/tick.h>
@@ -184,6 +185,9 @@ struct AiImprovedSettings {
   /* v17u: the own core of driving (gameplay/army/drive_own.h), single player, never with "Original Thandor" */
   bool curves;              /* kurven: drive on while turning, a curve instead of turning on the spot */
   bool waitFor;             /* warten: a moving own or allied unit in the way is waited for, not planned around */
+  bool jamPass;             /* stau_durchfahren: AI units long in a jam drive through their own (army/jam_pass.h) */
+  bool repairFirst;         /* reparatur_vorfahrt: damaged AI units on the way home go first in narrow sections */
+  bool gatherOutside;       /* sammeln_draussen: three of four new units gather beyond the first narrow section */
   bool arrive;              /* ankommen: next to a target friendlies occupy the unit has arrived */
   bool glider;              /* gleiter: a glider keeps its speed at a route point when the direction stays */
   bool spacing;         /* v17j: keep a gap to the unit ahead in narrow places (ArmyEvade_HoldForUnitAhead) */
@@ -307,6 +311,9 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     true,                       /* column */
     true,                       /* curves */
     true,                       /* waitFor */
+    true,                       /* jamPass */
+    true,                       /* repairFirst */
+    true,                       /* gatherOutside */
     true,                       /* arrive */
     true,                       /* glider */
     false,                      /* spacing: off by default, did not help in the Sumpfland test of 19.11.2026 */
@@ -701,6 +708,15 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"warten")) {
     if (AiImproved_ParseBool(value,&flag)) settings->waitFor = flag;
+  }
+  else if (!strcmp(key,"stau_durchfahren")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->jamPass = flag;
+  }
+  else if (!strcmp(key,"reparatur_vorfahrt")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->repairFirst = flag;
+  }
+  else if (!strcmp(key,"sammeln_draussen")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->gatherOutside = flag;
   }
   else if (!strcmp(key,"ankommen")) {
     if (AiImproved_ParseBool(value,&flag)) settings->arrive = flag;
@@ -1675,6 +1691,9 @@ void AiImproved_LoadSettings()
     settings.friendlyFire = 0;
     settings.pathChoice = 0;
     settings.waitFor = false;
+    settings.jamPass = false;
+    settings.repairFirst = false;
+    settings.gatherOutside = false;
     settings.arrive = false;
     settings.glider = false;
     settings.spacing = false;
@@ -1989,6 +2008,23 @@ bool AiImproved_WaitActive()
   return AiImproved_SinglePlayer() && AiImproved_Settings().waitFor && !OriginalMode_IsOn();
 }
 
+/* test aid: a run without the rules against jams of 29.12.2026, to compare */
+static bool AiImproved_JamRulesOff()
+{
+  static const bool s_off = getenv("OPEN_THANDOR_AI_NO_JAM_RULES") != nullptr;
+  return s_off;
+}
+
+bool AiImproved_JamPassActive()
+{
+  return AiImproved_SinglePlayer() && AiImproved_Settings().jamPass && !AiImproved_JamRulesOff() && !OriginalMode_IsOn();
+}
+
+bool AiImproved_RepairFirstActive()
+{
+  return AiImproved_SinglePlayer() && AiImproved_Settings().repairFirst && !AiImproved_JamRulesOff() && !OriginalMode_IsOn();
+}
+
 bool AiImproved_ArriveActive()
 {
   return AiImproved_SinglePlayer() && AiImproved_Settings().arrive && !OriginalMode_IsOn();
@@ -2124,6 +2160,7 @@ static constexpr int AI_IMPROVED_REPAIR_IGNORED = 8;
 struct AiImprovedUnitMemory {
   uint32_t valid;
   uint32_t rallyDue;   /* v18n sammelpunkt_einheiten: a new unit, not yet sent to the gathering place */
+  uint32_t underRepair; /* it waited at home for its self repair and drives out again afterwards (rallyDue) */
   uint32_t lastShooterClassPlusOne; /* v18n konter_verluste: the target class (pressure channel) of its last shooter */
   uint32_t escortOrderTick;         /* v18n geleitschutz: its last drive order as escort */
   uint32_t dropShapeTick;           /* v18o tropfenform_ausfahren: when it was last sent out of a drop shape */
@@ -3388,6 +3425,9 @@ void AiImproved_OnArmyCreated(ArmyRuntimeSlot *armyRuntime)
   if (index >= 0) {
     memset(&g_AiImprovedUnitMemory[index],0,sizeof g_AiImprovedUnitMemory[index]);
     AiImproved_ForgetFactionTarget(index);
+    /* valid at once: the first use of an entry that is not clears it, so until 29.12.2026 no unit ever knew that it
+       was new and none drove to a gathering place */
+    g_AiImprovedUnitMemory[index].valid = 1;
     /* units of the map's start are not new */
     g_AiImprovedUnitMemory[index].rallyDue = AiImproved_GameTicks() != 0 ? 1u : 0u;
   }
@@ -3972,6 +4012,23 @@ static void AiImproved_LogStuckUnits()
     return;
   }
   g_AiImprovedPathLogTick = now == 0 ? 1 : now;
+  /* the share of the driving units that stand in a jam, averaged over five minutes: what a rule against jams changes
+     shows here, not in the number of single messages (a unit that gets free may report again elsewhere) */
+  static uint32_t s_driving[8];
+  static uint32_t s_standing[8];
+  static uint32_t s_shareTick = 0;
+  if (now < s_shareTick) s_shareTick = 0; /* a new level */
+  if (now - s_shareTick >= 5u * 60u * AI_IMPROVED_TICKS_PER_SECOND) {
+    for (int faction = 1; faction < 8; faction++) {
+      if (s_driving[faction] != 0) {
+        AiImproved_LogPath("Stauanteil Partei %d: %u von 100 fahrenden Einheiten standen fest (%u von %u Proben)",faction,
+                           s_standing[faction] * 100 / s_driving[faction],s_standing[faction],s_driving[faction]);
+      }
+      s_driving[faction] = 0;
+      s_standing[faction] = 0;
+    }
+    s_shareTick = now;
+  }
   for (WorldOwnerListNode *node = g_InGameRuntimeRoot->worldRuntime.ownerListHead; node != nullptr;
        node = node->nextNode) {
     if (node->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) continue;
@@ -3993,6 +4050,7 @@ static void AiImproved_LogStuckUnits()
       memory->pathLogStuckLogged = 0;
       continue;
     }
+    s_driving[army->factionIndex & 7]++;
     int64_t moved = AiImproved_ManhattanQ12(unitX,unitY,memory->pathLogX,memory->pathLogY);
     if (memory->pathLogSinceTick == 0 || moved > Q12_ONE) {
       memory->pathLogX = unitX;
@@ -4001,6 +4059,7 @@ static void AiImproved_LogStuckUnits()
       memory->pathLogStuckLogged = 0;
       continue;
     }
+    if ((uint32_t)(now - memory->pathLogSinceTick) >= AI_IMPROVED_STUCK_TICKS) s_standing[army->factionIndex & 7]++;
     if (memory->pathLogStuckLogged != 0 ||
         (uint32_t)(now - memory->pathLogSinceTick) < AI_IMPROVED_STUCK_TICKS) {
       continue;
@@ -4283,6 +4342,7 @@ struct AiImprovedGatheringPlace {
   Q12 headquartersY;
 };
 static AiImprovedGatheringPlace g_AiImprovedGathering[8];
+static void AiImproved_ForgetOutsidePlace(int factionIndex);
 /* after giving way the faction chooses again 10 minutes later, when no factory, laboratory or airport waits, with the
    large sites then left (most factories stand by then); at most three places per HQ */
 static constexpr uint8_t AI_IMPROVED_GATHERING_CHOICES = 3;
@@ -4295,6 +4355,7 @@ static void AiImproved_ResetLandMemory()
     g_AiImprovedHadHeadquarters[f] = false;
     g_AiImprovedMainSeedKnown[f] = false;
     g_AiImprovedGathering[f] = AiImprovedGatheringPlace();
+    AiImproved_ForgetOutsidePlace(f);
     g_AiImprovedGatheringLargeBlockedBy[f] = 0;
   }
 }
@@ -7143,6 +7204,11 @@ bool AiImproved_HandleDamagedUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSl
   if ((int)condition >= AI_IMPROVED_REJOIN_CONDITION_Q12) {
     /* repaired (or never badly hit): normal duty */
     if (retreating) AiImproved_SetRetreating(armyRuntime,false);
+    const int slot = AiImproved_SlotIndex(armyRuntime);
+    if (slot >= 0 && g_AiImprovedUnitMemory[slot].underRepair != 0) {
+      g_AiImprovedUnitMemory[slot].underRepair = 0;
+      g_AiImprovedUnitMemory[slot].rallyDue = 1;
+    }
     return false;
   }
   Q12 homeX;
@@ -7157,7 +7223,11 @@ bool AiImproved_HandleDamagedUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSl
   if (AiImproved_ManhattanQ12(unitX,unitY,homeX,homeY) <= AI_IMPROVED_HOME_RADIUS_Q12) {
     /* at home: no new orders until repaired, but it defends the base (the retreat flag is cleared, so its own
        target search runs again) */
-    if (retreating) AiImproved_SetRetreating(armyRuntime,false);
+    if (retreating) {
+      AiImproved_SetRetreating(armyRuntime,false);
+      const int slot = AiImproved_SlotIndex(armyRuntime);
+      if (slot >= 0) g_AiImprovedUnitMemory[slot].underRepair = 1;
+    }
     return true;
   }
   if (retreating) {
@@ -11316,6 +11386,182 @@ bool AiImproved_HandleGarrisonUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeS
 
 /* ---- v18n: new units drive to the gathering place (ki.ini "sammelpunkt_einheiten") ---- */
 
+/* ki.ini "sammeln_draussen" (the user's wish of 29.12.2026), from level 5: a base behind a narrow place gathers its
+   army beyond it. Three of four new units drive out at once, one after the other, the fourth stays as a guard; the
+   attack then starts from outside instead of pushing the whole army through at the same moment. The place lies at
+   least 5 fields beyond the first narrow section of the way to the nearest hostile base, beside the way, with room
+   for the army, and out of the reach of the other side's buildings. */
+struct AiImprovedOutsidePlace {
+  bool tried = false;
+  bool found = false;
+  Q12 x = 0;
+  Q12 y = 0;
+  uint32_t tick = 0;
+  uint32_t units = 0;
+};
+static AiImprovedOutsidePlace g_AiImprovedOutside[8];
+static constexpr uint32_t AI_IMPROVED_OUTSIDE_AGAIN_TICKS = 5 * 60 * AI_IMPROVED_TICKS_PER_SECOND;
+static constexpr int64_t AI_IMPROVED_OUTSIDE_FOE_Q12 = 20 * (int64_t)Q12_ONE;
+
+static void AiImproved_ForgetOutsidePlace(int factionIndex)
+{
+  g_AiImprovedOutside[factionIndex] = AiImprovedOutsidePlace();
+}
+
+static bool AiImproved_OutsideNearFoe(int factionIndex,Q12 x,Q12 y)
+{
+  const int64_t reach = AI_IMPROVED_OUTSIDE_FOE_Q12;
+  for (uint32_t i = 0; i < g_AiImprovedHeadquartersCount; i++) {
+    const int other = g_AiImprovedHeadquartersFaction[i];
+    if (other == factionIndex || g_AiImprovedHeadquartersPioneer[i] || AiImproved_FactionsFriendly(factionIndex,other)) continue;
+    const int64_t dx = (int64_t)g_AiImprovedHeadquartersX[i] - x;
+    const int64_t dy = (int64_t)g_AiImprovedHeadquartersY[i] - y;
+    if (dx * dx + dy * dy < reach * reach) return true;
+  }
+  for (uint32_t i = 0; i < g_AiWorkspace02Count; i++) {
+    ModelRuntimeSlot *hostile = g_AiWorkspace02VisibleHostiles[i].modelRuntime;
+    ArmyRuntimeSlot *army = hostile != nullptr ? hostile->ownerArmyRuntimeOrSavedOffset.armyRuntime : nullptr;
+    if (army == nullptr || army->modelNodeRuntime == nullptr || !AiImproved_IsDefenceBuilding(army->armyAssetId)) continue;
+    const int64_t dx = (int64_t)(army->modelNodeRuntime->worldTransform).translation.x - x;
+    const int64_t dy = (int64_t)(army->modelNodeRuntime->worldTransform).translation.y - y;
+    if (dx * dx + dy * dy < reach * reach) return true;
+  }
+  return false;
+}
+
+static void AiImproved_ChooseOutsidePlace(int factionIndex)
+{
+  AiImprovedOutsidePlace &place = g_AiImprovedOutside[factionIndex];
+  const uint32_t now = AiImproved_GameTicks();
+  if (place.tried && AiImproved_TicksSince(now,place.tick) < (int32_t)AI_IMPROVED_OUTSIDE_AGAIN_TICKS) {
+    return;
+  }
+  const bool before = place.found;
+  const Q12 beforeX = place.x;
+  const Q12 beforeY = place.y;
+  place.tried = true;
+  place.tick = now;
+  place.found = false;
+  int home = -1;
+  for (uint32_t i = 0; i < g_AiImprovedHeadquartersCount; i++) {
+    if (g_AiImprovedHeadquartersFaction[i] == factionIndex && !g_AiImprovedHeadquartersPioneer[i] &&
+        g_AiImprovedHeadquartersSlot[i] != AI_IMPROVED_START_AREA_SLOT &&
+        g_AiImprovedHeadquartersSlot[i] != AI_IMPROVED_LOST_HQ_SLOT &&
+        (home < 0 || g_AiImprovedHeadquartersSlot[i] < g_AiImprovedHeadquartersSlot[home])) {
+      home = (int)i;
+    }
+  }
+  if (home < 0) return;
+  const Q12 homeX = g_AiImprovedHeadquartersX[home];
+  const Q12 homeY = g_AiImprovedHeadquartersY[home];
+  int foe = -1;
+  double nearest = 1e300;
+  for (uint32_t i = 0; i < g_AiImprovedHeadquartersCount; i++) {
+    const int other = g_AiImprovedHeadquartersFaction[i];
+    if (other == factionIndex || g_AiImprovedHeadquartersPioneer[i] || AiImproved_FactionsFriendly(factionIndex,other)) continue;
+    const double dx = (double)g_AiImprovedHeadquartersX[i] - homeX;
+    const double dy = (double)g_AiImprovedHeadquartersY[i] - homeY;
+    if (dx * dx + dy * dy < nearest) {
+      nearest = dx * dx + dy * dy;
+      foe = (int)i;
+    }
+  }
+  Q12 wayX[24];
+  Q12 wayY[24];
+  const int count = foe < 0 ? 0 : Lines_WayBeyondNarrow(homeX,homeY,g_AiImprovedHeadquartersX[foe],
+                                                       g_AiImprovedHeadquartersY[foe],wayX,wayY,24);
+  const FieldGridAsset *grid = g_InGameRuntimeRoot->worldRuntime.fieldGrid;
+  if (count == 0 || grid == nullptr) {
+    if (!before && place.units == 0) {
+      place.units = 1;
+      AiImproved_Log("Partei %d: keine Engstelle vor der Basis mit Platz dahinter, Armee sammelt sich in der Basis",factionIndex);
+    }
+    return;
+  }
+  /* the widest even ground 2 to 7 fields beside that part of the way */
+  double bestScore = -1e300;
+  const uint32_t width = grid->gridWidth;
+  const uint32_t cells = width * grid->gridHeight;
+  const int64_t radius = AI_IMPROVED_GATHERING_RADIUS_Q12;
+  for (uint32_t c = 0; c < cells; c++) {
+    const FieldGridCell *cell = &grid->cells[c];
+    double toWay = 1e300;
+    int step = 0;
+    for (int i = 0; i < count; i++) {
+      const double d = hypot((double)cell->worldX - wayX[i],(double)cell->worldY - wayY[i]) / (double)Q12_ONE;
+      if (d < toWay) {
+        toWay = d;
+        step = i;
+      }
+    }
+    if (toWay < 2.0 || toWay > 7.0 || AiImproved_GatheringField(grid,c) != 0) continue;
+    const int row = (int)(c / width);
+    const int column = (int)(c % width);
+    uint32_t fields = 0;
+    uint32_t even = 0;
+    bool closed = false;
+    for (int r = row - 8; r <= row + 8 && !closed; r++) {
+      for (int col = column - 8; col <= column + 8 && !closed; col++) {
+        if (r < 0 || col < 0 || r >= (int)grid->gridHeight || col >= (int)width) {
+          closed = true;
+          break;
+        }
+        const uint32_t index = (uint32_t)r * width + (uint32_t)col;
+        const int64_t ex = (int64_t)grid->cells[index].worldX - cell->worldX;
+        const int64_t ey = (int64_t)grid->cells[index].worldY - cell->worldY;
+        if (ex * ex + ey * ey > radius * radius) continue;
+        fields++;
+        even += AiImproved_GatheringField(grid,index) == 0 ? 1u : 0u;
+      }
+    }
+    if (closed || even * 10 < fields * 7 || AiImproved_OutsideNearFoe(factionIndex,cell->worldX,cell->worldY)) continue;
+    const double score = 10.0 * even / fields - 0.5 * step - fabs(toWay - 4.0);
+    if (score > bestScore) {
+      bestScore = score;
+      place.found = true;
+      place.x = cell->worldX;
+      place.y = cell->worldY;
+    }
+  }
+  if (!place.found && !before && place.units == 0) {
+    place.units = 1;
+    AiImproved_Log("Partei %d: hinter der Engstelle bei %d/%d kein sicherer ebener Platz, Armee sammelt sich in der Basis",
+                   factionIndex,(int)(wayX[0] / Q12_ONE),(int)(wayY[0] / Q12_ONE));
+  }
+  if (place.found && (!before || place.x != beforeX || place.y != beforeY)) {
+    AiImproved_Log("Partei %d: Armee sammelt sich hinter der Engstelle bei %d/%d (%d Felder vom HQ), jede vierte "
+                   "Einheit bleibt als Wache",factionIndex,(int)(place.x / Q12_ONE),(int)(place.y / Q12_ONE),
+                   (int)(hypot((double)place.x - homeX,(double)place.y - homeY) / (double)Q12_ONE));
+  }
+}
+
+/* sends the unit to the place outside; false: it stays with the place in the base */
+static bool AiImproved_SendOutside(int factionIndex,int index,ArmyRuntimeSlot *armyRuntime)
+{
+  if (!AiImproved_Settings().gatherOutside || AiImproved_JamRulesOff() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY) {
+    return false;
+  }
+  AiImproved_ChooseOutsidePlace(factionIndex);
+  AiImprovedOutsidePlace &place = g_AiImprovedOutside[factionIndex];
+  if (!place.found || g_GameFactionRuntimeImage.records[factionIndex].primaryAnchorCooldown != 0) {
+    return false; /* no such place, or the base is attacked */
+  }
+  if (place.units++ % 4 == 3) {
+    return false; /* the guard */
+  }
+  Q12 spotX = place.x;
+  Q12 spotY = place.y;
+  ModelDefinition *definition = AiImproved_RootDefinition(armyRuntime);
+  if (definition == nullptr || !ArmyFormation_GroupSpot(index % 37,definition,place.x,place.y,&spotX,&spotY)) {
+    spotX = place.x;
+    spotY = place.y;
+  }
+  ArmyRuntime_ResolveCommandTarget(nullptr,armyRuntime);
+  armyRuntime->aiUnitState = AI_UNIT_COMMANDED_STATE;
+  ArmyRuntime_StartRoutedMoveCommand(spotY,spotX,reinterpret_cast<ArmyMovementRuntime *>(armyRuntime)); /* the army slot as its movement view, as in units.cpp */
+  return true;
+}
+
 bool AiImproved_HandleRallyUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *armyRuntime)
 {
   if (!AiImproved_IsActive() || !AiImproved_Module(AI_MODULE_RALLY_UNITS) || factionIndex < 1 || factionIndex > 7 ||
@@ -11335,9 +11581,15 @@ bool AiImproved_HandleRallyUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot
   }
   const AiImprovedGatheringPlace &place = g_AiImprovedGathering[factionIndex];
   const uint32_t assetId = (uint32_t)armyRuntime->armyAssetId;
-  if (!place.found || Any(armyRuntime->aiUnitFlags & AI_UNIT_STATE94_GROUP_ASSIGNED) ||
+  if (Any(armyRuntime->aiUnitFlags & AI_UNIT_STATE94_GROUP_ASSIGNED) ||
       !AiImproved_ArmyArmed(armyRuntime) || assetId == ARM_0050_UNIT_MDL0103 || assetId == ARM_0104_UNIT_MDL0113 ||
       AiImproved_IsScoutAsset(assetId) || AiImproved_IsRepairAsset(assetId) || assetId >= 300) {
+    return false;
+  }
+  if (AiImproved_SendOutside((int)factionIndex,index,armyRuntime)) {
+    return true;
+  }
+  if (!place.found) {
     return false;
   }
   /* a spot of its own in the place: eight around the middle, two units apart */

@@ -693,6 +693,29 @@ int64_t AiMapSites_RouteDistanceAt(Q12 worldX,Q12 worldY,FactionRuntimeIndex fac
   return found == s_cellByPosition.end() ? INT64_MAX : AiMapSites_RouteClearance(found->second,factionIndex);
 }
 
+bool AiMapSites_NearestRoutePoint(Q12 worldX,Q12 worldY,FactionRuntimeIndex factionIndex,int64_t reachQ12,Q12 *outX,
+                                  Q12 *outY)
+{
+  if (!s_loaded) {
+    return false;
+  }
+  int64_t best = reachQ12;
+  bool found = false;
+  for (uint32_t i = 0; i < s_cellCount; i++) {
+    const FieldGridCell *cell = &s_grid->cells[i];
+    if (llabs((int64_t)cell->worldX - worldX) > best || llabs((int64_t)cell->worldY - worldY) > best) continue;
+    if (AiMapSites_RouteClearance(i,factionIndex) > (int64_t)Q12_ONE / 2) continue;
+    const int64_t distance = AiMapSites_Distance(worldX,worldY,cell->worldX,cell->worldY);
+    if (distance <= best) {
+      best = distance;
+      *outX = cell->worldX;
+      *outY = cell->worldY;
+      found = true;
+    }
+  }
+  return found;
+}
+
 static ModelDefinition *AiMapSites_AssetDefinition(PckArmyAssetIdCatalog armyAssetId)
 {
   ArmyAssetRecordPrefix *armyAsset;

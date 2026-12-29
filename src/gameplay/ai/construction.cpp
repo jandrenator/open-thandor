@@ -5,6 +5,7 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -199,6 +200,89 @@ static int g_AiConstructionRoutePass = -1;
 static int g_AiConstructionPlacementStep = -1;
 
 /* True when a building of armyAssetId at this cell leaves the lanes of the faction's base free (see above). */
+/* The routes of the map file and the factory doors (the user's wish of 29.12.2026: "vielleicht kann ja noch Eds
+   Wegenetz helfen, auch bei den Fabrikausfahrten"). The way from a door to the nearest route, up to 9 fields: kept
+   free of buildings, and a door is turned toward it when it has the choice. */
+static constexpr int64_t AI_CONSTRUCTION_DOOR_ROUTE_Q12 = 12 * (int64_t)Q12_ONE;
+static constexpr int64_t AI_CONSTRUCTION_DOOR_LANE_Q12 = 9 * (int64_t)Q12_ONE;
+
+struct AiConstructionDoorRoute {
+  Q12 x;
+  Q12 y;
+  int faction;
+  bool found;
+  Q12 routeX;
+  Q12 routeY;
+};
+
+/* the nearest route point, kept per position (the map file does not change during a level; asked for few places) */
+static const AiConstructionDoorRoute &AiConstruction_RouteNear(Q12 x,Q12 y,int faction)
+{
+  static AiConstructionDoorRoute s_known[64];
+  static uint32_t s_next = 0;
+  static const void *s_grid = nullptr;
+  const void *grid = g_InGameRuntimeRoot != nullptr ? (const void *)g_InGameRuntimeRoot->worldRuntime.fieldGrid : nullptr;
+  if (grid != s_grid || AiImproved_GameTicks() == 0) {
+    s_grid = grid;
+    for (AiConstructionDoorRoute &known : s_known) known = AiConstructionDoorRoute();
+  }
+  for (const AiConstructionDoorRoute &known : s_known) {
+    if (known.faction == faction && known.x == x && known.y == y) return known;
+  }
+  AiConstructionDoorRoute &entry = s_known[s_next++ % 64];
+  entry = AiConstructionDoorRoute();
+  entry.x = x;
+  entry.y = y;
+  entry.faction = faction;
+  entry.found = AiMapSites_NearestRoutePoint(x,y,(FactionRuntimeIndex)faction,AI_CONSTRUCTION_DOOR_ROUTE_Q12,
+                                             &entry.routeX,&entry.routeY);
+  return entry;
+}
+
+/* 0..8: how well the door points to the nearest route; 0 also for a factory right on it */
+static int AiConstruction_DoorTowardRoute(int faction,Q12 worldX,Q12 worldY,Q12 doorX,Q12 doorY)
+{
+  const AiConstructionDoorRoute &route = AiConstruction_RouteNear(worldX,worldY,faction);
+  if (!route.found) return 0;
+  const double wayX = (double)route.routeX - worldX;
+  const double wayY = (double)route.routeY - worldY;
+  const double outX = (double)doorX - worldX;
+  const double outY = (double)doorY - worldY;
+  const double way = sqrt(wayX * wayX + wayY * wayY);
+  const double out = sqrt(outX * outX + outY * outY);
+  if (way < 1.5 * Q12_ONE || out <= 0.0) return 0;
+  const double along = (wayX * outX + wayY * outY) / (way * out);
+  return along > 0.0 ? (int)(8.0 * along + 0.5) : 0;
+}
+
+/* a building of this radius here leaves the ways from the own factory doors to the routes free */
+static bool AiConstruction_KeepsDoorLanes(Q12 worldX,Q12 worldY,int64_t radius,int64_t strip)
+{
+  for (uint32_t i = 0; i < g_AiWorkspace00Count; i++) {
+    ModelRuntimeSlot *structure = g_AiWorkspace00Structures[i].runtimeSlotAddressOrZero;
+    if (structure == nullptr || Any(structure->classState.stateFlags & ARMY_RUNTIME_FLAG_DESTROYED)) continue;
+    const ModelDefinition *definition = structure->definitionOrSavedId.runtimeDefinition;
+    Q12 doorX;
+    Q12 doorY;
+    if (definition == nullptr || definition->runtimeClassId != MODEL_RUNTIME_CLASS_13 ||
+        structure->ownerArmyRuntimeOrSavedOffset.armyRuntime == nullptr ||
+        !AiConstruction_StructureDoor(structure,&doorX,&doorY)) continue;
+    if (llabs((int64_t)worldX - doorX) > AI_CONSTRUCTION_DOOR_ROUTE_Q12 ||
+        llabs((int64_t)worldY - doorY) > AI_CONSTRUCTION_DOOR_ROUTE_Q12) continue;
+    const AiConstructionDoorRoute &route = 
+        AiConstruction_RouteNear(doorX,doorY,(int)structure->ownerArmyRuntimeOrSavedOffset.armyRuntime->factionIndex);
+    if (!route.found) continue;
+    const double wayX = (double)route.routeX - doorX;
+    const double wayY = (double)route.routeY - doorY;
+    const double way2 = wayX * wayX + wayY * wayY;
+    if (way2 <= 0.0 || way2 > (double)AI_CONSTRUCTION_DOOR_LANE_Q12 * (double)AI_CONSTRUCTION_DOOR_LANE_Q12) continue;
+    double t = (((double)worldX - doorX) * wayX + ((double)worldY - doorY) * wayY) / way2;
+    t = t < 0.0 ? 0.0 : t > 1.0 ? 1.0 : t;
+    if (hypot((double)worldX - (doorX + t * wayX),(double)worldY - (doorY + t * wayY)) < (double)(radius + strip)) return false;
+  }
+  return true;
+}
+
 static bool AiConstruction_KeepsBaseOpen(PckArmyAssetIdCatalog armyAssetId,Q12 worldX,Q12 worldY,int lanePass)
 {
   /* pass 0 wants the full lane, pass 1 half of it (a base that is already full would otherwise fall back to the
@@ -221,6 +305,10 @@ static bool AiConstruction_KeepsBaseOpen(PckArmyAssetIdCatalog armyAssetId,Q12 w
     return true;
   }
   int64_t ownRadius = definition->footprintRadius;
+  if (lanePass < 2 && AiImproved_IsActive() && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING &&
+      !AiConstruction_KeepsDoorLanes(worldX,worldY,ownRadius,lanePart / 2)) {
+    return false;
+  }
   AiStructureWorkspaceEntry *entry = g_AiWorkspace00Structures;
   for (uint32_t i = 0; i < g_AiWorkspace00Count; i++, entry++) {
     ModelRuntimeSlot *structure = entry->runtimeSlotAddressOrZero;
@@ -1565,7 +1653,8 @@ static uint32_t AiConstruction_PlacementHeading(FieldGridCell *cell,PckArmyAsset
       if (AiImproved_IsActive() && !s_oldDoorChoice) {
         int openness = AiConstruction_DoorOpenness(cell->worldX,cell->worldY,doorX,doorY);
         if (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING) {
-          openness += 2 * AiConstruction_DoorBreadth(cell->worldX,cell->worldY,doorX,doorY);
+          openness += 2 * AiConstruction_DoorBreadth(cell->worldX,cell->worldY,doorX,doorY) +
+                      AiConstruction_DoorTowardRoute((int)factionIndex,cell->worldX,cell->worldY,doorX,doorY);
         }
         distance = (int64_t)openness * ((int64_t)1 << 50) + (distance >> 8);
       }

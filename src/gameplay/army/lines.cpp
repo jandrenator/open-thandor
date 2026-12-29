@@ -556,6 +556,7 @@ struct LineStats {
   uint32_t selfReverseHeadOn = 0;
   uint32_t returns = 0;
   uint32_t staggeredJoins = 0;
+  uint32_t repairWaits = 0;     /* ticks held for damaged units coming home */
   uint32_t reverseCut = 0;      /* backing up ended after LINES_REVERSE_MAX_TICKS (Rust, 6.12.2026) */  /* units that joined their line past the nearest point (Rust, 6.12.2026) */
 };
 
@@ -1009,8 +1010,15 @@ struct Approach {
   int sign;
 };
 
+/* a damaged unit of the AI on its way home (ki.ini "reparatur_vorfahrt") */
+bool GoesHomeForRepair(const ArmyRuntimeSlot *army)
+{
+  return AiImproved_IsActive() && AiImproved_IsAiFaction((int)army->factionIndex) && AiImproved_UnitRetreating(army);
+}
+
 void UpdateSections()
 {
+  const bool repairFirst = AiImproved_RepairFirstActive();
   static std::vector<std::vector<Occupant>> occupants;
   static std::vector<Approach> approaching;
   occupants.assign(s_sections.size(),std::vector<Occupant>());
@@ -1084,6 +1092,27 @@ void UpdateSections()
     uint32_t &since = waitingSince[(size_t)approach.section * 2 + (size_t)unit.queueSign];
     if (since == UINT32_MAX || (int32_t)(unit.queuedSince - since) < 0) since = unit.queuedSince;
   }
+  /* per section and direction: the factions whose damaged units come home through it, and how many are inside */
+  static std::vector<uint8_t> repairComing;
+  static std::vector<uint8_t> repairInside;
+  repairComing.assign(s_sections.size() * 2,0);
+  repairInside.assign(s_sections.size() * 16,0);
+  if (repairFirst) {
+    for (const Approach &approach : approaching) {
+      const ArmyRuntimeSlot *army = &g_ArmyRuntimeSlots[approach.slot];
+      if (GoesHomeForRepair(army)) {
+        repairComing[(size_t)approach.section * 2 + (size_t)approach.sign] |= (uint8_t)(1u << (army->factionIndex & 7));
+      }
+    }
+    for (size_t section = 0; section < s_sections.size(); section++) {
+      for (const Occupant &occupant : occupants[section]) {
+        if (GoesHomeForRepair(&g_ArmyRuntimeSlots[occupant.slot])) {
+          repairComing[section * 2 + (size_t)occupant.sign] |= (uint8_t)(1u << (occupant.faction & 7));
+          repairInside[section * 16 + (size_t)occupant.sign * 8 + (size_t)(occupant.faction & 7)]++;
+        }
+      }
+    }
+  }
   for (const Approach &approach : approaching) {
     ArmyRuntimeSlot *army = &g_ArmyRuntimeSlots[approach.slot];
     LineUnit *unit = UnitOf(army);
@@ -1106,7 +1135,15 @@ void UpdateSections()
     }
     /* the other side has waited its turn: no more of this direction (one-lane bridge) */
     const uint32_t otherSince = waitingSince[(size_t)approach.section * 2 + (size_t)(1 - approach.sign)];
-    const bool otherTurn = !opposite && otherSince != UINT32_MAX && s_ticks - otherSince >= LINES_TURN_TICKS;
+    const bool goesHome = repairFirst && GoesHomeForRepair(army);
+    uint8_t &homeInside = repairInside[(size_t)approach.section * 16 + (size_t)approach.sign * 8 + (size_t)(faction & 7)];
+    const bool computer = repairFirst && AiImproved_IsActive() && AiImproved_IsAiFaction(faction);
+    /* damaged ones first; of them at most three at a time, unless the base is attacked */
+    const bool repairTurn = computer && !goesHome &&
+        (repairComing[(size_t)approach.section * 2 + (size_t)(1 - approach.sign)] >> (faction & 7) & 1u) != 0;
+    const bool homeFull = goesHome && homeInside >= LINES_REPAIR_AT_ONCE &&
+                          g_GameFactionRuntimeImage.records[faction].primaryAnchorCooldown == 0;
+    const bool otherTurn = !opposite && !goesHome && otherSince != UINT32_MAX && s_ticks - otherSince >= LINES_TURN_TICKS;
     bool tooClose = false;
     LineSection &section = s_sections[(size_t)approach.section];
     const int lastSlot = section.lastEntrant[approach.sign];
@@ -1123,7 +1160,7 @@ void UpdateSections()
         }
       }
     }
-    if (opposite || otherTurn || tooClose) {
+    if (opposite || otherTurn || tooClose || repairTurn || homeFull) {
       if (!unit->queued || unit->queueSection != approach.section || unit->queueSign != approach.sign) {
         unit->queued = true;
         unit->queuedSince = s_ticks;
@@ -1138,6 +1175,12 @@ void UpdateSections()
             snprintf(why,sizeof why,"Gegenverkehr drin: Einheit %d (ARM %u) der Partei %d bei %d/%d",oppositeSlot,
                      (unsigned)other->armyAssetId,(int)other->factionIndex,PosX(other) >> 12,PosY(other) >> 12);
           }
+          else if (repairTurn) {
+            snprintf(why,sizeof why,"beschaedigte Einheiten kommen heim");
+          }
+          else if (homeFull) {
+            snprintf(why,sizeof why,"schon %d beschaedigte drin",(int)homeInside);
+          }
           else if (otherTurn) {
             snprintf(why,sizeof why,"die Gegenseite ist dran");
           }
@@ -1150,11 +1193,14 @@ void UpdateSections()
         }
       }
       unit->queuedOpposite = opposite;
-      if (s_ticks - unit->queuedSince < LINES_MAX_WAIT_TICKS) {
+      if (repairTurn) s_stats.repairWaits++;
+      if (s_ticks - unit->queuedSince <
+          (computer && (opposite || repairTurn || homeFull) ? LINES_MAX_WAIT_COMPUTER_TICKS : LINES_MAX_WAIT_TICKS)) {
         continue;
       }
       s_stats.waitTimeouts++;
     }
+    if (goesHome) homeInside++;
     unit->queuedOpposite = false;
     if (unit->queued) {
       s_stats.longestWait = std::max(s_stats.longestWait,s_ticks - unit->queuedSince);
@@ -1379,6 +1425,41 @@ void UpdateReversing()
 
 /* ---------------------------------------------------------------------------------------------------------------- */
 /* Public interface                                                                                                  */
+
+int Lines_WayBeyondNarrow(Q12 homeX,Q12 homeY,Q12 foeX,Q12 foeY,Q12 *outX,Q12 *outY,int capacity)
+{
+  if (s_nodes.empty() || s_sections.empty()) {
+    return 0;
+  }
+  const std::vector<uint16_t> edgeUse(s_edgeLength.size(),0);
+  std::vector<uint32_t> nodes;
+  std::vector<uint32_t> edges;
+  double length = 0.0;
+  if (!SearchRoute(homeX,homeY,foeX,foeY,edgeUse,&nodes,&length,&edges)) {
+    return 0;
+  }
+  double along = 0.0;
+  double leftAt = -1.0; /* way at the end of the last narrow section near the base */
+  int count = 0;
+  for (size_t i = 0; i < nodes.size(); i++) {
+    const LineNode &node = s_nodes[nodes[i]];
+    along += i == 0 ? Distance(homeX,homeY,node.x,node.y)
+                    : Distance(s_nodes[nodes[i - 1]].x,s_nodes[nodes[i - 1]].y,node.x,node.y);
+    if (along > std::min(0.6 * length,LINES_OUTSIDE_MAX_WAY)) break;
+    if (node.section >= 0) {
+      if (count >= 4) break; /* room enough before the next narrow place */
+      leftAt = along;
+      count = 0;
+      continue;
+    }
+    if (leftAt < 0.0 || along < leftAt + 5.0 * Q) continue;
+    if (count >= capacity || along > leftAt + 18.0 * Q) break;
+    outX[count] = (Q12)node.x;
+    outY[count] = (Q12)node.y;
+    count++;
+  }
+  return count;
+}
 
 void Lines_OnSessionStart()
 {

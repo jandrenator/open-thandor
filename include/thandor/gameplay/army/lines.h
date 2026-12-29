@@ -62,6 +62,11 @@ inline constexpr int LINES_NARROW_WIDTH_Q12 = 13 * 0x1000 / 4;
 inline constexpr int LINES_SECTION_MIN_LENGTH_Q12 = 3 * 0x1000;
 inline constexpr int LINES_ENTRY_GAP_Q12 = 8 * 0x1000 / 5;
 inline constexpr uint32_t LINES_MAX_WAIT_TICKS = 12 * 20;
+/* units of the AI wait longer for oncoming traffic and for damaged ones coming home (ki.ini "reparatur_vorfahrt") */
+inline constexpr uint32_t LINES_MAX_WAIT_COMPUTER_TICKS = 30 * 20;
+inline constexpr int LINES_REPAIR_AT_ONCE = 3;
+/* Lines_WayBeyondNarrow looks this far along the way out of the base */
+inline constexpr double LINES_OUTSIDE_MAX_WAY = 50.0 * 0x1000;
 inline constexpr uint32_t LINES_TURN_TICKS = 3 * 20;
 inline constexpr uint32_t LINES_STUCK_TICKS = 4 * 20;
 inline constexpr int LINES_REVERSE_Q12 = 5 * 0x1000 / 2;
@@ -86,6 +91,11 @@ void Lines_OnSimulationStep(uint32_t stepTicks,WorldRuntimeContext *worldRuntime
 /* A move order was started (ArmyRuntime_StartRoutedMoveCommand, ArmyRuntime_StartMoveCommandWithFallbackWaypoints):
    plans the route over the network and starts its first leg, or leaves the move as it is. */
 void Lines_OnMoveStarted(ArmyMovementRuntime *movementRuntime,Q12 targetWorldXQ12,Q12 targetWorldYQ12);
+
+/* The way from a base to a hostile one, from 5 to 18 fields beyond the last narrow section near the base (in the first
+   60 %, at most LINES_OUTSIDE_MAX_WAY): fills up to capacity points and returns their number, 0 when no narrow section
+   lies on it. */
+int Lines_WayBeyondNarrow(Q12 homeX,Q12 homeY,Q12 foeX,Q12 foeY,Q12 *outX,Q12 *outY,int capacity);
 
 /* Every movement step of a unit (start of ArmyRuntime_UpdateMovementAndWaypoints): drops a route whose move has
    ended or changed, and takes the next route point once the unit is near the current one. */

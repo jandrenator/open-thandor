@@ -14,6 +14,7 @@
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/world/pathing/mode.h>
 #include <thandor/world/pathing/yield.h>
+#include <thandor/gameplay/army/jam_pass.h>
 #include <thandor/gameplay/ai/improved.h>
 #include <thandor/gameplay/army/lines.h>
 #include <thandor/world/pathing/own_search.h>
@@ -259,6 +260,19 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
     PathingYield_BeginReplan(armyRuntime,startRow,startColumn);
   }
   OwnSearch_PrepareClosedWalls(worldRuntime,(int)armyRuntime->factionIndex,(Q12)modelDefinition->footprintRadius);
+  /* a unit driving through a jam (gameplay/army/jam_pass.h): the own units are no obstacle for its plan, and nobody is
+     planned aside for it */
+  const bool jamPass = JamPass_Active(ModelView_Cast<ModelRuntimeSlot>(armyRuntime->modelRuntimeOrSavedOffset.modelRuntime)) &&
+                       withoutOwnUnits.Lift(routeEntityRuntime,(int)armyRuntime->factionIndex,worldRuntime);
+  const auto planGroup = [&](UQ12 worldYQ12,UQ12 worldXQ12,GameEntityRuntime *entity,WorldRuntimeContext *world) {
+    if (!jamPass) {
+      return EntityPathing_RebuildOverlappingGroupRoutes(worldYQ12,worldXQ12,entity,world);
+    }
+    WorldPositionXY direct;
+    direct.worldXQ12 = worldXQ12;
+    direct.worldYQ12 = worldYQ12;
+    return direct;
+  };
   startRelocated = GridPathCost_RelocateFromBlockedCell(startRow,startColumn,&nearestRow,&nearestColumn);
   scratchWidth = g_GridScratchWidth;
   if (startRelocated) {
@@ -273,7 +287,7 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
     else {
       /* move out of the blocked start: to the centre of the nearest open cell */
       cellCenterWorldPosition = GridScratch_CellCenterWorldPosition(nearestRow,nearestColumn);
-      primaryWorldPosition = EntityPathing_RebuildOverlappingGroupRoutes
+      primaryWorldPosition = planGroup
                          (cellCenterWorldPosition.worldYQ12,cellCenterWorldPosition.worldXQ12,
                           routeEntityRuntime,worldRuntime);
     }
@@ -385,7 +399,7 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
       /* head for the centre of the selected cell; the fallback stays the (possibly retargeted) target. The
          original has two identical copies of this, selected by backtrackRouteStateMask. */
       cellCenterWorldPosition = GridScratch_CellCenterWorldPosition(backtrackRow,backtrackColumn);
-      primaryWorldPosition = EntityPathing_RebuildOverlappingGroupRoutes
+      primaryWorldPosition = planGroup
                          (cellCenterWorldPosition.worldYQ12,cellCenterWorldPosition.worldXQ12,
                           routeEntityRuntime,worldRuntime);
       /* v17w (ki.ini "vorausschau"): the cost field is still on the primary grid (the group planning works on a
@@ -396,7 +410,7 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
     }
     else {
       /* straight line clear (or the backtrack reached the target): head for the target itself */
-      primaryWorldPosition = EntityPathing_RebuildOverlappingGroupRoutes
+      primaryWorldPosition = planGroup
                          (targetWorldYQ12,targetWorldXQ12,routeEntityRuntime,worldRuntime);
       fallbackWorldPosition = primaryWorldPosition;
     }
@@ -827,7 +841,9 @@ WorldPositionXY EntityPathing_UpdateRouteSegment
     targetWorldYQ12 = snappedTarget.worldYQ12;
   }
   if (!Pathing_Improved() && (ModelView_Cast<GameEntityRuntime>(routeEntityRuntime) != sourceRouteEntityRuntime) &&
-      Lines_KeepInPlace(ModelView_Cast<ArmyRuntimeSlot>(entityMovement))) {
+      (Lines_KeepInPlace(ModelView_Cast<ArmyRuntimeSlot>(entityMovement)) ||
+       JamPass_Active(ModelView_Cast<ModelRuntimeSlot>(
+           ModelView_Cast<ArmyRuntimeSlot>(entityMovement)->modelRuntimeOrSavedOffset.modelRuntime)))) {
     /* open-thandor v17t (ki.ini "nicht_wegschieben", the point of the 17s analysis left out then): the plan of
        another unit no longer moves a standing one (Lines_KeepInPlace: not driving, not locked). It keeps its place
        (in the original a defender was sent off its post this way); the planning unit goes round it, and a unit that

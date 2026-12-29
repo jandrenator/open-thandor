@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/army/drive_ground.h>
 #include <thandor/gameplay/army/evade.h>
+#include <thandor/gameplay/army/jam_pass.h>
 #include <thandor/gameplay/army/lines.h>
 #include <thandor/gameplay/army/drive_own.h>
 #include <thandor/gameplay/army/avoid.h>
@@ -205,7 +206,7 @@ static ModelRuntimeNode *ArmyGroundMovement_SteerAndDrive
   /* v17w (ki.ini "ausweichen_fahrend", avoid.cpp): a contact with another unit within the next 1.5 s turns the
      heading to steer for a little to the side or slows the unit, before they meet */
   int avoidAdvanceCapQ12 = -1;
-  if (!reversing && !Pathing_Improved()) {
+  if (!reversing && !Pathing_Improved() && !JamPass_Active(ModelView_Cast<ModelRuntimeSlot>(modelRuntime))) {
     uint32_t avoidHeading = desiredHeading;
     if (Avoid_Steer(ModelView_Cast<ModelRuntimeSlot>(modelRuntime),
                     (modelRuntime->movementControl).movementAdvancePerTickQ12,angleAndLength.length,waypointWorldXQ12,
@@ -277,6 +278,7 @@ static ModelRuntimeNode *ArmyGroundMovement_SteerAndDrive
      Fabriktor (from Open Thandor Rust, 13.12.2026): not while the unit is still leaving its factory - it owns the
      door lane, and the next unit cannot be built before it is out */
   if (notifyBlockingArmy && !ArmyEvade_LeavingFactory(modelRuntime->ownerArmyRuntime) &&
+      !JamPass_Active(ModelView_Cast<ModelRuntimeSlot>(modelRuntime)) &&
       (Lines_HoldThisTick(ModelView_Cast<ModelRuntimeSlot>(modelRuntime)) ||
        ArmyEvade_HoldForUnitAhead(ModelView_Cast<ModelRuntimeSlot>(modelRuntime),waypointWorldXQ12,waypointWorldYQ12))) {
     DebugHook_PathingEvent('H',modelRuntime->ownerArmyRuntime,nullptr);

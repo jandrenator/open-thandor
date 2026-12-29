@@ -16,6 +16,7 @@
 #include <thandor/gameplay/army/lookahead.h>
 #include <thandor/gameplay/army/avoid.h>
 #include <thandor/gameplay/army/wall_gate.h>
+#include <thandor/gameplay/army/jam_pass.h>
 #include <thandor/thandor.h>
 #include <thandor/world/pathing/mode.h>
 
@@ -832,6 +833,7 @@ void ArmyEvade_OnSimulationStep(uint32_t stepTicks,WorldRuntimeContext *worldRun
   Lookahead_OnSimulationStep(stepTicks);
   Avoid_OnSimulationStep(stepTicks);
   WallGate_OnSimulationStep(stepTicks);
+  JamPass_OnSimulationStep(stepTicks);
   pendingCount = s_ArmyEvadeRequestCount;
   s_ArmyEvadeRequestCount = 0; /* the requests carried out below may note new ones for the next step */
   if (!AiImproved_EvasionActive()) {
@@ -1280,6 +1282,7 @@ void ArmyEvade_OnSessionStart()
   Lookahead_OnSessionStart();
   Avoid_OnSessionStart();
   WallGate_OnSessionStart();
+  JamPass_OnSessionStart();
   OwnSearch_OnSessionStart();
   s_ArmyEvadeTicks = 0;
   s_ArmyEvadeRequestCount = 0;
