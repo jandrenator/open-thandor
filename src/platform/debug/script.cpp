@@ -250,7 +250,7 @@ void DebugScript_Tick()
       layoutHeight = y;
       continue;
     }
-    if (layoutWidth > 0) {
+    if (layoutWidth > 0 && strncmp(command, "key", 3) != 0) { /* a key code is no coordinate */
       x += ((int)g_FramebufferWidth - layoutWidth) / 2;
       y += ((int)g_FramebufferHeight - layoutHeight) / 2;
     }

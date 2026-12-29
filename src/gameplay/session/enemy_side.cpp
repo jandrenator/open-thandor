@@ -372,8 +372,11 @@ int32_t EnemySide_GoalExtractionRate(uint32_t factionIndex,int32_t rateQ4PerTick
 {
   constexpr uint32_t UNSCALED = 1000;
 
-  if (rateQ4PerTick <= 0 || !EnemySide_SessionActive() || factionIndex == LocalFaction() ||
-      !AiImproved_ExtractionScaled()) {
+  /* ki.ini "zuschauen": the computer leads the local faction with the same bonus (Tritium Rot and Der alte Feind
+     were won in the first second, 29.12.2026) */
+  const bool aiFaction = AiImproved_ComputerPlaysLocalFaction() ||
+                         (EnemySide_SessionActive() && factionIndex != LocalFaction());
+  if (rateQ4PerTick <= 0 || !aiFaction || !AiImproved_ExtractionScaled()) {
     return rateQ4PerTick;
   }
   const uint32_t scaled = AiImproved_ScaleAiExtraction(UNSCALED);

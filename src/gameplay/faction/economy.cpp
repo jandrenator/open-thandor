@@ -183,6 +183,13 @@ static void InGameFactionEconomy_FillEnergyConsumer(FactionEnergyConsumerEntry *
   consumer->priority =
        g_FactionEnergyAllocationPriorityByModelClass
        [reinterpret_cast<ModelRuntimeSlot *>(modelRuntime)->definitionOrSavedId.runtimeDefinition->runtimeClassId];
+  /* open-thandor: an AI faction out of Tritium runs a factory on what the headquarters supplies, the one with the
+     smallest demand first, so that the pioneer for the pump gets built */
+  if (reinterpret_cast<ModelRuntimeSlot *>(modelRuntime)->definitionOrSavedId.runtimeDefinition->runtimeClassId ==
+          MODEL_RUNTIME_CLASS_13 &&
+      AiImproved_FactoriesGetEnergyFirst((int)consumer->factionIndex)) {
+    consumer->priority = 1000000 - (int)(consumer->demandQ4 < 100000u ? consumer->demandQ4 : 100000u);
+  }
 }
 
 /* Collects the powered models (energy demand classState.energyLoadQ4 != 0, not dismantling) and, for models

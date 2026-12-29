@@ -979,6 +979,13 @@ static void AiUnitBehavior_UpdatePioneerVehicleRepaired
     int siteScore = AiUnitBehavior_ScorePioneerSite(siteEntry,armyRuntime,knowledgeData);
     int assignedEntryCount = AiPrimaryWorkspace_CountAssignedEntriesById(siteEntry->armyAssetId);
     uint32_t weightedScore = (uint32_t)(siteScore * 3) / (assignedEntryCount + 3U);
+    /* The first deposit of a kind far from the base and from the unit scores 0 as well: the pioneer stood in the base
+       for the rest of the mission while the faction had no pump and a full Xenite store (Inselkampf, faction 2,
+       29.12.2026). The nearest one gets the most. */
+    if (AiImproved_IsActive() && standingKind == 0 && siteScore <= 0) {
+      const uint32_t cells = distance / (uint32_t)Q12_ONE;
+      weightedScore = cells < 1000u ? 1000u - cells : 1u;
+    }
     /* Improved AI: mining Xenite without a pump, a Tritium deposit comes first (the knowledge data weighs Xenite
        65280 against Tritium 52992, so the pioneer drove to the next Xenite deposit for ever) */
     if (siteEntry->armyAssetId != ARM_0330_BUILDING_MDL0303 && tritiumFirst &&

@@ -655,7 +655,14 @@ struct AiConstructionStrictWait {
   uint32_t armyAssetId;
   uint32_t sinceTick; /* 0: free */
 };
-static AiConstructionStrictWait s_AiConstructionStrictWait[8][8];
+static AiConstructionStrictWait s_AiConstructionStrictWait[8][32];
+
+/* Below level 5 as before: with more than eight kinds waiting the one that waited longest lost its clock and never
+   reached the last resort (Schluchten der Titanen, faction 1). */
+static int AiConstruction_StrictWaitSlots()
+{
+  return AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY ? 32 : 8;
+}
 
 static int AiConstruction_DoorClass(PckArmyAssetIdCatalog armyAssetId);
 
@@ -664,12 +671,12 @@ static bool AiConstruction_WaitedForStrictPlace(FactionRuntimeIndex factionIndex
   AiConstructionStrictWait *slots = s_AiConstructionStrictWait[factionIndex & 7];
   const uint32_t now = AiImproved_GameTicks() == 0 ? 1 : AiImproved_GameTicks();
   AiConstructionStrictWait *slot = nullptr;
-  for (int k = 0; k < 8 && slot == nullptr; k++) {
+  for (int k = 0; k < AiConstruction_StrictWaitSlots() && slot == nullptr; k++) {
     if (slots[k].sinceTick != 0 && slots[k].armyAssetId == (uint32_t)armyAssetId) slot = &slots[k];
   }
   if (slot == nullptr) {
     slot = &slots[0];
-    for (int k = 0; k < 8; k++) {
+    for (int k = 0; k < AiConstruction_StrictWaitSlots(); k++) {
       if (slots[k].sinceTick == 0) { slot = &slots[k]; break; }
       if (slots[k].sinceTick < slot->sinceTick) slot = &slots[k];
     }
@@ -720,25 +727,62 @@ static bool AiConstruction_VitalWaitedLong(FactionRuntimeIndex factionIndex,PckA
     if (AiPrimaryWorkspace_CountAssignedEntriesById(armyAssetId) != 0) return false;
   }
   else if (armyAssetId == ARM_0310_BUILDING_MDL0305) {
-    if (AiPrimaryWorkspace_CountAssignedEntriesById(armyAssetId) >= 2) return false;
+    /* also every later one while the plants are nearly used up: Schluchten der Titanen, faction 1 stood for half an
+       hour with three plants, a full Xenite store and a bought fourth plant that found no place */
+    const GameFactionRuntimeRecord &record = g_GameFactionRuntimeImage.records[factionIndex];
+    if (AiPrimaryWorkspace_CountAssignedEntriesById(armyAssetId) >= 2 &&
+        record.suppliedEnergyDemandQ4 + record.unpoweredEnergyDemandQ4 + 20 * 16 <= record.energyGenerationCapacityQ4) return false;
   }
   else {
     return false;
   }
   const AiConstructionStrictWait *slots = s_AiConstructionStrictWait[factionIndex & 7];
   const uint32_t now = AiImproved_GameTicks();
-  for (int k = 0; k < 8; k++) {
+  for (int k = 0; k < AiConstruction_StrictWaitSlots(); k++) {
     if (slots[k].sinceTick != 0 && slots[k].armyAssetId == (uint32_t)armyAssetId) {
-      return now >= slots[k].sinceTick && now - slots[k].sinceTick >= 240u * 20u;
+      return now >= slots[k].sinceTick && now - slots[k].sinceTick >= (armyAssetId == ARM_0310_BUILDING_MDL0305 ? 120u : 240u) * 20u;
     }
   }
   return false;
 }
 
+/* Levels 5 and up: every other factory, laboratory, airport or power plant that has waited four minutes. It takes the
+   places of the last resort as well, but none that narrows the base, and no building is pulled down for it. The
+   queue of bought buildings holds eight; without this they stood in it for the rest of the mission and nothing else
+   was bought (Schluchten der Titanen and Auf dem Vormarsch, 29.12.2026). */
+static bool AiConstruction_WaitedVeryLong(FactionRuntimeIndex factionIndex,PckArmyAssetIdCatalog armyAssetId,
+                                          uint32_t seconds = 240)
+{
+  const uint32_t id = (uint32_t)armyAssetId;
+  if (AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY ||
+      !((id >= (uint32_t)ARM_0301_BUILDING_MDL0318 && id <= (uint32_t)ARM_0306_BUILDING_MDL0310) ||
+        armyAssetId == ARM_0310_BUILDING_MDL0305 ||
+        (id >= (uint32_t)ARM_0320_BUILDING_MDL0311 && id <= (uint32_t)ARM_0323_BUILDING_MDL0328))) {
+    return false;
+  }
+  const uint32_t now = AiImproved_GameTicks();
+  for (const AiConstructionStrictWait &slot : s_AiConstructionStrictWait[factionIndex & 7]) {
+    if (slot.sinceTick != 0 && slot.armyAssetId == id) {
+      return now >= slot.sinceTick && now - slot.sinceTick >= seconds * 20u;
+    }
+  }
+  return false;
+}
+
+/* The last resort may also use land that counts to a neighbour across a ridge (ki.ini "huegelketten") as long as no
+   enemy is near: in Schluchten der Titanen three quarters of the ground around faction 1 were such land. */
+static bool AiConstruction_ResortLand(FactionRuntimeIndex factionIndex,Q12 worldX,Q12 worldY)
+{
+  static constexpr int ENEMY_DISTANCE_Q12 = 15 * Q12_ONE;
+  return AiImproved_InOwnLand(factionIndex,worldX,worldY) ||
+         (AiHostileWorkspace_GetNearestVisibleHostileDistance(worldY,worldX) > ENEMY_DISTANCE_Q12 &&
+          AiHostileWorkspace_GetNearestUnseenHostileDistance(worldY,worldX) > ENEMY_DISTANCE_Q12);
+}
+
 static void AiConstruction_StrictPlaceFound(FactionRuntimeIndex factionIndex,PckArmyAssetIdCatalog armyAssetId)
 {
   AiConstructionStrictWait *slots = s_AiConstructionStrictWait[factionIndex & 7];
-  for (int k = 0; k < 8; k++) {
+  for (int k = 0; k < AiConstruction_StrictWaitSlots(); k++) {
     if (slots[k].armyAssetId == (uint32_t)armyAssetId) slots[k].sinceTick = 0;
   }
 }
@@ -839,6 +883,27 @@ bool AiConstruction_PointInDropShape(Q12 worldX,Q12 worldY,Q12 *outExitX,Q12 *ou
     return true;
   }
   return false;
+}
+
+/* Levels 5 and up: the headings of the mask the game lets this building be placed with. When all of them failed only
+   afterwards, the building was set down with the cell's own angles and its door could open into a cliff or a dead
+   pocket (Luke 3, faction 2, 29.12.2026: the tank factory's first tank stood in the door for the whole mission). */
+static uint32_t AiConstruction_PlaceableHeadings(uint32_t mask,PckArmyAssetIdCatalog armyAssetId,
+                                                 FactionRuntimeIndex factionIndex,Q12 worldX,Q12 worldY)
+{
+  if (AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY || g_InGameRuntimeRoot == nullptr) {
+    return mask;
+  }
+  for (int step = 0; step < AI_CONSTRUCTION_HEADING_STEPS; step++) {
+    const uint32_t heading = (uint32_t)((step * FIXED_ANGLE16_FULL_TURN) / AI_CONSTRUCTION_HEADING_STEPS) &
+                             FIXED_ANGLE16_MASK;
+    if ((mask & (1u << step)) != 0 &&
+        !ArmyPlacement_CanPlaceAssetAtFieldPoint(1,0,heading,worldY,worldX,armyAssetId,factionIndex,
+                                                 &g_InGameRuntimeRoot->worldRuntime,nullptr)) {
+      mask &= ~(1u << step);
+    }
+  }
+  return mask;
 }
 
 static bool AiConstruction_KeepsWayOut(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,
@@ -942,6 +1007,13 @@ static bool AiConstruction_KeepsWayOut(PckArmyAssetIdCatalog armyAssetId,Faction
     g_AiConstructionWayOutRejects++;
     return false;
   }
+  if (mask != 0) {
+    mask = AiConstruction_PlaceableHeadings(mask,armyAssetId,factionIndex,worldX,worldY);
+    if (mask == 0) {
+      g_AiConstructionWayOutRejects++;
+      return false;
+    }
+  }
   *outDoorMask = mask;
   return true;
 }
@@ -972,6 +1044,7 @@ static uint32_t AiConstruction_LastResortDoorMask(PckArmyAssetIdCatalog armyAsse
     /* a door onto another kept place only when there is no other */
     const int open = AiConstruction_DoorOpenness(worldX,worldY,doorX,doorY);
     if (open < 1) continue;
+    if (AiConstruction_PlaceableHeadings(1u << step,armyAssetId,factionIndex,worldX,worldY) == 0) continue;
     const int openness = open +
         (AiConstruction_DoorFacesVitalSite(factionIndex,AiConstruction_VitalSlot(armyAssetId),worldX,worldY,doorX,doorY) ? 0 : 100);
     if (openness < bestOpenness) continue;
@@ -1246,7 +1319,8 @@ static void AiConstruction_MakeRoomForVital(PckArmyAssetIdCatalog armyAssetId,Fa
         !AiConstruction_KeepsDepositsFree(armyAssetId,cell->worldX,cell->worldY,2)) continue;
     const int cost = AiConstruction_ClearingCost(definition,factionIndex,cell,worldRuntime,nullptr);
     /* one point per field from the headquarters, eight per point of cost */
-    if (cost < 0 || cost > 12 || distance + 8 * cost >= bestScore) continue;
+    /* 0: nothing of its own stands there, and still the search above did not take it */
+    if (cost <= 0 || cost > 12 || distance + 8 * cost >= bestScore) continue;
     best = cell;
     bestScore = distance + 8 * cost;
   }
@@ -2782,7 +2856,10 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
   FieldGridCell *wideBest = nullptr;
   int64_t wideBestDistance = INT64_MAX;
   uint32_t wideBestDoorMask = 0;
-  const bool lastResort = AiConstruction_VitalWaitedLong(factionIndex,armyAssetId);
+  const bool vital = AiConstruction_VitalWaitedLong(factionIndex,armyAssetId);
+  /* after six minutes it may narrow a lane as well, but not shut in a unit or a door */
+  const bool mayNarrow = vital || AiConstruction_WaitedVeryLong(factionIndex,armyAssetId,360);
+  const bool lastResort = vital || AiConstruction_WaitedVeryLong(factionIndex,armyAssetId);
   const uint32_t wideCount = grid->gridWidth * grid->gridHeight;
   for (uint32_t c = 0; c < wideCount; c++, wideCell++) {
     const int64_t dx = (int64_t)wideCell->worldX - baseX;
@@ -2793,7 +2870,8 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
     if (AiImproved_NearestOwnStructureManhattanQ12(wideCell->worldX,wideCell->worldY) >
         (lastResort ? 12 : 6) * (int64_t)Q12_ONE) continue;
     /* v17p: not in a neighbour's land (ki.ini "huegelketten") */
-    if (!AiImproved_InOwnLand(factionIndex,wideCell->worldX,wideCell->worldY)) continue;
+    if (lastResort ? !AiConstruction_ResortLand(factionIndex,wideCell->worldX,wideCell->worldY) :
+                     !AiImproved_InOwnLand(factionIndex,wideCell->worldX,wideCell->worldY)) continue;
     if (armyAssetId == ARM_0300_BUILDING_MDL0301 &&
         AiImproved_SecondBaseHeadquartersCell(factionIndex,wideCell->worldX,wideCell->worldY) != 0) continue;
     if (armyAssetId == ARM_0300_BUILDING_MDL0301 &&
@@ -2801,14 +2879,15 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
     if (lastResort) {
       /* only the game's own placement test, the deposits' room and a door that leads out; a place that narrows the
          base counts as thirty fields farther away */
-      if (!AiConstruction_KeepsDepositsFree(armyAssetId,wideCell->worldX,wideCell->worldY,2) ||
-          !AiConstruction_CanPlaceOnCell(wideCell,armyAssetId,factionIndex,worldRuntime)) continue;
+      if (!AiConstruction_KeepsDepositsFree(armyAssetId,wideCell->worldX,wideCell->worldY,2)) continue;
+      if (!AiConstruction_CanPlaceOnCell(wideCell,armyAssetId,factionIndex,worldRuntime)) continue;
       bool keepsGround = true;
       const uint32_t resortMask = AiConstruction_LastResortDoorMask(armyAssetId,factionIndex,wideCell->worldX,
                                                                     wideCell->worldY,&keepsGround);
       if (resortMask == 0 || (resortMask == UINT32_MAX && !keepsGround)) continue;
       const bool narrows = !keepsGround ||
           AiConstruction_RingFallsApart((uint32_t)radiusMetric,wideCell->worldX,wideCell->worldY);
+      if (narrows && !vital && !(mayNarrow && keepsGround)) continue;
       const int64_t resortDistance = distance + (narrows ? 30 * (int64_t)Q12_ONE : 0);
       if (resortDistance >= wideBestDistance) continue;
       wideBest = wideCell;
@@ -2832,7 +2911,7 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
     wideBestDoorMask = doorMask;
   }
   if (wideBest != nullptr) {
-    AiImproved_Log(lastResort ? "Partei %d: ARM %u wartet seit 4 Minuten auf einen Platz und wird dringend gebraucht, "
+    AiImproved_Log(lastResort ? "Partei %d: ARM %u wartet seit Minuten auf einen Platz und wird dringend gebraucht, "
                                 "Notplatz %d/%d" :
                                 "Partei %d: ARM %u passt auf keinen Platz der Liste, weitere Suche findet %d/%d",
                    factionIndex,(unsigned)armyAssetId,wideBest->worldX / Q12_ONE,wideBest->worldY / Q12_ONE);
@@ -2841,7 +2920,7 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
     AiConstructionPlanner_CreatePlacedAsset(wideBest,armyAssetId,factionIndex,worldRuntime);
     g_AiConstructionDoorHeadingMask = 0;
   }
-  else if (lastResort) {
+  else if (vital) {
     AiConstruction_MakeRoomForVital(armyAssetId,factionIndex,worldRuntime);
   }
 }

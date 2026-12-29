@@ -8498,6 +8498,14 @@ static bool AiImproved_StoreCanHold(int factionIndex,uint32_t costQ4)
 }
 
 /* from level 9: an AI faction always has enough Energy, with or without power plants */
+bool AiImproved_FactoriesGetEnergyFirst(int factionIndex)
+{
+  return AiImproved_IsActive() && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY &&
+         AiImproved_IsAiFaction(factionIndex) &&
+         g_GameFactionRuntimeImage.records[factionIndex].tritiumCurrentQ4 < 16 &&
+         g_GameFactionRuntimeImage.records[factionIndex].tritiumExtractionRateQ4PerTick == 0;
+}
+
 bool AiImproved_EndlessEnergy(int factionIndex)
 {
   /* not for the player's allies: the level is against the player */
@@ -8535,9 +8543,61 @@ static constexpr int32_t AI_IMPROVED_TRITIUM_AMPLE_Q4 = 4000 * 16;
 /* v17i: below this stock (Q4) the power plants stand still for want of Tritium */
 static constexpr int32_t AI_IMPROVED_TRITIUM_STARVED_Q4 = 50 * 16;
 
+/* Levels 5 and up, 29.12.2026: an AI faction without a pump gets Tritium from a friendly AI faction that pumps and has
+   more than it needs, 300 a minute at most. In Luke 1 to 3 the allies without a deposit of their own stood with a full
+   Xenite store and a handful of units for the whole mission. The player's faction neither pays nor receives. */
+static uint32_t s_AllyTritiumTick[8]; /* the last help the faction got, 0: none */
+
+static bool AiImproved_AllyHelpsWithTritium(FactionRuntimeIndex factionIndex)
+{
+  const uint32_t now = AiImproved_GameTicks();
+  const uint32_t last = s_AllyTritiumTick[factionIndex & 7];
+  return last != 0 && now >= last && now - last < 180u * 20u;
+}
+
+static void AiImproved_AskAlliesForTritium(FactionRuntimeIndex factionIndex)
+{
+  static constexpr uint32_t GIFT_Q4 = 300 * 16;
+  static constexpr uint32_t DONOR_KEEPS_Q4 = 600 * 16;
+  GameFactionRuntimeRecord &to = g_GameFactionRuntimeImage.records[factionIndex];
+  if (AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY || !AiImproved_IsAiFaction(factionIndex) ||
+      to.tritiumExtractionRateQ4PerTick != 0 || to.tritiumCurrentQ4 >= GIFT_Q4 ||
+      to.tritiumCurrentQ4 + GIFT_Q4 > to.tritiumStorageLimitQ4) {
+    return;
+  }
+  uint32_t &last = s_AllyTritiumTick[factionIndex & 7];
+  const uint32_t now = AiImproved_GameTicks();
+  if (last != 0 && now >= last && now - last < 60u * 20u) {
+    return;
+  }
+  int donor = 0;
+  for (int other = 1; other < 8; other++) {
+    const GameFactionRuntimeRecord &from = g_GameFactionRuntimeImage.records[other];
+    if (other == factionIndex || !AiImproved_IsAiFaction(other) ||
+        g_GameFactionRuntimeImage.tail.factionLifecycleStates[other] != FACTION_RUNTIME_LIFECYCLE_ACTIVE ||
+        GameFactionRuntime_GetPackedStateNibble(factionIndex,other) < FACTION_RELATION_STATE_FRIENDLY ||
+        from.tritiumExtractionRateQ4PerTick == 0 || from.tritiumCurrentQ4 < DONOR_KEEPS_Q4 + GIFT_Q4) {
+      continue;
+    }
+    if (donor == 0 || from.tritiumCurrentQ4 > g_GameFactionRuntimeImage.records[donor].tritiumCurrentQ4) donor = other;
+  }
+  if (donor == 0) {
+    return;
+  }
+  g_GameFactionRuntimeImage.records[donor].tritiumCurrentQ4 -= GIFT_Q4;
+  to.tritiumCurrentQ4 += GIFT_Q4;
+  if (!AiImproved_AllyHelpsWithTritium(factionIndex)) {
+    AiImproved_Log("Partei %d: hat keine Tritiumpumpe, Partei %d hilft mit Tritium aus",factionIndex,donor);
+  }
+  last = now == 0 ? 1 : now;
+}
+
 static bool AiImproved_TritiumToBurn(FactionRuntimeIndex factionIndex)
 {
   const int32_t stock = (int32_t)g_GameFactionRuntimeImage.records[factionIndex].tritiumCurrentQ4;
+  if (AiImproved_AllyHelpsWithTritium(factionIndex)) {
+    return true;
+  }
   if (stock < AI_IMPROVED_TRITIUM_FLOOR_Q4) {
     return false;
   }
@@ -8930,6 +8990,18 @@ void AiImproved_BalanceResourceCandidates(FactionRuntimeIndex factionIndex)
 {
   if (!AiImproved_IsActive() || g_AiKnowledgeData == nullptr) {
     return;
+  }
+  AiImproved_AskAlliesForTritium(factionIndex);
+  if (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY) {
+    /* bought towers and walls that find no place do not fill the eight places of the queue */
+    uint32_t waitingTowers = 0;
+    for (uint32_t i = 0; i < g_AiWorkspace04Count; i++) {
+      const uint32_t id = (uint32_t)g_AiWorkspace04RequestedAssets[i].armyAssetId;
+      if (id >= 340 && id <= 382) waitingTowers++;
+    }
+    if (waitingTowers >= 3) {
+      for (uint32_t id = 340; id <= 382; id++) AiImproved_RemoveCandidates(id);
+    }
   }
   AiImprovedFactionMemory *factionMemory = &g_AiImprovedFactionMemory[factionIndex];
   const GameFactionRuntimeRecord *record = &g_GameFactionRuntimeImage.records[factionIndex];
