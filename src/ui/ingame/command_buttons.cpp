@@ -9,6 +9,9 @@
 #include <thandor/ui/ingame/objective_overlay.h>
 #include <thandor/ui/ingame/hud.h>
 #include <thandor/thandor.h>
+#include <thandor/ui/ingame/settings.h>
+#include <algorithm>
+#include <thandor/gameplay/session/tick.h>
 #include <thandor/core/bytes.h>
 
 /* Module data. */
@@ -181,10 +184,25 @@ void UiCommandVisibilitySingleLineText_DrawWhenAllowed
   }
   drawOffsetAdjust = 0;
   if ((textControl->labelFlags & UI_WORLD_TEXT_SHIFT_BY_STEP_TICKS) != 0) {
-    if (!(1 < g_InGameSimulationStepTicks)) {
+    /* project change: the time lapse shows the same sign; x10 and x20 have no text of their own in the
+       game's files and are drawn from here (label flag 0x10: text is a pointer, not a resource id) */
+    if (TimeLapse_Factor() > (uint32_t)INGAME_SIMULATION_STEP_TICKS_MAX) {
+      static uint16_t factorText[] = {'x',0,'0',0};
+      factorText[1] = (uint16_t)('0' + TimeLapse_Factor() / 10);
+      const auto savedText = textControl->text;
+      const auto savedFlags = textControl->labelFlags;
+      textControl->text = factorText;
+      textControl->labelFlags = savedFlags | 0x10;
+      UiSingleLineTextControl_DrawClipped(clipBottom,clipRight,clipTop,clipLeft,textControl);
+      textControl->text = savedText;
+      textControl->labelFlags = savedFlags;
       return;
     }
-    drawOffsetAdjust = g_InGameSimulationStepTicks - 2;
+    const int shownSpeed = std::max((int)g_InGameSimulationStepTicks,std::min((int)TimeLapse_Factor(),INGAME_SIMULATION_STEP_TICKS_MAX));
+    if (!(1 < shownSpeed)) {
+      return;
+    }
+    drawOffsetAdjust = shownSpeed - 2;
   }
   textControl->text = reinterpret_cast<uint16_t *>(Thandor_Bytes(textControl->text.get()) + drawOffsetAdjust); /* shifted by bytes */
   UiSingleLineTextControl_DrawClipped(clipBottom,clipRight,clipTop,clipLeft,textControl);

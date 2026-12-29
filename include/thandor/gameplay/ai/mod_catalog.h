@@ -345,6 +345,8 @@ inline const ModSetting s_spielhilfen_anzeigen[] = {
      "Auswahlrahmen: an = ziehst du mit der Maus einen Rahmen auf, in dem Einheiten stehen, waehlt er nur die\nEinheiten. Mauern, Tuerme und andere Gebaeude darin bleiben weg. Im Original zaehlen sie mit, und weil\nhoechstens 32 ausgewaehlt sein koennen, blieben neben Mauern und Tuermen Einheiten zurueck, wenn du die\nGruppe losgeschickt hast. Stehen im Rahmen nur Gebaeude, waehlt er sie wie bisher. Nur im Einzelspiel. an oder aus."},
     {"karte_aufdecken","Karte aufdecken (kein Nebel)",ModKind::Switch,nullptr,"aus","aus",
      "Karte aufdecken: an = kein Nebel, du siehst die ganze Karte mit allen Einheiten und Gebaeuden, auch auf der\nMinikarte. Gilt im normalen Spiel, nicht nur beim Zuschauen. Strg+Alt+A schaltet es im laufenden Spiel\num. Nur die Anzeige: die KI merkt nichts davon, und bauen kannst du weiter nur, wo du schon erkundet hast.\nNach dem Ausschalten ist nur zu sehen, was du selbst erkundet hast. Nur im Einzelspiel. an oder aus."},
+    {"zeitraffer","Zeitraffer bis x20 (Taste G)",ModKind::Switch,nullptr,"an","aus",
+     "Zeitraffer: an = die Taste G macht das Spiel in Stufen schneller: x2, x3, x4, x5, x10 und x20. Alt+G,\nUmschalt+G oder AltGr+G macht es eine Stufe langsamer, Strg+G stellt sofort das normale Tempo ein. Anders\nals im Original rechnet das Spiel dabei mehr normale Schritte, nicht groessere: die KI plant, baut und\nfaehrt im Zeitraffer genauso oft wie bei normalem Tempo. Schafft der Rechner x10 oder x20 nicht, laeuft\nes so schnell wie moeglich. Nur im Einzelspiel. aus = wie im Original (hoechstens x5, groessere Schritte)."},
     {"kampagne_farbwahl","Partei und Farben bei Nimm 2 und Luke",ModKind::Switch,nullptr,"an","aus",
      "Kampagne Farbwahl: an = vor jeder Mission der Kampagnen Kyrrdon (Nimm 2) und Piraten (Luke) kommt die Seite\n\"Partei auswaehlen\": du waehlst, welche der zwei verbuendeten Parteien du fuehrst, und klickst die Farbe jeder\nPartei durch. Jede Farbe gibt es nur einmal. Die Wahl gilt fuer die naechsten Missionen, bis du das Spiel\nbeendest. Nicht auf der Gegenseite. Nur im Einzelspiel. aus = wie im Original."},
     {"friedensvertrag","Friedensvertrag im Diplomatie-Men\xfc""",ModKind::Switch,nullptr,"an","aus",
@@ -394,7 +396,7 @@ inline const ModGroup s_gefecht_groups[] = {
 
 inline const ModGroup s_spielhilfen_groups[] = {
     {"bauen","Bauen und F\xf6""rdern","Bauhilfen fuer deine Gebaeude und mehr Foerderung deiner Minen und Pumpen.",true,s_spielhilfen_bauen,5},
-    {"anzeigen","Anzeigen und Bedienung","Zusaetzliche Anzeigen und Bedienhilfen; die Spielregeln aendern sie nicht.",true,s_spielhilfen_anzeigen,9},
+    {"anzeigen","Anzeigen und Bedienung","Zusaetzliche Anzeigen und Bedienhilfen; die Spielregeln aendern sie nicht.",true,s_spielhilfen_anzeigen,10},
     {"gegenseite","Gegenseite","Kampagne als Gegner von Ares spielen (ab Werk aus).",false,s_spielhilfen_gegenseite,1},
 };
 

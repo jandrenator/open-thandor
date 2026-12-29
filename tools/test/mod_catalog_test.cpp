@@ -98,7 +98,7 @@ int main()
          MOD_COUNT == 8 && ModById("jdnr") == MOD_JDNR && ModById("ki") == MOD_KI && ModById("wegfindung") == 2 &&
          ModById("gefecht") == 3 && ModById("spielhilfen") == 4 && ModById("sandkasten") == MOD_SANDKASTEN &&
          ModById("grafik") == MOD_GRAFIK && ModById("diplomatie") == 7);
-  Expect("96 Einzelschalter in 24 Gruppen (18n: +11, 18o: +2, Jdnr: mauern_umfahren, mauern_durchfahrt, auswahl_einheiten, kampagne_farbwahl, karte_aufdecken, kolonne, buendnis_halten, punkte_fenster, maus_im_fenster, glaettung, konturen, texturfilter, modelldetails, boden, haenge, wasser, himmel, 6 der Mod diplomatie)",settingTotal == 96 && groupTotal == 24);
+  Expect("97 Einzelschalter in 24 Gruppen (18n: +11, 18o: +2, Jdnr: mauern_umfahren, mauern_durchfahrt, auswahl_einheiten, kampagne_farbwahl, karte_aufdecken, zeitraffer, kolonne, buendnis_halten, punkte_fenster, maus_im_fenster, glaettung, konturen, texturfilter, modelldetails, boden, haenge, wasser, himmel, 6 der Mod diplomatie)",settingTotal == 97 && groupTotal == 24);
   bool grafikOff = MODS[MOD_GRAFIK].defaultActive && MODS[MOD_GRAFIK].hasSwitch;
   for (const char *key : {"glaettung","konturen","texturfilter","modelldetails","boden","haenge","wasser","himmel"}) {
     grafikOff = grafikOff && FindSetting(key) != nullptr && std::string(FindSetting(key)->offValue) == "aus" &&

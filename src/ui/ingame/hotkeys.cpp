@@ -9,6 +9,7 @@
 #include <thandor/ui/core/key_dispatch.h>
 #include <thandor/ui/core/key_binding_tables.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/session/tick.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/ui/ingame/key_bindings_overlay.h>
@@ -105,6 +106,15 @@ bool InGameHotkeys_DispatchCommandByFlags(UiKeyboardStateMask modifierFlags,UiAc
       g_EndGameResultsCommandDispatchRecords_00_Code00030071_Modifier30.data(), (uint32_t)commandCode,
       modifierFlags, UiKeyModifierRule::ShiftRequiredByClass);
   if (record == nullptr) {
+    /* project change (mod spielhilfen "zeitraffer"): the faster key with Ctrl is the normal speed, with Ctrl+Alt
+       (AltGr on a German keyboard) one stage slower; only where no other hotkey has that combination */
+    const UiKeyCommandRecord<InGameHotkeyAction> *faster = UiCommandDispatch_Find(
+        g_EndGameResultsCommandDispatchRecords_00_Code00030071_Modifier30.data(), (uint32_t)commandCode,
+        KEYBOARD_STATE_NONE, UiKeyModifierRule::ShiftRequiredByClass);
+    if (localSession && faster != nullptr && faster->action == InGameHotkeyAction::FasterGameSpeed &&
+        Any(modifierFlags & KEYBOARD_STATE_CTRL)) {
+      TimeLapse_Change(Any(modifierFlags & KEYBOARD_STATE_ALT) ? -1 : 0);
+    }
     return false;
   }
   InGameHotkeyAction target = record->action;
@@ -222,6 +232,14 @@ bool InGameHotkeys_DispatchCommandByFlags(UiKeyboardStateMask modifierFlags,UiAc
   case InGameHotkeyAction::FasterGameSpeed: /* G: faster */
   case InGameHotkeyAction::SlowerGameSpeed: /* Alt+G: slower */ {
     int step = (target == InGameHotkeyAction::FasterGameSpeed) ? 1 : -1;
+    /* project change (mod spielhilfen "zeitraffer"): more steps instead of longer ones; Shift with the faster key
+       is slower, too (the original ignores Shift, so Shift+G was faster) */
+    if (localSession) {
+      const bool shiftSlower = Any(modifierFlags & KEYBOARD_STATE_SHIFT) && !Any(record->modifierClassFlags & KEYBOARD_STATE_SHIFT);
+      if (TimeLapse_Change((step > 0 && shiftSlower) ? -1 : step)) {
+        break;
+      }
+    }
     InGameCommand_Issue<InGameSimulationSpeed_AdjustPlayerAndRecomputeMinimumTicks>(0,0,step);
     break;
   }

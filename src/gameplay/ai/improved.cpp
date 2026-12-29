@@ -27,6 +27,7 @@
 #include <thandor/gameplay/army/evade.h>
 #include <thandor/gameplay/sandbox/sandbox.h>
 #include <thandor/gameplay/session/enemy_side.h>
+#include <thandor/gameplay/session/tick.h>
 #include <thandor/gameplay/ai/territory_core.h>
 #include <thandor/gameplay/ai/friendly_fire_core.h>
 #include <thandor/gameplay/ai/mod_settings_core.h>
@@ -237,6 +238,7 @@ struct AiImprovedSettings {
   bool campaignColours; /* kampagne_farbwahl: faction and colours before a mission of Nimm 2 and Luke */
   bool boxUnitsOnly;    /* auswahl_einheiten: the selection box leaves buildings and walls out when it holds units
                            (ui/ingame/world_input.cpp) */
+  bool timeLapse;       /* zeitraffer: key G runs more normal steps, up to x20 (gameplay/session/tick.h) */
   bool mapRevealed;     /* karte_aufdecken: no fog, the whole map is on view (AiImproved_MapRevealed) */
   /* v18d: the peace treaty of the diplomacy panel (ui/ingame/hud.cpp) */
   bool peaceTreaty;     /* friedensvertrag: a symbol per faction in its grace period, right click ends it */
@@ -338,6 +340,7 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     true,                       /* targetSlot */
     true,                       /* campaignColours */
     true,                       /* boxUnitsOnly */
+    true,                       /* timeLapse */
     false,                      /* mapRevealed */
     true,                       /* peaceTreaty */
     1,                          /* friendlyFire: aus */
@@ -671,6 +674,9 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"auswahl_einheiten")) {
     if (AiImproved_ParseBool(value,&flag)) settings->boxUnitsOnly = flag;
+  }
+  else if (!strcmp(key,"zeitraffer")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->timeLapse = flag;
   }
   else if (!strcmp(key,"karte_aufdecken")) {
     if (AiImproved_ParseBool(value,&flag)) settings->mapRevealed = flag;
@@ -1662,6 +1668,7 @@ void AiImproved_LoadSettings()
     settings.targetSlot = false;
     settings.campaignColours = false;
     settings.boxUnitsOnly = false;
+    settings.timeLapse = false;
     settings.mapRevealed = false;
     settings.peaceTreaty = false;
     settings.friendlyFire = 0;
@@ -1930,6 +1937,22 @@ static void AiImproved_ShowMessage(const char *text);
 bool AiImproved_MapRevealed()
 {
   return g_AiImprovedMapRevealed && AiImproved_SinglePlayer() && !OriginalMode_IsOn();
+}
+
+bool AiImproved_TimeLapseActive()
+{
+  return AiImproved_SinglePlayer() && AiImproved_Settings().timeLapse && !OriginalMode_IsOn();
+}
+
+void AiImproved_ShowTimeLapse(uint32_t factor)
+{
+  char text[96];
+  if (factor <= 1) {
+    AiImproved_ShowMessage("Normales Tempo (G schneller).");
+    return;
+  }
+  snprintf(text,sizeof text,"Tempo x%u (Alt+G oder Umschalt+G langsamer, Strg+G normal).",(unsigned)factor);
+  AiImproved_ShowMessage(text);
 }
 
 bool AiImproved_ToggleMapRevealed()
@@ -3071,6 +3094,7 @@ void AiImproved_OnSessionStart(bool loadedFromSave)
   AiPlanning_ClearFactionWorkspaces();
   AiImproved_LoadSettings();
   g_AiImprovedMapRevealed = AiImproved_Settings().mapRevealed;
+  TimeLapse_OnSessionStart();
   /* v17: the sites of the new level (ki-plaetze/<level>.txt) are read with the first planning pass */
   AiMapSites_OnSessionStart();
   AiBaseReach_OnSessionStart();
