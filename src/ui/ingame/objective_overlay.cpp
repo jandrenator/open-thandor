@@ -40,6 +40,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/session/tick.h>
 #include <thandor/core/settings/original_mode.h>
 #include <thandor/gameplay/ai/improved.h>
 #include <thandor/ui/ingame/hud.h>
@@ -264,7 +265,8 @@ bool Overlay_WorldTextAllowed(uint32_t labelFlags)
     if ((labelFlags & UI_WORLD_TEXT_PAUSED_ONLY) != 0 && !Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_PAUSED)) {
         return false;
     }
-    return (labelFlags & UI_WORLD_TEXT_SHIFT_BY_STEP_TICKS) == 0 || g_InGameSimulationStepTicks > 1;
+    return (labelFlags & UI_WORLD_TEXT_SHIFT_BY_STEP_TICKS) == 0 || g_InGameSimulationStepTicks > 1 ||
+           TimeLapse_Factor() > 1;
 }
 
 /* The faction status block at the top left of the world view (worldViewWrappedStatusText, key O) while it is

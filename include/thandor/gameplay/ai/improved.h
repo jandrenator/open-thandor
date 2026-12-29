@@ -820,6 +820,12 @@ bool AiImproved_MapRevealed();
 /* Ctrl+Alt+A: turns that on or off in the running game, with a message; false when the mod does not act here. */
 bool AiImproved_ToggleMapRevealed();
 
+/* spielhilfen.ini "zeitraffer", single player only, never with "Original Thandor": key G raises the number of
+   normal simulation steps per timer step (gameplay/session/tick.h, TimeLapse_*) instead of the length of a step. */
+bool AiImproved_TimeLapseActive();
+/* The message for a changed game speed (1 = normal). */
+void AiImproved_ShowTimeLapse(uint32_t factor);
+
 /* ki.ini "mauern_durchfahrt" (gameplay/army/wall_gate.h) */
 bool AiImproved_WallPassageActive();
 /* v17n (ki.ini "tritium_tempofix"; single player, never with "Original Thandor"): the Tritium burn of one economy step

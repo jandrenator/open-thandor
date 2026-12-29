@@ -28,6 +28,8 @@ void PlayerRecord_OnSessionStart(bool loadedFromSave);
 
 /* Once per simulation step: the stock line every five minutes of game time. */
 void PlayerRecord_OnSimulationStep();
+/* The mod "zeitraffer" changed the game speed (no player command, so the lines above do not see it). */
+void PlayerRecord_OnTimeLapse(uint32_t factor);
 
 /* v18o (the user's wish of 02.12.2026: "ein Protokoll, was ich baue und verliere an Fahrzeugen und Gebaeuden"):
    a new army of the player (a vehicle out of the factory, a building set up) and an army of the player destroyed,

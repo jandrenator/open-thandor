@@ -57,4 +57,18 @@ void InGameRuntime_PeriodicCountdownAndClockTick();
 
 void InGameRuntime_UpdateSimulationAndNetworkTick();
 
+/* Project code, mod spielhilfen "zeitraffer" (AiImproved_TimeLapseActive). The original's game speed (keys G / Alt+G)
+   makes one step cover up to 5 ticks. Everything that counts steps, not ticks, then falls behind: the AI plans on
+   every 4th step and its economy round is 128 steps, so at x5 the computer opponents think and buy five times too
+   rarely. The time lapse leaves the step alone and runs more of them per timer step, limited by the time budget
+   TIME_LAPSE_BUDGET_MS so that the picture and the input stay alive. */
+inline constexpr int TIME_LAPSE_BUDGET_MS = 30;
+/* direction 1: next faster stage, -1: next slower one, 0: normal speed. False when the time lapse does not act here
+   (the caller then uses the original's command). */
+bool TimeLapse_Change(int direction);
+/* 1 = normal speed */
+uint32_t TimeLapse_Factor();
+/* a new or loaded session starts at normal speed */
+void TimeLapse_OnSessionStart();
+
 #endif /* THANDOR_GAMEPLAY_SESSION_TICK_H */

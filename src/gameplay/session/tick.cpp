@@ -15,6 +15,10 @@
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/gameplay/replay/runtime.h>
+#include <thandor/ui/ingame/settings.h>
+
+#include <chrono>
+#include <iterator>
 
 /* Periodic timer callback of the in-game session: counts the network tick countdown down to zero and advances the
    periodic clock while no resource registration is in progress.
@@ -271,6 +275,82 @@ static void InGameTick_RunReducedUpdate(InGameRuntimeRoot *inGameRoot)
   }
 }
 
+/* Time lapse (gameplay/session/tick.h). */
+static constexpr uint32_t TIME_LAPSE_FACTORS[] = {1,2,3,4,5,10,20};
+static uint32_t s_timeLapseStage = 0;
+
+uint32_t TimeLapse_Factor()
+{
+  return AiImproved_TimeLapseActive() ? TIME_LAPSE_FACTORS[s_timeLapseStage] : 1;
+}
+
+void TimeLapse_OnSessionStart()
+{
+  s_timeLapseStage = 0;
+}
+
+bool TimeLapse_Change(int direction)
+{
+  if (!AiImproved_TimeLapseActive()) {
+    return false;
+  }
+  /* a longer step can only be left over from before the mod was switched on: back to the normal one */
+  if (g_InGameSimulationStepTicks > 1) {
+    InGameCommand_Issue<InGameSimulationSpeed_AdjustPlayerAndRecomputeMinimumTicks>(0,0,1 - (int)g_InGameSimulationStepTicks);
+  }
+  if (direction == 0) {
+    s_timeLapseStage = 0;
+  }
+  else if (direction > 0 && s_timeLapseStage + 1 < std::size(TIME_LAPSE_FACTORS)) {
+    s_timeLapseStage++;
+  }
+  else if (direction < 0 && s_timeLapseStage != 0) {
+    s_timeLapseStage--;
+  }
+  AiImproved_ShowTimeLapse(TimeLapse_Factor());
+  PlayerRecord_OnTimeLapse(TimeLapse_Factor());
+  return true;
+}
+
+/* One due step: recorder, tick counter, the reduced or the full update. False when the recorder holds it back. */
+static bool InGameTick_RunDueStep(InGameRuntimeRoot *inGameRoot)
+{
+  /* open-thandor: the game recorder records the step, or plays the recorded events up to it */
+  if (g_GameRecorderActive && !GameRecorder_BeforeStep()) {
+    return false;
+  }
+  g_SessionNetworkTickCounter++;
+  if (Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_INTERACTION_SUBSYSTEM_ACTIVE)) {
+    InGameTick_RunReducedUpdate(inGameRoot);
+  }
+  else if (!Any(g_UiCommandRuntimeFlags &
+           (UI_COMMAND_RUNTIME_FLAG_WAITING_FOR_PLAYERS | UI_COMMAND_RUNTIME_FLAG_PAUSED))) {
+    InGameTick_RunSimulationStep(inGameRoot);
+  }
+  if (g_GameRecorderActive) {
+    GameRecorder_AfterStep();
+  }
+  return true;
+}
+
+/* The further steps of the time lapse after the due one. Any step can pause or end the game, so the flags are
+   read again before each. */
+static void InGameTick_RunTimeLapseSteps(InGameRuntimeRoot *inGameRoot)
+{
+  const uint32_t factor = TimeLapse_Factor();
+  const auto start = std::chrono::steady_clock::now();
+  for (uint32_t step = 1; step < factor; step++) {
+    if (Any(g_UiCommandRuntimeFlags &
+            (UI_COMMAND_RUNTIME_FLAG_INTERACTION_SUBSYSTEM_ACTIVE | UI_COMMAND_RUNTIME_FLAG_WAITING_FOR_PLAYERS |
+             UI_COMMAND_RUNTIME_FLAG_PAUSED | UI_COMMAND_RUNTIME_FLAG_END_MOVIE_PENDING |
+             UI_COMMAND_RUNTIME_FLAG_SESSION_CLOSED | UI_COMMAND_RUNTIME_FLAG_LOCAL_PLAYER_LEFT)) ||
+        std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(TIME_LAPSE_BUDGET_MS) ||
+        !InGameTick_RunDueStep(inGameRoot)) {
+      return;
+    }
+  }
+}
+
 /* One simulation step of the running game: the heart of the game loop. It is not called from a fixed place in
    the frame; the UI runtime calls it as its synchronization hook (UiRuntime_SetSynchronizationHooks) every time
    it releases the in-game tick lock, and the loading loops and movie playback call it directly. Pacing therefore
@@ -346,21 +426,8 @@ void InGameRuntime_UpdateSimulationAndNetworkTick()
     g_SpinLockRelease(&g_InGameStateTickSpinLock);
     return;
   }
-  /* open-thandor: the game recorder records the step, or plays the recorded events up to it */
-  if (g_GameRecorderActive && !GameRecorder_BeforeStep()) {
-    g_SpinLockRelease(&g_InGameStateTickSpinLock);
-    return;
-  }
-  g_SessionNetworkTickCounter++;
-  if (Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_INTERACTION_SUBSYSTEM_ACTIVE)) {
-    InGameTick_RunReducedUpdate(inGameRoot);
-  }
-  else if (!Any(g_UiCommandRuntimeFlags &
-           (UI_COMMAND_RUNTIME_FLAG_WAITING_FOR_PLAYERS | UI_COMMAND_RUNTIME_FLAG_PAUSED))) {
-    InGameTick_RunSimulationStep(inGameRoot);
-  }
-  if (g_GameRecorderActive) {
-    GameRecorder_AfterStep();
+  if (InGameTick_RunDueStep(inGameRoot)) {
+    InGameTick_RunTimeLapseSteps(inGameRoot);
   }
   g_SpinLockRelease(&g_InGameStateTickSpinLock);
 }

@@ -675,6 +675,13 @@ static void PlayerRecord_TestPlacement(uint32_t now)
 
 #endif
 
+void PlayerRecord_OnTimeLapse(uint32_t factor)
+{
+  if (PlayerRecord_Active()) {
+    PlayerRecord_Line("Zeitraffer x%u",(unsigned)factor);
+  }
+}
+
 void PlayerRecord_OnSimulationStep()
 {
   if (!PlayerRecord_Active()) {
