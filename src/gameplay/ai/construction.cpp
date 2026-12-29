@@ -352,6 +352,30 @@ static bool AiConstruction_KeepsDoorsFree(PckArmyAssetIdCatalog armyAssetId,Q12 
   return true;
 }
 
+/* Whether a factory door opens onto a place its faction keeps for another building: the strip of two and a half fields
+   before it runs into the place (Lucas 03, 29.12.2026: the first light factory of faction 5 turned to the place of the
+   heavy one two fields away, which then never went up). */
+static bool AiConstruction_DoorFacesVitalSite(FactionRuntimeIndex factionIndex,int ownSlot,Q12 worldX,Q12 worldY,
+                                              Q12 doorX,Q12 doorY)
+{
+  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY || factionIndex < 1 || factionIndex > 7) {
+    return false;
+  }
+  const int64_t outX = (int64_t)doorX - worldX;
+  const int64_t outY = (int64_t)doorY - worldY;
+  const int64_t outLength = std::max<int64_t>(1,FixedMath_Length2((int)outX,(int)outY));
+  for (int slot = 0; slot < 3; slot++) {
+    const AiConstructionVitalSite &site = s_AiConstructionVitalSite[factionIndex][slot];
+    if (site.radius == 0 || slot == ownSlot) continue;
+    const int64_t reach = site.radius + Q12_ONE * 3 / 4;
+    for (int64_t ahead = 0; ahead <= 5 * (int64_t)Q12_ONE / 2; ahead += Q12_ONE / 2) {
+      if (AiImproved_DistanceSquaredQ12((Q12)(doorX + outX * ahead / outLength),(Q12)(doorY + outY * ahead / outLength),
+                                        site.worldX,site.worldY) < reach * reach) return true;
+    }
+  }
+  return false;
+}
+
 /* whether a building stays clear of the places kept for the factories (of every faction) */
 static bool AiConstruction_KeepsVitalSitesFree(PckArmyAssetIdCatalog armyAssetId,Q12 worldX,Q12 worldY)
 {
@@ -661,6 +685,21 @@ static bool AiConstruction_WaitedForStrictPlace(FactionRuntimeIndex factionIndex
   return now - slot->sinceTick >= wait;
 }
 
+/* Levels 5 and up: for how many heavy factories a place is kept and, if need be, made. Beyond them a factory takes what
+   the ordinary search finds. A bought factory without a place stops the purchase of the next one: on Lucas 03, level 8,
+   every faction stood with one heavy factory and 8000 Xenite after twenty minutes. */
+static int AiConstruction_HeavyFactoryPlaces()
+{
+  return AiImproved_Level() >= AI_IMPROVED_LEVEL_APOCALYPSE ? 6 : AiImproved_Level() >= AI_IMPROVED_LEVEL_INFERNO ? 4 : 2;
+}
+
+static int AiConstruction_HeavyFactoriesStanding()
+{
+  return AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0302_BUILDING_MDL0300) +
+         AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0303_BUILDING_MDL0316) +
+         AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0304_BUILDING_MDL0324);
+}
+
 /* Levels 5 and up: a building the faction cannot do without - its first light factory, its first heavy factory, its
    first power plants - that has waited four minutes is placed by the last resort below. Jan's game of 29.12.2026
    (Lucas 03, level 5): faction 4 had bought its light factory and stood with one unit and 4250 Xenite for sixty
@@ -673,7 +712,7 @@ static bool AiConstruction_VitalWaitedLong(FactionRuntimeIndex factionIndex,PckA
   if (armyAssetId >= ARM_0302_BUILDING_MDL0300 && armyAssetId <= ARM_0304_BUILDING_MDL0324) {
     if (AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0302_BUILDING_MDL0300) +
             AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0303_BUILDING_MDL0316) +
-            AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0304_BUILDING_MDL0324) != 0) {
+            AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0304_BUILDING_MDL0324) >= AiConstruction_HeavyFactoryPlaces()) {
       return false;
     }
   }
@@ -930,7 +969,11 @@ static uint32_t AiConstruction_LastResortDoorMask(PckArmyAssetIdCatalog armyAsse
     Q12 doorY;
     AiConstruction_DoorForHeading(definition,heading,worldX,worldY,&doorX,&doorY);
     if (needsWayOut && !AiBaseReach_PointHasWayOut(doorX,doorY)) continue;
-    const int openness = AiConstruction_DoorOpenness(worldX,worldY,doorX,doorY);
+    /* a door onto another kept place only when there is no other */
+    const int open = AiConstruction_DoorOpenness(worldX,worldY,doorX,doorY);
+    if (open < 1) continue;
+    const int openness = open +
+        (AiConstruction_DoorFacesVitalSite(factionIndex,AiConstruction_VitalSlot(armyAssetId),worldX,worldY,doorX,doorY) ? 0 : 100);
     if (openness < bestOpenness) continue;
     if (openness > bestOpenness) mask = 0;
     bestOpenness = openness;
@@ -946,6 +989,9 @@ static int AiConstruction_ClearCost(uint32_t armyAssetId)
   if (armyAssetId >= 340 && armyAssetId < 380) return 3;   /* towers */
   if (armyAssetId == 331 || armyAssetId == 333) return 3;  /* silo, tank */
   if (armyAssetId >= 320 && armyAssetId <= 323) return 6;  /* laboratories */
+  if (armyAssetId == 310 && AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0310_BUILDING_MDL0305) >= 2) {
+    return 10; /* a power plant that is not the only one: it finds another place more easily than a factory */
+  }
   return 0;
 }
 
@@ -1057,7 +1103,7 @@ static void AiConstruction_KeepVitalSites(FactionRuntimeIndex factionIndex,World
     AiConstructionVitalSite &site = s_AiConstructionVitalSite[factionIndex][slot];
     if (now < site.searchTick || now < site.clearTick) site = AiConstructionVitalSite{}; /* a new session */
     const bool stands = slot == 2 ? count(ARM_0310_BUILDING_MDL0305) >= 3 : slot == 0 ? count(ARM_0301_BUILDING_MDL0318) != 0 :
-        count(ARM_0302_BUILDING_MDL0300) + count(ARM_0303_BUILDING_MDL0316) + count(ARM_0304_BUILDING_MDL0324) != 0;
+        count(ARM_0302_BUILDING_MDL0300) + count(ARM_0303_BUILDING_MDL0316) + count(ARM_0304_BUILDING_MDL0324) >= AiConstruction_HeavyFactoryPlaces();
     if (stands || g_AiWorkspaceOwnedAsset300Runtime == nullptr) {
       site.radius = 0;
       continue;
@@ -1096,7 +1142,7 @@ static void AiConstruction_KeepVitalSites(FactionRuntimeIndex factionIndex,World
       site.radius = definition->footprintRadius;
       AiImproved_Log("Partei %d: haelt den Platz %d/%d fuer %s frei",(int)factionIndex,
                      site.worldX / Q12_ONE,site.worldY / Q12_ONE,slot == 0 ? "die erste leichte Fabrik" :
-                     slot == 1 ? "die erste schwere Fabrik" : "das naechste Kraftwerk");
+                     slot == 1 ? "die naechste schwere Fabrik" : "das naechste Kraftwerk");
     }
   }
 }
@@ -1148,11 +1194,13 @@ static bool AiConstruction_PlaceOnVitalSite(PckArmyAssetIdCatalog armyAssetId,Fa
   }
   bool keepsGround = true;
   uint32_t mask = AiConstruction_LastResortDoorMask(armyAssetId,factionIndex,site.worldX,site.worldY,&keepsGround);
-  if (mask == 0 && site.cleared != 0) {
+  if (mask == 0 && site.cleared != 0 && (slot != 1 || AiConstruction_HeavyFactoriesStanding() == 0)) {
     /* room was made here: the factory goes up in any case, and AiBaseReach_FreeShutIn opens its door */
     mask = AiConstruction_LastResortDoorMask(armyAssetId,factionIndex,site.worldX,site.worldY,&keepsGround,false);
   }
   if (mask == 0 || (mask == UINT32_MAX && !keepsGround)) {
+    AiImproved_Log("Partei %d: der freigehaltene Platz %d/%d fuer ARM %u hat keine Ausfahrt mehr, sucht neu",(int)factionIndex,
+                   site.worldX / Q12_ONE,site.worldY / Q12_ONE,(unsigned)armyAssetId);
     site.radius = 0; /* built up: looked for again */
     return false;
   }
@@ -1177,6 +1225,9 @@ static void AiConstruction_MakeRoomForVital(PckArmyAssetIdCatalog armyAssetId,Fa
   }
   AiConstructionVitalSite &site = s_AiConstructionVitalSite[factionIndex][slot];
   const uint32_t now = AiImproved_GameTicks() == 0 ? 1 : AiImproved_GameTicks();
+  if (slot == 1 && AiImproved_Level() < AI_IMPROVED_LEVEL_INFERNO && AiConstruction_HeavyFactoriesStanding() != 0) {
+    return; /* below level 8 only the first heavy factory is worth other buildings */
+  }
   if (site.cleared >= 3 || (site.clearTick != 0 && now - site.clearTick < 120u * 20u)) {
     return;
   }
@@ -1293,7 +1344,10 @@ static uint32_t AiConstruction_PlacementHeading(FieldGridCell *cell,PckArmyAsset
       if (distance <= bestDistance) {
         continue;
       }
-      if (depositPass == 0 && AiConstruction_DoorNearFreeDeposit(doorX,doorY)) {
+      if (depositPass == 0 &&
+          (AiConstruction_DoorNearFreeDeposit(doorX,doorY) ||
+           AiConstruction_DoorFacesVitalSite(factionIndex,AiConstruction_VitalSlot(armyAssetId),cell->worldX,cell->worldY,
+                                             doorX,doorY))) {
         continue;
       }
       if (!ArmyPlacement_CanPlaceAssetAtFieldPoint(1,0,heading,cell->worldY,cell->worldX,armyAssetId,factionIndex,

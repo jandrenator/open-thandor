@@ -386,20 +386,20 @@ struct AiImprovedLevelParameters {
 static constexpr uint32_t AI_IMPROVED_TOWERS_UNLIMITED = 1000; /* above AI_WORKSPACE00_CAPACITY_HIGH */
 
 static const AiImprovedLevelParameters g_AiImprovedLevelParameters[AI_IMPROVED_LEVEL_MAXIMUM + 1] = {
-    /* 0 */ {11, 2, 100, 0, 0, 0, 100, "Original-KI"},
-    /* 1 */ {11, 2, 100, 20, 0, 0, 100, "Original-KI"},
-    /* 2 */ {16, 3, 80, 60, 12, 5, 100, "Zahm"},
-    /* 3 */ {26, 4, 100, 60, 16, 7, 100, "Angriffslustig"},
-    /* 4 */ {36, 6, 130, 60, 20, 9, 100, "Gefaehrlich"},
-    /* 5 */ {51, 8, 160, 30, 24, 11, 100, "Gnadenlos"},
-    /* 6 */ {51, 8, 180, 30, 26, 13, 130, "Uebermaechtig"},
-    /* 7 */ {AI_WORKSPACE01_CAPACITY, 12, 200, 10, 28, 15, 200, "Hoelle"},
+    /* 0 */ {11, 2, 100, 0, 0, 0, 100, "Draugr"},
+    /* 1 */ {11, 2, 100, 20, 0, 0, 100, "Warg"},
+    /* 2 */ {16, 3, 80, 60, 12, 5, 100, "Troll"},
+    /* 3 */ {26, 4, 100, 60, 16, 7, 100, "Berserker"},
+    /* 4 */ {36, 6, 130, 60, 20, 9, 100, "Einherjer"},
+    /* 5 */ {51, 8, 160, 30, 24, 11, 100, "Walkuere"},
+    /* 6 */ {51, 8, 180, 30, 26, 13, 130, "Joetunn"},
+    /* 7 */ {AI_WORKSPACE01_CAPACITY, 12, 200, 10, 28, 15, 200, "Fenrir"},
     /* Jan's wish of 29.12.2026, levels above Hell. 8: every limit of Hell doubled, research up to stage I given.
        9: all research given, no tower limit, no lack of Energy, never a grace period, no bonus for the player. */
-    /* 8 */ {AI_WORKSPACE01_CAPACITY_HIGH, 14, 200, 5, 30, 30, 250, "Inferno"},
-    /* 9 */ {AI_WORKSPACE01_CAPACITY_HIGH, 16, 200, 0, 32, AI_IMPROVED_TOWERS_UNLIMITED, 300, "Apokalypse"},
+    /* 8 */ {AI_WORKSPACE01_CAPACITY_HIGH, 14, 200, 5, 30, 30, 250, "Joermungandr"},
+    /* 9 */ {AI_WORKSPACE01_CAPACITY_HIGH, 16, 200, 0, 32, AI_IMPROVED_TOWERS_UNLIMITED, 300, "Surtur"},
     /* 10: like 9, and no limit on factories, endless Xenite and Tritium (AiImproved_EndlessResources) */
-    /* 10 */ {AI_WORKSPACE01_CAPACITY_TOP, 18, 200, 0, 40, AI_IMPROVED_TOWERS_UNLIMITED, 400, "Goetterdaemmerung"},
+    /* 10 */ {AI_WORKSPACE01_CAPACITY_TOP, 18, 200, 0, 40, AI_IMPROVED_TOWERS_UNLIMITED, 400, "Ragnaroek"},
 };
 
 /* L"ki.ini" */
@@ -6782,6 +6782,43 @@ static bool AiImproved_ArmySlotsTight()
   return s_tight;
 }
 
+/* Levels 8 to 10: units of all AI factions together from which on each one stops at Hell's limit. A single opponent
+   never gets there; five of them with 250 units each would make every step too slow. */
+static constexpr int AI_IMPROVED_ALL_UNITS_LIMIT = 320;
+
+static bool AiImproved_AllArmiesLarge()
+{
+  static uint32_t s_countedTick = UINT32_MAX;
+  static bool s_large = false;
+  const uint32_t second = AiImproved_GameTicks() / AI_IMPROVED_TICKS_PER_SECOND;
+  if (s_countedTick != second && g_ArmyRuntimeSlots != nullptr) {
+    s_countedTick = second;
+    int units = 0;
+    for (int slot = 0; slot < ARMY_RUNTIME_SLOT_COUNT; slot++) {
+      const ArmyRuntimeSlot *army = &g_ArmyRuntimeSlots[slot];
+      if (army->modelNodeRuntime != nullptr &&
+          (uint32_t)army->armyAssetId < ARM_0300_BUILDING_MDL0301 &&
+          AiImproved_IsAiFaction((int)army->factionIndex)) units++;
+    }
+    s_large = units >= AI_IMPROVED_ALL_UNITS_LIMIT;
+  }
+  return s_large;
+}
+
+bool AiImproved_RouteRetryMustWait(int factionIndex)
+{
+  static constexpr uint32_t RETRIES_PER_STEP = 4;
+  static uint32_t s_tick = UINT32_MAX;
+  static uint32_t s_retries = 0;
+  if (AiImproved_Level() <= AI_IMPROVED_LEVEL_HELL || !AiImproved_IsAiFaction(factionIndex)) return false;
+  const uint32_t tick = AiImproved_GameTicks();
+  if (s_tick != tick) {
+    s_tick = tick;
+    s_retries = 0;
+  }
+  return ++s_retries > RETRIES_PER_STEP;
+}
+
 uint32_t AiImproved_StructureListCapacity()
 {
   if (AiImproved_Level() >= AI_IMPROVED_LEVEL_TWILIGHT) return AI_WORKSPACE00_CAPACITY_TOP;
@@ -6803,7 +6840,7 @@ static bool AiImproved_TowerRoomGone()
 
 uint32_t AiImproved_ArmyUnitLimit()
 {
-  if (AiImproved_Level() > AI_IMPROVED_LEVEL_HELL && AiImproved_ArmySlotsTight()) {
+  if (AiImproved_Level() > AI_IMPROVED_LEVEL_HELL && (AiImproved_ArmySlotsTight() || AiImproved_AllArmiesLarge())) {
     return g_AiImprovedLevelParameters[AI_IMPROVED_LEVEL_HELL].armyUnitLimit;
   }
   return g_AiImprovedLevelParameters[AiImproved_Level()].armyUnitLimit;
@@ -8440,10 +8477,17 @@ bool AiImproved_EndlessResources(int factionIndex)
 }
 
 /* Level 10: money alone does not make it faster, the headquarters and factories build one thing after the other. They
-   take a quarter of the time there (hostile AI factions only). */
+   take a quarter of the time there, half on level 8, a third on 9 (hostile AI factions only). */
 uint32_t AiImproved_ScaleBuildTicks(int factionIndex,uint32_t buildTicks)
 {
-  return AiImproved_EndlessResources(factionIndex) ? buildTicks / 4 + 1 : buildTicks;
+  /* 8: half, 9: a third. The headquarters builds one building after the other, and with ninefold extraction the factions
+     of level 8 stood with a full store and a waiting list (Lucas 03, 29.12.2026). */
+  if (AiImproved_Level() < AI_IMPROVED_LEVEL_INFERNO || factionIndex < 1 || factionIndex > 7 ||
+      !AiImproved_IsAiFaction(factionIndex) ||
+      (AiImproved_OnPlayerSide(factionIndex) && !AiImproved_ComputerPlaysLocalFaction())) {
+    return buildTicks;
+  }
+  return buildTicks / (uint32_t)(AiImproved_Level() - AI_IMPROVED_LEVEL_HELL + 1) + 1;
 }
 
 /* the store can hold this price (level 10: always) */

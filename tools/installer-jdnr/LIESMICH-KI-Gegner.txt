@@ -10,7 +10,7 @@ auf eine vorhandene Thandor- oder Open-Thandor-Installation).
 3. ThJaNDoR.exe starten. Beim Start uebernimmt das Spiel ki.ini in thandor.ini (Abschnitt [ki]) und loescht
    die Datei; das ist richtig so.
 4. Die Stufe stellst du mit dem Regler "Computergegner" in der Missionsbeschreibung ein (0 = Original-KI,
-   1 bis 10 = Jdnr-KI, 7 = Hoelle, 8 = Inferno, 9 = Apokalypse, 10 = Goetterdaemmerung). Alle Schalter: Optionen > Jdnr > Computergegner, erklaert in
+   1 bis 10 = Jdnr-KI, 7 = Fenrir, 8 = Joermungandr, 9 = Surtur, 10 = Ragnaroek). Alle Schalter: Optionen > Jdnr > Computergegner, erklaert in
    Jdnr-Erklaerungen.txt.
 
 Die Hauptmod mods\jdnr.ini muss im Spielordner liegen (der Patch legt sie an); ohne sie spielt die Original-KI.

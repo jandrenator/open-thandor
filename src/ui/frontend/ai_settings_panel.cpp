@@ -71,7 +71,7 @@ static int AiSettings_GroupViewGroup(int view) { return (view - AI_SETTINGS_VIEW
 
 /* The computer opponents' own keys (ki.ini); their groups follow in the same view. */
 static const AiSettingRow s_AiSettingKiRows[] = {
-    {AiSettingKind::Choice,-1,"stufe","Stufe der KI (0 = Original-KI, 7 = H\xf6lle)","0|1|2|3|4|5|6|7",-1},
+    {AiSettingKind::Choice,-1,"stufe","Stufe der KI (0 = Draugr, 10 = Ragnar\xf6k)","0|1|2|3|4|5|6|7|8|9|10",-1},
     {AiSettingKind::Choice,-1,"schonfrist_minuten","Schonfrist in Minuten (-1 = nach Stufe)","-1|0|5|10|15|20|30|45|60|90|120",-1},
     {AiSettingKind::Switch,-1,"reparaturen","Reparaturen der Original-KI",nullptr,-1},
     {AiSettingKind::Switch,-1,"zuschauen","Zuschauen: der Computer spielt auch deine Partei",nullptr,-1},

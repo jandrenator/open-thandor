@@ -55,7 +55,7 @@ inline constexpr int AI_IMPROVED_LEVEL_HELL = 7;
 inline constexpr int AI_IMPROVED_LEVEL_FULL_ECONOMY = 5;
 inline constexpr int AI_IMPROVED_LEVEL_INFERNO = 8;
 inline constexpr int AI_IMPROVED_LEVEL_APOCALYPSE = 9;
-inline constexpr int AI_IMPROVED_LEVEL_TWILIGHT = 10; /* "Goetterdaemmerung" */
+inline constexpr int AI_IMPROVED_LEVEL_TWILIGHT = 10; /* "Ragnaroek" */
 inline constexpr int AI_IMPROVED_LEVEL_MAXIMUM = 10;
 
 /* ArmyRuntimeSlot.aiUnitFlags bit of the improved AI: the unit is retreating to the base to repair. The original
@@ -495,6 +495,9 @@ bool AiImproved_PioneerSiteFailed(const AiImprovedPioneerMemory *memory,Q12 worl
 
 /* Purchase limit: own units (workspace 01) must be below this count (the original tests < 11). */
 uint32_t AiImproved_ArmyUnitLimit();
+/* Levels 8 to 10: only a few repeated route plans of AI units per simulation step, the others wait one step. True:
+   this one waits. Counts the call. */
+bool AiImproved_RouteRetryMustWait(int factionIndex);
 
 /* From level 4 on: with a full Xenite storage the idle factories get a unit of their own
    (AiArmyCandidate_AddIdleFactoryAssets). False below level 4 and in a network game. */
@@ -951,7 +954,7 @@ uint32_t AiImproved_AirAndCoilQuota();
 bool AiImproved_EndlessEnergy(int factionIndex);
 /* the stock a faction of level 10 is topped up to at every step */
 inline constexpr uint32_t AI_IMPROVED_ENDLESS_STOCK_Q4 = 50000u << 4;
-/* The time a building or unit takes: a quarter for the AI on level 10. */
+/* The time a building or unit takes: for the AI half on level 8, a third on 9, a quarter on 10. */
 uint32_t AiImproved_ScaleBuildTicks(int factionIndex,uint32_t buildTicks);
 /* How far an army sees at this place: its visibilityRadius, on level 10 more for the AI and less for the player. */
 uint32_t AiImproved_SightRadius(const ArmyRuntimeSlot *army,Q12 worldX,Q12 worldY);

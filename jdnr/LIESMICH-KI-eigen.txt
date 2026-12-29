@@ -388,8 +388,8 @@ AN. Knopf "Mods" in den Optionen
 
 AO. Regler fuer die Stufe
    - In der Missionsbeschreibung stellt der Regler "Computergegner" jetzt
-     die Stufe ein: 8 Stellungen von Original bis Hoelle. Darueber steht
-     z. B. "Computergegner: Stufe 3 - normal". Wird sofort in die ki.ini
+     die Stufe ein: 11 Stellungen von Draugr bis Ragnaroek. Darueber steht
+     z. B. "Computergegner: Stufe 3 - Berserker". Wird sofort in die ki.ini
      geschrieben.
    - Auch in jeder Kampagnen-Mission sichtbar, nicht nur in der ersten.
    - Im Netzwerk und mit "Original Thandor" ist es wieder der Regler des
