@@ -9,6 +9,7 @@
 
 #include <string>
 #include <stdarg.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -3902,6 +3903,64 @@ static int g_AiImprovedGraceShownMinutes = -2;
    memory (pathLogX/Y) keeps it from touching the AI's tracking, so the game runs the same with the log on. */
 static uint32_t g_AiImprovedPathLogTick = 0;
 
+/* What stands before a stuck unit: the nearest thing within two and a half fields in its direction (toward its next way
+   point), and how many units stand around it. */
+static void AiImproved_DescribeBlocker(ArmyRuntimeSlot *army,Q12 unitX,Q12 unitY,char *text,size_t size)
+{
+  const ArmyMovementRuntime *movement = ModelView_Cast<ArmyMovementRuntime>(army);
+  const double wayX = (double)(movement->movementWorldXQ12 - unitX);
+  const double wayY = (double)(movement->movementWorldYQ12 - unitY);
+  const double way = sqrt(wayX * wayX + wayY * wayY);
+  int around = 0;
+  int aroundWaiting = 0;
+  double best = 1e30;
+  const ArmyRuntimeSlot *blocker = nullptr;
+  for (WorldOwnerListNode *node = g_InGameRuntimeRoot->worldRuntime.ownerListHead; node != nullptr; node = node->nextNode) {
+    if (node->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) continue;
+    ModelRuntimeSlot *model = WorldOwnerNode_ModelRuntime(node);
+    ArmyRuntimeSlot *other = model == nullptr ? nullptr : model->ownerArmyRuntimeOrSavedOffset.armyRuntime;
+    Q12 x;
+    Q12 y;
+    if (other == nullptr || other == army || !AiImproved_ArmyPosition(other,&x,&y) ||
+        model->definitionOrSavedId.runtimeDefinition->targetClassIndex == 5) continue;
+    const double dx = (double)(x - unitX);
+    const double dy = (double)(y - unitY);
+    const double distance = sqrt(dx * dx + dy * dy);
+    const double gap = distance - (double)model->definitionOrSavedId.runtimeDefinition->footprintRadius -
+        (double)army->modelRuntimeOrSavedOffset.modelRuntime->definitionOrSavedId.runtimeDefinition->footprintRadius;
+    if ((uint32_t)other->armyAssetId < (uint32_t)ARM_0300_BUILDING_MDL0301 && distance <= 2.5 * Q12_ONE) {
+      around++;
+      if (Any(other->movementStateFlags & ARMY_MOVEMENT_ACTIVE)) aroundWaiting++;
+    }
+    if (gap > 1.0 * Q12_ONE || way < 1.0 || distance < 1.0 || (dx * wayX + dy * wayY) / (distance * way) < 0.5) continue;
+    if (gap < best) {
+      best = gap;
+      blocker = other;
+    }
+  }
+  const char *what = "nichts (Gelaende oder Weg)";
+  if (blocker != nullptr) {
+    const bool own = blocker->factionIndex == army->factionIndex;
+    if ((uint32_t)blocker->armyAssetId >= (uint32_t)ARM_0300_BUILDING_MDL0301) what = own ? "eigenes Gebaeude" : "fremdes Gebaeude";
+    else if (Any(blocker->movementStateFlags & ARMY_MOVEMENT_LOCKED)) what = "Einheit im Fabriktor";
+    else if (!Any(blocker->movementStateFlags & ARMY_MOVEMENT_ACTIVE)) what = own ? "eigene Einheit ohne Ziel" : "fremde Einheit ohne Ziel";
+    else {
+      const ArmyMovementRuntime *theirs = ModelView_Cast<ArmyMovementRuntime>(const_cast<ArmyRuntimeSlot *>(blocker));
+      Q12 x = 0;
+      Q12 y = 0;
+      AiImproved_ArmyPosition(const_cast<ArmyRuntimeSlot *>(blocker),&x,&y);
+      const double theirX = (double)(theirs->movementWorldXQ12 - x);
+      const double theirY = (double)(theirs->movementWorldYQ12 - y);
+      const double turn = theirX * wayX + theirY * wayY;
+      what = turn < 0 ? (own ? "eigener Gegenverkehr" : "fremder Gegenverkehr") :
+                        (own ? "eigene Einheit voraus, will auch weiter" : "fremde Einheit voraus, will auch weiter");
+    }
+  }
+  snprintf(text,size,"davor: %s (ARM %u), ringsum %d Einheiten, %d mit Ziel%s",what,
+           blocker != nullptr ? (unsigned)blocker->armyAssetId : 0u,around,aroundWaiting,
+           Any(army->movementStateFlags & ARMY_MOVEMENT_LOCKED) ? ", steht selbst im Fabriktor" : "");
+}
+
 static void AiImproved_LogStuckUnits()
 {
   static constexpr uint32_t PATH_LOG_INTERVAL_TICKS = 5 * AI_IMPROVED_TICKS_PER_SECOND;
@@ -3947,9 +4006,11 @@ static void AiImproved_LogStuckUnits()
       continue;
     }
     memory->pathLogStuckLogged = 1;
-    AiImproved_LogPath("Partei %d: Einheit %d (ARM %u) steht bei %d/%d fest, Ziel %d/%d",
+    char blocker[200];
+    AiImproved_DescribeBlocker(army,unitX,unitY,blocker,sizeof blocker);
+    AiImproved_LogPath("Partei %d: Einheit %d (ARM %u) steht bei %d/%d fest, Ziel %d/%d, %s",
                        (int)army->factionIndex,slot,(unsigned)army->armyAssetId,unitX / Q12_ONE,unitY / Q12_ONE,
-                       army->movementTarget0Q12 / Q12_ONE,army->movementTarget1Q12 / Q12_ONE);
+                       army->movementTarget0Q12 / Q12_ONE,army->movementTarget1Q12 / Q12_ONE,blocker);
   }
 }
 
