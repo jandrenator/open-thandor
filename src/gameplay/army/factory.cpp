@@ -8,6 +8,7 @@
 #include <thandor/gameplay/army/evade.h>
 #include <thandor/gameplay/army/factory.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/core/bytes.h>
 #include <thandor/platform/bootstrap/image.h>
 
@@ -51,7 +52,7 @@ static void ArmyUnitFactory_StartBuildingFirstAffordableAsset(ModelRuntimeUpdate
     }
     g_GameFactionRuntimeImage.records[factionIndex].xeniteCurrentQ4 =
          g_GameFactionRuntimeImage.records[factionIndex].xeniteCurrentQ4 - xeniteCostQ4;
-    buildTicks = candidateAsset->buildTicks;
+    buildTicks = AiImproved_ScaleBuildTicks((int)factionIndex,candidateAsset->buildTicks);
     energyLoadQ4 = candidateAsset->energyLoadQ4;
     if (Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_CHEAT_FAST_BUILD)) {
       buildTicks = (buildTicks >> 4) + 1;
@@ -359,7 +360,7 @@ void ArmyRuntimeClass_UpdateStructureFactory
           {
             g_GameFactionRuntimeImage.records[factionIndex].xeniteCurrentQ4 =
                  g_GameFactionRuntimeImage.records[factionIndex].xeniteCurrentQ4 - candidateAsset->xeniteCostQ4;
-            buildTicks = candidateAsset->buildTicks;
+            buildTicks = AiImproved_ScaleBuildTicks((int)factionIndex,candidateAsset->buildTicks);
             assetEnergyValue = candidateAsset->energyLoadQ4;
             if (Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_CHEAT_FAST_BUILD)) {
               buildTicks = (buildTicks >> 4) + 1;

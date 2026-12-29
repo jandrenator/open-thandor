@@ -158,6 +158,12 @@ static void InGameFactionEconomy_CapStocksAtStorageLimits()
   }
   for (factionIndex = 0; factionIndex < 8; factionIndex++) {
     factionRecord = &g_GameFactionRuntimeImage.records[factionIndex];
+    /* open-thandor: AI level 10, endless Xenite and Tritium for its factions */
+    if (AiImproved_EndlessResources(factionIndex)) {
+      factionRecord->xeniteCurrentQ4 = AI_IMPROVED_ENDLESS_STOCK_Q4;
+      factionRecord->tritiumCurrentQ4 = AI_IMPROVED_ENDLESS_STOCK_Q4;
+      continue;
+    }
     if (factionRecord->xeniteStorageLimitQ4 < factionRecord->xeniteCurrentQ4) {
       factionRecord->xeniteCurrentQ4 = factionRecord->xeniteStorageLimitQ4;
     }
@@ -304,8 +310,9 @@ static void InGameFactionEconomy_AllocateFactionEnergy
   if ((int)factionRecord->energyGenerationCapacityQ4 < (int)supply) {
     supply = factionRecord->energyGenerationCapacityQ4;
   }
-  /* open-thandor: mod sandkasten "energie_unendlich": the supply covers every demand */
-  if (Sandbox_InfiniteEnergy()) {
+  /* open-thandor: mod sandkasten "energie_unendlich", or AI level 9 for its factions: the supply covers every demand */
+  const bool endlessEnergy = Sandbox_InfiniteEnergy() || AiImproved_EndlessEnergy((int)factionIndex);
+  if (endlessEnergy) {
     supply = Sandbox_EnergySupplyQ4();
   }
   factionRecord->suppliedEnergyDemandQ4 = factionRecord->suppliedEnergyDemandQ4 + armyAssetDemand;
@@ -330,7 +337,7 @@ static void InGameFactionEconomy_AllocateFactionEnergy
   /* energy above the baseline supply is Tritium burnt */
   suppliedDemand = factionRecord->suppliedEnergyDemandQ4;
   tritiumBurnEnergy = suppliedDemand - factionRecord->baselineEnergySupplyQ4;
-  if (suppliedDemand < factionRecord->baselineEnergySupplyQ4 || Sandbox_InfiniteEnergy()) {
+  if (suppliedDemand < factionRecord->baselineEnergySupplyQ4 || endlessEnergy) {
     tritiumBurnEnergy = 0;
   }
   if (factionRecord->unpoweredEnergyDemandQ4 == 0) {

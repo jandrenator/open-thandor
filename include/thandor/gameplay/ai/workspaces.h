@@ -20,6 +20,12 @@
 /* Entry capacities of the AI workspace buffers allocated by AiRuntime_InitWorkspace (buffer size / entry size). */
 inline constexpr int AI_WORKSPACE00_CAPACITY = 128; /* own structures: 0x400 bytes of 8-byte entries */
 inline constexpr int AI_WORKSPACE01_CAPACITY = 64; /* own units: 0x200 bytes of 8-byte AiRuntimeWorkspaceEntry */
+/* AI levels 8 and 9 (gameplay/ai/improved.h): more own structures and units */
+inline constexpr int AI_WORKSPACE00_CAPACITY_HIGH = 256;
+inline constexpr int AI_WORKSPACE01_CAPACITY_HIGH = 128;
+/* AI level 10; the memory is always this large */
+inline constexpr int AI_WORKSPACE00_CAPACITY_TOP = 384;
+inline constexpr int AI_WORKSPACE01_CAPACITY_TOP = 256;
 inline constexpr int AI_WORKSPACE02_CAPACITY = 128; /* visible hostiles: 0x400 bytes */
 inline constexpr int AI_WORKSPACE03_CAPACITY = 512; /* unseen hostiles: 0x1000 bytes */
 inline constexpr int AI_WORKSPACE04_CAPACITY = 8; /* requested assets: 0x40 bytes */

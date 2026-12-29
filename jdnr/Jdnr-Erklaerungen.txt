@@ -59,11 +59,11 @@ Gespeichert in thandor.ini, Abschnitt [ki]. Nur in der eigenen Ausgabe (nicht in
         2 Laserspulen und mehr Forschung. Achtung: schon ab Stufe 1 baut die KI nach den neuen
         Regeln (Versorgung zuerst, Spezial-Labor, Mauern, Fabriktor, eine Mine je Quelle).
         Einzelne Teile schaltest du unten in den Gruppen ab; wie das Original baut nur Stufe 0.
-    Ab Stufe 2 je Stufe ein Flugzeug und eine Laserspule mehr (Stufe 7: je 8), und die KI
-    baut zuerst eine Grundarmee (5, 6, 8, 10, 10, 14 Einheiten auf Stufe 2 bis 7), bevor
+    Ab Stufe 2 je Stufe ein Flugzeug und eine Laserspule mehr (Stufe 7: je 8, Stufe 8: je 16), und die KI
+    baut zuerst eine Grundarmee (5, 6, 8, 10, 10, 14, 18, 22 Einheiten auf Stufe 2 bis 9), bevor
     Tuerme, weitere Fabriken, Flughafen und Forschung an die Reihe kommen.
     Seit 18n foerdern Minen und Pumpen der KI ab Stufe 1 mehr (Schalter foerderung): Stufe 1 x1,25,
-    2 x1,5, 3 x2, 4 x2,5, 5 x3, 6 x4, 7 x6.
+    2 x1,5, 3 x2, 4 x2,5, 5 x3, 6 x4, 7 x6, 8 x9, 9 x12.
     2 = verbesserte KI, leicht (1 Stunde Schonfrist, 5 Tuerme schon im Frieden)
     3 = verbesserte KI, normal (1 Stunde Schonfrist, 7 Tuerme)
     4 = verbesserte KI, schwer (1 Stunde Schonfrist, 9 Tuerme, zweites Hauptquartier
@@ -75,6 +75,20 @@ Gespeichert in thandor.ini, Abschnitt [ki]. Nur in der eigenen Ausgabe (nicht in
         mehr Panzerung gegen deine Waffen)
     7 = Hoelle (10 Minuten Schonfrist, 15 Tuerme, doppelte Panzerung
         gegen deine Waffen, Angriffsgruppen ab 12 Einheiten, fast keine Einheitengrenze)
+    8 = Inferno (5 Minuten Schonfrist; die Grenzen der Hoelle doppelt: 30 Tuerme, bis 128 Einheiten,
+        16 Flugzeuge; die KI hat zu Beginn alles bis zur ersten Verbesserung erforscht, breitet sich
+        staerker aus und baut je zwei Panzer-, Walker- und Gleiterfabriken; du bekommst den groessten
+        Ausgleich beim Foerdern)
+    9 = Apokalypse (nie eine Schonfrist, auch nicht mit schonfrist_minuten; die KI hat alles erforscht
+        und braucht kein Labor, hat immer genug Energie und keine Grenze bei Tuermen und
+        Flugzeugen, dreifache Panzerung, dazu bis zu vier Fabriken je Art; kein Ausgleich fuer dich)
+   10 = Goetterdaemmerung (wie 9, dazu unendlich Xenit und Tritium, beliebig viele Fabriken, vierfaches Bautempo,
+        bis 256 Einheiten, vierfache Panzerung, Angriffsgruppen ab 18 Einheiten; ihre Einheiten und Tuerme
+        sehen so weit wie ein verbessertes Radar (44), ihr Radar dreimal so weit; dein Radar sieht
+        hoechstens 40 und deine Fahrzeuge ein Viertel weniger)
+    Ab Stufe 8 besetzt die KI jedes freie Vorkommen, das sie kennt, mit Fahrzeugen, baut dort Minen
+    und Pumpen und schuetzt jede ferne Quelle mit 3 (Stufe 9: 4, Stufe 10: 6) Tuermen und ebenso
+    vielen Einheiten.
     [stufe, ab Werk 0]
 
   Reparaturen: behebt Fehler der Original-KI. Ohne sie greifen Einheiten nach ihrem ersten Angriff
@@ -90,7 +104,7 @@ Gespeichert in thandor.ini, Abschnitt [ki]. Nur in der eigenen Ausgabe (nicht in
   Schonfrist in Minuten Spielzeit: so lange schickt die KI keine Angriffe gegen dich und laesst
   deine Gebaeude in Ruhe. Ihre Verteidigung bleibt aktiv. Die Schonfrist endet sofort, wenn du ein
   Gebaeude der KI triffst oder mit bewaffneten Einheiten in ihre Basis faehrst.
-  -1 = nach Stufe (0: keine, 1: 20, 2 bis 4: 60, 5 und 6: 30, 7: 10 Minuten), 0 = keine.
+  -1 = nach Stufe (0: keine, 1: 20, 2 bis 4: 60, 5 und 6: 30, 7: 10, 8: 5 Minuten), 0 = keine. Ab Stufe 9: nie.
   Eine Zahl (bis 600) gilt als eigene Schonfrist fuer alle Stufen, z. B. schonfrist_minuten = 45.
   Die Restzeit laeuft als Countdown in der Seitenleiste mit. Missionen mit eigenem Countdown
   (Zeitbombe, Flucht nach vorne) haben keine Schonfrist. Strg+Alt+S beendet sie sofort.
@@ -139,12 +153,13 @@ Gespeichert in thandor.ini, Abschnitt [ki]. Nur in der eigenen Ausgabe (nicht in
       Gruppe ohne gesehenen Gegner als Verteidigung zu Hause, bis die Einheiten der KI den Gegner gefunden
       haben. Ab Stufe 1.
 
-    Panzerbonus (Stufe 6 und 7)   [panzerbonus, ab Werk an]
-      Stufe 6 und 7: mehr Panzerung gegen deine Waffen (130 % / 200 %)
+    Panzerbonus (ab Stufe 6)   [panzerbonus, ab Werk an]
+      Ab Stufe 6: mehr Panzerung gegen deine Waffen (Stufe 6: 130 %, Stufe 7: 200 %, Stufe 8: 250 %, Stufe 9:
+      300 %, Stufe 10: 400 %)
 
     Geleitschutz fuer den Pionier   [geleitschutz, ab Werk an]
       Geleitschutz (seit 18n): faehrt der Pionier der KI los, begleiten ihn Stufe + 2 Einheiten (Stufe 2: 4,
-      Stufe 7: 9), freie bewaffnete Einheiten aus der Naehe; fehlen welche, kauft die KI sie: Stufe 2 und 3
+      ab Stufe 7: 9), freie bewaffnete Einheiten aus der Naehe; fehlen welche, kauft die KI sie: Stufe 2 und 3
       Dachs oder Wolf, Stufe 4 und 5 Panther, Hornisse oder Orang, Stufe 6 und 7 Gorilla, Hummel oder
       Goliath, jeweils wenn erforscht, sonst die naechst schwaecheren. Sie fahren 2 Felder vor ihm Richtung
       Ziel, nie mehr als 5 Felder von ihm weg, und schiessen auf gesehene Gegner. Am neuen Platz bleiben sie
@@ -199,12 +214,13 @@ Gespeichert in thandor.ini, Abschnitt [ki]. Nur in der eigenen Ausgabe (nicht in
       oder eine andere Art) nur, wenn die Energie dafuer reicht. Gewechselt wird erst, wenn die Fabrik 20 Minuten steht, 10 Einheiten
       gebaut hat und die KI in den letzten 10 Minuten weniger zerstoert hat, als ihre Einheiten gekostet haben.
       Die alte Fabrik reisst sie ab, wenn die neue steht und 1500 Xenit da sind. Leichte Waffenfabrik, Hafen
-      und Flughafen bleiben wie bisher. Ab Stufe 2.
+      und Flughafen bleiben wie bisher. Ab Stufe 2. Stufe 8 baut nach der Hauptfabrik je zwei Fabriken jeder
+      Art, Stufe 9 je bis zu vier, Stufe 10 beliebig viele; dort wird keine abgerissen.
 
     Foerderung der KI   [foerderung: stufe|1|1,25|1,5|2|2,5|3|4|5|6|8|10, ab Werk stufe]
       Foerderung der KI (seit 18n): wie viel Xenit und Tritium die Minen und Pumpen der KI foerdern, mal
       dieser Zahl. stufe = je nach KI-Stufe: Stufe 1 x1,25, Stufe 2 x1,5, Stufe 3 x2, Stufe 4 x2,5,
-      Stufe 5 x3, Stufe 6 x4, Stufe 7 x6. Eine Zahl (z. B. 1,5 oder 3) gilt fuer jede Stufe ab 1; 1 = wie
+      Stufe 5 x3, Stufe 6 x4, Stufe 7 x6, Stufe 8 x9, Stufe 9 x12, Stufe 10 x16. Eine Zahl (z. B. 1,5 oder 3) gilt fuer jede Stufe ab 1; 1 = wie
       im Original. Deine Foerderung aendert sich dadurch nicht. Nur im Einzelspiel, Stufe 0 bleibt Original.
 
   Gruppe "Basisbau"   [gruppe_basisbau, ab Werk an]
@@ -234,12 +250,13 @@ Gespeichert in thandor.ini, Abschnitt [ki]. Nur in der eigenen Ausgabe (nicht in
       1 Minute) keinen solchen Platz findet, nimmt die KI wie bisher den letzten Ausweg.
 
     Turmlimit und Energie fuer Tuerme   [turmlimit, ab Werk an]
-      Turmlimit (seit 18n): die Turmzahl der Stufe (Stufe 2 bis 7: 5, 7, 9, 11, 13, 15) gilt fuer die Basis;
+      Turmlimit (seit 18n): die Turmzahl der Stufe (Stufe 2 bis 8: 5, 7, 9, 11, 13, 15, 30) gilt fuer die Basis;
       die Minen und Pumpen ausserhalb der Basis bekommen zusammen hoechstens noch einmal so viele, je einen
       Turm, wo dort schon gekaempft wurde bis zu drei. Alle Tuerme zusammen nie mehr als das Dreifache der
       Stufenzahl, auch im Alarm (vorher gab es im Alarm keine Grenze). Radarturm und Laserspulen zaehlen
       extra. Vor jedem Turm prueft die KI, ob seine Energie (die Zahl, die das Spiel beim Bauen zeigt) noch
       reicht; sonst wartet der Turm, und es kommt zuerst ein Kraftwerk, wenn die Kraftwerke fehlen. Ab Stufe 2.
+      Ab Stufe 9 gibt es keine Turmgrenze und immer genug Energie.
 
     Wache statt Turm   [wachen_statt_tuerme, ab Werk an]
       Wache statt Turm (seit 18n): wartet ein Turm auf Energie oder findet er keinen Bauplatz, stellt die KI
@@ -521,7 +538,8 @@ Datei mods\spielhilfen.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
     Ausgleich: deine Minen und Pumpen foerdern mehr   [ausgleich, ab Werk an]
       Ausgleich (seit 18n): jede der zwei Verbesserungen deiner Xenit-Mine und deiner Tritiumpumpe bringt
       mehr als im Original (Mine +12,5 %, Pumpe +25 % je Verbesserung), steigend mit der KI-Stufe:
-      Stufe 1 und 2 je +35 %, Stufe 3 und 4 je +50 %, Stufe 5 und 6 je +75 %, Stufe 7 je +100 %. Gilt nur
+      Stufe 1 und 2 je +35 %, Stufe 3 und 4 je +50 %, Stufe 5 und 6 je +75 %, Stufe 7 je +100 %,
+      Stufe 8 je +150 %, ab Stufe 9 kein Ausgleich (wie im Original). Gilt nur
       fuer dich, nicht fuer die KI, und nur mit den Computergegnern dieser Ausgabe ab Stufe 1. Nur im
       Einzelspiel. an oder aus.
 
@@ -714,7 +732,7 @@ Datei mods\diplomatie.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       KI-Diplomatie: an = die Computergegner wuerfeln Frieden und Buendnis nicht mehr aus. Sie vergleichen die
       Staerke (Xenit-Wert der Einheiten mal Zustand, Tuerme halb), zaehlen gemeinsame Feinde und merken sich,
       wer sie angegriffen oder beschenkt hat. Sie antworten nach wenigen Sekunden, nennen den Grund und bieten
-      selbst Frieden oder ein Buendnis an. Rechtsklick auf das Zeichen lehnt ab oder kuendigt. Stufe 7 macht mit
+      selbst Frieden oder ein Buendnis an. Rechtsklick auf das Zeichen lehnt ab oder kuendigt. Ab Stufe 7 macht die KI mit
       dir nie Frieden, der letzte Gegner auch nicht. Nur im Einzelspiel ab KI-Stufe 1. aus = Zufall wie im
       Original.
 
@@ -722,7 +740,7 @@ Datei mods\diplomatie.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       Kapitulation: an = eine Partei kurz vor dem Ende (kaum noch Kampfkraft und hoechstens ein Drittel ihrer
       Gebaeude) ergibt sich dir. Linksklick auf ihr Zeichen im Diplomatiefenster uebernimmt Einheiten, Gebaeude,
       Vorraete und Forschung, Rechtsklick lehnt ab. Auch ein treuer, viel schwaecherer Verbuendeter kann sich dir
-      anschliessen. Nicht auf Stufe 7 und nicht auf Karten, die Buendnisse festlegen (die meisten Missionen).
+      anschliessen. Nicht ab Stufe 7 und nicht auf Karten, die Buendnisse festlegen (die meisten Missionen).
       Nur im Einzelspiel ab KI-Stufe 1. an oder aus.
 
     Verrat: Parteien lassen sich bestechen   [verrat, ab Werk an]

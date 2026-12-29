@@ -221,7 +221,14 @@ void AiRuntime_DispatchFactionPlanningPhase(FactionRuntimeIndex factionIndex,InG
     planningPhaseDispatchIndex = g_GameFactionRuntimeImage.tail.simulationTick >> 6 & 1;
     /* the world runtime of the in-game root (the caller passes g_InGameRuntimeRoot) */
     worldRuntime = &inGameRoot->worldRuntime;
-    if ((g_GameFactionRuntimeImage.tail.simulationTick >> 3 & 7) == factionIndex) {
+    const uint32_t turn = g_GameFactionRuntimeImage.tail.simulationTick >> 3 & 7;
+    /* AI level 10: one more economy turn half a cycle later, so three instead of one in 128 ticks - with endless Xenite
+       the wait for the next turn was all that held its building back */
+    const bool extraTurn = turn == (factionIndex ^ 4u) && AiImproved_EndlessResources((int)factionIndex);
+    if (extraTurn) {
+      planningPhaseDispatchIndex = 1;
+    }
+    if (turn == factionIndex || extraTurn) {
       /* Repairs: the foreign buildings for the territory test of the site scan */
       AiImproved_BeginFactionPlanning(factionIndex,worldRuntime);
       AiPlanning_RebuildFactionWorkspaces
@@ -238,8 +245,10 @@ void AiRuntime_DispatchFactionPlanningPhase(FactionRuntimeIndex factionIndex,InG
         break;
       case 1:
         AiFactionPlanning_UpdateActiveEntityPressureFlag(factionIndex);
-        GameFactionRelations_UpdateAllPairsForFaction
-                  (factionIndex,worldRuntime);
+        if (!extraTurn) {
+          GameFactionRelations_UpdateAllPairsForFaction
+                    (factionIndex,worldRuntime);
+        }
         AiConstructionPlanner_DumpMapOnce(factionIndex,worldRuntime);
         phaseResult = AiConstructionPlanner_ProcessPendingAssetRequests
                           (factionIndex,worldRuntime);
@@ -721,6 +730,9 @@ bool AiFactionRuntime_TestPlanningCapacityExceeded(uint32_t additionalEnergyDema
   int supplyCapacity;
   int effectiveCapacity;
 
+  if (AiImproved_EndlessEnergy(factionIndex)) {
+    return false;
+  }
   supplyCapacity = ((int)g_GameFactionRuntimeImage.records[factionIndex].baselineEnergySupplyQ4 >> 4) +
           g_GameFactionRuntimeImage.records[factionIndex].tritiumExtractionRateQ4PerTick;
   effectiveCapacity = (int)g_GameFactionRuntimeImage.records[factionIndex].energyGenerationCapacityQ4 >> 4;

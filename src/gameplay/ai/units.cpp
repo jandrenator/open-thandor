@@ -86,6 +86,10 @@ void AiUnitBehavior_UpdateOwnUnits(FactionRuntimeIndex factionIndex,WorldRuntime
         if (AiImproved_HandleEscortUnit(factionIndex,unitArmyRuntime)) {
           continue;
         }
+        /* levels 8 and up: units hold the mines, pumps and free deposits outside the base */
+        if (AiImproved_HandleGarrisonUnit(factionIndex,unitArmyRuntime)) {
+          continue;
+        }
         /* v18n: a unit guards the place of a tower that waits for Energy or found no place */
         if (AiImproved_HandleGuardUnit(factionIndex,unitArmyRuntime)) {
           continue;

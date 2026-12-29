@@ -8,6 +8,7 @@
 #include <thandor/gameplay/army/class_dispatch.h>
 #include <thandor/gameplay/army/model_views.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/platform/bootstrap/image.h>
 
@@ -137,7 +138,7 @@ void ArmyRuntimeNode_AccumulateTerrainOcclusionAndOccupancyCallback
   }
   activeFactionIndex = worldRuntime->activeFactionRuntimeIndex;
   TerrainProjectedOcclusion_AccumulateMaskAroundWorldPoint
-            (visibilityMask << 8,ownerArmy->visibilityRadius,node->worldZQ12 + ownerArmy->visibilityHeightOffset,
+            (visibilityMask << 8,AiImproved_SightRadius(ownerArmy,node->worldXQ12,node->worldYQ12),node->worldZQ12 + ownerArmy->visibilityHeightOffset,
              worldXQ12,worldYQ12,worldRuntime->fieldGrid);
   if ((relationStates >> ((uint8_t)(activeFactionIndex << 2) & 31) & FACTION_RELATION_STATE_ALLIED) != 0) {
     TerrainOccupancyBit2_MarkAroundWorldPoint

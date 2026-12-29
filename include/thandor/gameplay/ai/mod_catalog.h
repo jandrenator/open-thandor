@@ -88,11 +88,11 @@ inline const char KI_BASE_TEXT[] =
     "#       2 Laserspulen und mehr Forschung. Achtung: schon ab Stufe 1 baut die KI nach den neuen\r\n"
     "#       Regeln (Versorgung zuerst, Spezial-Labor, Mauern, Fabriktor, eine Mine je Quelle).\r\n"
     "#       Einzelne Teile schaltest du unten in den Gruppen ab; wie das Original baut nur Stufe 0.\r\n"
-    "#   Ab Stufe 2 je Stufe ein Flugzeug und eine Laserspule mehr (Stufe 7: je 8), und die KI\r\n"
-    "#   baut zuerst eine Grundarmee (5, 6, 8, 10, 10, 14 Einheiten auf Stufe 2 bis 7), bevor\r\n"
+    "#   Ab Stufe 2 je Stufe ein Flugzeug und eine Laserspule mehr (Stufe 7: je 8, Stufe 8: je 16), und die KI\r\n"
+    "#   baut zuerst eine Grundarmee (5, 6, 8, 10, 10, 14, 18, 22 Einheiten auf Stufe 2 bis 9), bevor\r\n"
     "#   Tuerme, weitere Fabriken, Flughafen und Forschung an die Reihe kommen.\r\n"
     "#   Seit 18n foerdern Minen und Pumpen der KI ab Stufe 1 mehr (Schalter foerderung): Stufe 1 x1,25,\r\n"
-    "#   2 x1,5, 3 x2, 4 x2,5, 5 x3, 6 x4, 7 x6.\r\n"
+    "#   2 x1,5, 3 x2, 4 x2,5, 5 x3, 6 x4, 7 x6, 8 x9, 9 x12.\r\n"
     "#   2 = verbesserte KI, leicht (1 Stunde Schonfrist, 5 Tuerme schon im Frieden)\r\n"
     "#   3 = verbesserte KI, normal (1 Stunde Schonfrist, 7 Tuerme)\r\n"
     "#   4 = verbesserte KI, schwer (1 Stunde Schonfrist, 9 Tuerme, zweites Hauptquartier\r\n"
@@ -104,6 +104,20 @@ inline const char KI_BASE_TEXT[] =
     "#       mehr Panzerung gegen deine Waffen)\r\n"
     "#   7 = Hoelle (10 Minuten Schonfrist, 15 Tuerme, doppelte Panzerung\r\n"
     "#       gegen deine Waffen, Angriffsgruppen ab 12 Einheiten, fast keine Einheitengrenze)\r\n"
+    "#   8 = Inferno (5 Minuten Schonfrist; die Grenzen der Hoelle doppelt: 30 Tuerme, bis 128 Einheiten,\r\n"
+    "#       16 Flugzeuge; die KI hat zu Beginn alles bis zur ersten Verbesserung erforscht, breitet sich\r\n"
+    "#       staerker aus und baut je zwei Panzer-, Walker- und Gleiterfabriken; du bekommst den groessten\r\n"
+    "#       Ausgleich beim Foerdern)\r\n"
+    "#   9 = Apokalypse (nie eine Schonfrist, auch nicht mit schonfrist_minuten; die KI hat alles erforscht\r\n"
+    "#       und braucht kein Labor, hat immer genug Energie und keine Grenze bei Tuermen und\r\n"
+    "#       Flugzeugen, dreifache Panzerung, dazu bis zu vier Fabriken je Art; kein Ausgleich fuer dich)\r\n"
+    "#  10 = Goetterdaemmerung (wie 9, dazu unendlich Xenit und Tritium, beliebig viele Fabriken, vierfaches Bautempo,\r\n"
+    "#       bis 256 Einheiten, vierfache Panzerung, Angriffsgruppen ab 18 Einheiten; ihre Einheiten und Tuerme\r\n"
+    "#       sehen so weit wie ein verbessertes Radar (44), ihr Radar dreimal so weit; dein Radar sieht\r\n"
+    "#       hoechstens 40 und deine Fahrzeuge ein Viertel weniger)\r\n"
+    "#   Ab Stufe 8 besetzt die KI jedes freie Vorkommen, das sie kennt, mit Fahrzeugen, baut dort Minen\r\n"
+    "#   und Pumpen und schuetzt jede ferne Quelle mit 3 (Stufe 9: 4, Stufe 10: 6) Tuermen und ebenso\r\n"
+    "#   vielen Einheiten.\r\n"
     "stufe = 0\r\n"
     "\r\n"
     "# Reparaturen: behebt Fehler der Original-KI. Ohne sie greifen Einheiten nach ihrem ersten Angriff\r\n"
@@ -119,7 +133,7 @@ inline const char KI_BASE_TEXT[] =
     "# Schonfrist in Minuten Spielzeit: so lange schickt die KI keine Angriffe gegen dich und laesst\r\n"
     "# deine Gebaeude in Ruhe. Ihre Verteidigung bleibt aktiv. Die Schonfrist endet sofort, wenn du ein\r\n"
     "# Gebaeude der KI triffst oder mit bewaffneten Einheiten in ihre Basis faehrst.\r\n"
-    "# -1 = nach Stufe (0: keine, 1: 20, 2 bis 4: 60, 5 und 6: 30, 7: 10 Minuten), 0 = keine.\r\n"
+    "# -1 = nach Stufe (0: keine, 1: 20, 2 bis 4: 60, 5 und 6: 30, 7: 10, 8: 5 Minuten), 0 = keine. Ab Stufe 9: nie.\r\n"
     "# Eine Zahl (bis 600) gilt als eigene Schonfrist fuer alle Stufen, z. B. schonfrist_minuten = 45.\r\n"
     "# Die Restzeit laeuft als Countdown in der Seitenleiste mit. Missionen mit eigenem Countdown\r\n"
     "# (Zeitbombe, Flucht nach vorne) haben keine Schonfrist. Strg+Alt+S beendet sie sofort.\r\n"
@@ -172,10 +186,10 @@ inline const ModSetting s_ki_angriff[] = {
      "Alarm sofort: beginnt ein Alarm, teilt die KI ihre fahrenden Bodeneinheiten sofort neu ein. Im Original\nkam eine fahrende Einheit erst nach bis zu 25,6 Sekunden wieder an die Reihe. Ab Stufe 1."},
     {"nur_gesehenes","Nur auf Gesehenes reagieren",ModKind::Switch,nullptr,"an","aus",
      "Nur Gesehenes: die KI benutzt keine Gegner, die sie nie gesehen hat. Im Original (und bis 17r) nahm sie\nsolche als Ziel der Angriffsgruppe, wenn sie noch nichts gesehen hatte, zog einzelne Einheiten zu ihnen,\nstellte Tuerme in ihre Richtung und hielt Pionier, Minen und Pumpen von ihnen fern. Mit an bleibt eine\nGruppe ohne gesehenen Gegner als Verteidigung zu Hause, bis die Einheiten der KI den Gegner gefunden\nhaben. Ab Stufe 1."},
-    {"panzerbonus","Panzerbonus (Stufe 6 und 7)",ModKind::Switch,nullptr,"an","aus",
-     "Stufe 6 und 7: mehr Panzerung gegen deine Waffen (130 % / 200 %)"},
+    {"panzerbonus","Panzerbonus (ab Stufe 6)",ModKind::Switch,nullptr,"an","aus",
+     "Ab Stufe 6: mehr Panzerung gegen deine Waffen (Stufe 6: 130 %, Stufe 7: 200 %, Stufe 8: 250 %, Stufe 9:\n300 %, Stufe 10: 400 %)"},
     {"geleitschutz","Geleitschutz f\xfc""r den Pionier",ModKind::Switch,nullptr,"an","aus",
-     "Geleitschutz (seit 18n): faehrt der Pionier der KI los, begleiten ihn Stufe + 2 Einheiten (Stufe 2: 4,\nStufe 7: 9), freie bewaffnete Einheiten aus der Naehe; fehlen welche, kauft die KI sie: Stufe 2 und 3\nDachs oder Wolf, Stufe 4 und 5 Panther, Hornisse oder Orang, Stufe 6 und 7 Gorilla, Hummel oder\nGoliath, jeweils wenn erforscht, sonst die naechst schwaecheren. Sie fahren 2 Felder vor ihm Richtung\nZiel, nie mehr als 5 Felder von ihm weg, und schiessen auf gesehene Gegner. Am neuen Platz bleiben sie\nals Wache, bis dort ein Turm steht (hoechstens 5 Minuten). Solange die KI noch keine\nXenitmine hat, faehrt der Pionier ohne Geleit (seit 28.12.2026). Ab Stufe 2."},
+     "Geleitschutz (seit 18n): faehrt der Pionier der KI los, begleiten ihn Stufe + 2 Einheiten (Stufe 2: 4,\nab Stufe 7: 9), freie bewaffnete Einheiten aus der Naehe; fehlen welche, kauft die KI sie: Stufe 2 und 3\nDachs oder Wolf, Stufe 4 und 5 Panther, Hornisse oder Orang, Stufe 6 und 7 Gorilla, Hummel oder\nGoliath, jeweils wenn erforscht, sonst die naechst schwaecheren. Sie fahren 2 Felder vor ihm Richtung\nZiel, nie mehr als 5 Felder von ihm weg, und schiessen auf gesehene Gegner. Am neuen Platz bleiben sie\nals Wache, bis dort ein Turm steht (hoechstens 5 Minuten). Solange die KI noch keine\nXenitmine hat, faehrt der Pionier ohne Geleit (seit 28.12.2026). Ab Stufe 2."},
     {"beschuss","Beschuss bekannter Stellungen",ModKind::Switch,nullptr,"an","aus",
      "Beschuss (seit 18n): Einheiten der KI mit Haubitze, Moerser oder Artillerie (Dingo, Dachs, Goliath,\nHummel, Orkan, Taifun) nehmen einen gesehenen gegnerischen Turm in ihrer Reichweite zuerst als Ziel, so\ntrifft die Angriffsgruppe auf weniger Tuerme. Nicht auf deine Gebaeude waehrend der Schonfrist. Ab Stufe 2."},
     {"konter_verluste","Konter nach Verlusten",ModKind::Switch,nullptr,"an","aus",
@@ -198,9 +212,9 @@ inline const ModSetting s_ki_technik[] = {
     {"pumpe_zuerst","Pumpe verbessern zuerst",ModKind::Switch,nullptr,"an","aus",
      "Pumpe zuerst (seit 18n): fehlt der KI Energie, weil das Tritium nicht reicht (die Kraftwerke stehen still\noder ein Turm wartet und die Tritium-Foerderung ist kleiner als das, was die Kraftwerke verbrennen\nkoennten), erforscht sie zuerst \"Tritiumpumpe verbessern 1\" und dann \"2\" (je 1900 Xenit). Nur wenn\nschon eine Pumpe steht. Ab Stufe 2."},
     {"eine_hauptfabrik","Eine Hauptfabrik",ModKind::Switch,nullptr,"an","aus",
-     "Eine Hauptfabrik (seit 18n): die KI baut nur eine Art schwerer Fabrik (Panzer-, Walker- oder\nGleiterfabrik), passend zu dem, was sie beim Gegner gesehen hat: Panzer schlagen Walker, Walker schlagen\nGleiter, Gleiter schlagen Panzer; nichts gesehen = Panzerfabrik. Eine zweite schwere Fabrik (dieselbe\noder eine andere Art) nur, wenn die Energie dafuer reicht. Gewechselt wird erst, wenn die Fabrik 20 Minuten steht, 10 Einheiten\ngebaut hat und die KI in den letzten 10 Minuten weniger zerstoert hat, als ihre Einheiten gekostet haben.\nDie alte Fabrik reisst sie ab, wenn die neue steht und 1500 Xenit da sind. Leichte Waffenfabrik, Hafen\nund Flughafen bleiben wie bisher. Ab Stufe 2."},
+     "Eine Hauptfabrik (seit 18n): die KI baut nur eine Art schwerer Fabrik (Panzer-, Walker- oder\nGleiterfabrik), passend zu dem, was sie beim Gegner gesehen hat: Panzer schlagen Walker, Walker schlagen\nGleiter, Gleiter schlagen Panzer; nichts gesehen = Panzerfabrik. Eine zweite schwere Fabrik (dieselbe\noder eine andere Art) nur, wenn die Energie dafuer reicht. Gewechselt wird erst, wenn die Fabrik 20 Minuten steht, 10 Einheiten\ngebaut hat und die KI in den letzten 10 Minuten weniger zerstoert hat, als ihre Einheiten gekostet haben.\nDie alte Fabrik reisst sie ab, wenn die neue steht und 1500 Xenit da sind. Leichte Waffenfabrik, Hafen\nund Flughafen bleiben wie bisher. Ab Stufe 2. Stufe 8 baut nach der Hauptfabrik je zwei Fabriken jeder\nArt, Stufe 9 je bis zu vier, Stufe 10 beliebig viele; dort wird keine abgerissen."},
     {"foerderung","F\xf6""rderung der KI",ModKind::Choice,"stufe|1|1,25|1,5|2|2,5|3|4|5|6|8|10","stufe","1",
-     "Foerderung der KI (seit 18n): wie viel Xenit und Tritium die Minen und Pumpen der KI foerdern, mal\ndieser Zahl. stufe = je nach KI-Stufe: Stufe 1 x1,25, Stufe 2 x1,5, Stufe 3 x2, Stufe 4 x2,5,\nStufe 5 x3, Stufe 6 x4, Stufe 7 x6. Eine Zahl (z. B. 1,5 oder 3) gilt fuer jede Stufe ab 1; 1 = wie\nim Original. Deine Foerderung aendert sich dadurch nicht. Nur im Einzelspiel, Stufe 0 bleibt Original."},
+     "Foerderung der KI (seit 18n): wie viel Xenit und Tritium die Minen und Pumpen der KI foerdern, mal\ndieser Zahl. stufe = je nach KI-Stufe: Stufe 1 x1,25, Stufe 2 x1,5, Stufe 3 x2, Stufe 4 x2,5,\nStufe 5 x3, Stufe 6 x4, Stufe 7 x6, Stufe 8 x9, Stufe 9 x12, Stufe 10 x16. Eine Zahl (z. B. 1,5 oder 3) gilt fuer jede Stufe ab 1; 1 = wie\nim Original. Deine Foerderung aendert sich dadurch nicht. Nur im Einzelspiel, Stufe 0 bleibt Original."},
 };
 
 inline const ModSetting s_ki_basisbau[] = {
@@ -215,7 +229,7 @@ inline const ModSetting s_ki_basisbau[] = {
     {"bauplatz_streng","Tore nicht zum Hang, nichts einbauen",ModKind::Switch,nullptr,"an","aus",
      "Bauplatz streng (seit 17v): Fabriktore zeigen nie zu einem Hang, auch nicht bergab, und neben geparkten\neigenen Einheiten wird nicht gebaut. Erst wenn ein Gebaeude eine Weile (Fabriken 3 Minuten, andere\n1 Minute) keinen solchen Platz findet, nimmt die KI wie bisher den letzten Ausweg."},
     {"turmlimit","Turmlimit und Energie f\xfc""r T\xfc""rme",ModKind::Switch,nullptr,"an","aus",
-     "Turmlimit (seit 18n): die Turmzahl der Stufe (Stufe 2 bis 7: 5, 7, 9, 11, 13, 15) gilt fuer die Basis;\ndie Minen und Pumpen ausserhalb der Basis bekommen zusammen hoechstens noch einmal so viele, je einen\nTurm, wo dort schon gekaempft wurde bis zu drei. Alle Tuerme zusammen nie mehr als das Dreifache der\nStufenzahl, auch im Alarm (vorher gab es im Alarm keine Grenze). Radarturm und Laserspulen zaehlen\nextra. Vor jedem Turm prueft die KI, ob seine Energie (die Zahl, die das Spiel beim Bauen zeigt) noch\nreicht; sonst wartet der Turm, und es kommt zuerst ein Kraftwerk, wenn die Kraftwerke fehlen. Ab Stufe 2."},
+     "Turmlimit (seit 18n): die Turmzahl der Stufe (Stufe 2 bis 8: 5, 7, 9, 11, 13, 15, 30) gilt fuer die Basis;\ndie Minen und Pumpen ausserhalb der Basis bekommen zusammen hoechstens noch einmal so viele, je einen\nTurm, wo dort schon gekaempft wurde bis zu drei. Alle Tuerme zusammen nie mehr als das Dreifache der\nStufenzahl, auch im Alarm (vorher gab es im Alarm keine Grenze). Radarturm und Laserspulen zaehlen\nextra. Vor jedem Turm prueft die KI, ob seine Energie (die Zahl, die das Spiel beim Bauen zeigt) noch\nreicht; sonst wartet der Turm, und es kommt zuerst ein Kraftwerk, wenn die Kraftwerke fehlen. Ab Stufe 2.\nAb Stufe 9 gibt es keine Turmgrenze und immer genug Energie."},
     {"wachen_statt_tuerme","Wache statt Turm",ModKind::Switch,nullptr,"an","aus",
      "Wache statt Turm (seit 18n): wartet ein Turm auf Energie oder findet er keinen Bauplatz, stellt die KI\neine freie bewaffnete Einheit (nicht aus einer Angriffsgruppe) als Wache dorthin: an die ferne Mine\noder Pumpe ohne Turm, sonst etwa 10 Felder vor die Basis Richtung naechster Gegner. Sie bleibt, bis\nder Turm gebaut werden kann (hoechstens 3 Minuten nach dem letzten Warten), dann kehrt sie in den\nnormalen Dienst zurueck. Immer nur eine Wache je Partei. Ab Stufe 2."},
     {"sammelpunkt_einheiten","Neue Einheiten zum Sammelplatz",ModKind::Switch,nullptr,"an","aus",
@@ -318,7 +332,7 @@ inline const ModSetting s_spielhilfen_bauen[] = {
     {"baumenue_alle","Baumen\xfc"": alle Ausf\xfc""hrungen",ModKind::Switch,nullptr,"an","aus",
      "Baumenue alle: an = im Baumenue stehen alle Ausfuehrungen nebeneinander (MK- und Zwillingskanonen-Turm,\nTaifun mit Ionenkanone und mit Radar, Gorilla MK). Im Original verschwindet die aeltere Ausfuehrung,\nsobald die neue erforscht ist. Fahrzeuge ohne Waffe verschwinden wie im Original, sobald es das\nFahrzeug mit Waffe gibt. Nur im Einzelspiel. an oder aus."},
     {"ausgleich","Ausgleich: deine Minen und Pumpen f\xf6""rdern mehr",ModKind::Switch,nullptr,"an","aus",
-     "Ausgleich (seit 18n): jede der zwei Verbesserungen deiner Xenit-Mine und deiner Tritiumpumpe bringt\nmehr als im Original (Mine +12,5 %, Pumpe +25 % je Verbesserung), steigend mit der KI-Stufe:\nStufe 1 und 2 je +35 %, Stufe 3 und 4 je +50 %, Stufe 5 und 6 je +75 %, Stufe 7 je +100 %. Gilt nur\nfuer dich, nicht fuer die KI, und nur mit den Computergegnern dieser Ausgabe ab Stufe 1. Nur im\nEinzelspiel. an oder aus."},
+     "Ausgleich (seit 18n): jede der zwei Verbesserungen deiner Xenit-Mine und deiner Tritiumpumpe bringt\nmehr als im Original (Mine +12,5 %, Pumpe +25 % je Verbesserung), steigend mit der KI-Stufe:\nStufe 1 und 2 je +35 %, Stufe 3 und 4 je +50 %, Stufe 5 und 6 je +75 %, Stufe 7 je +100 %,\nStufe 8 je +150 %, ab Stufe 9 kein Ausgleich (wie im Original). Gilt nur\nfuer dich, nicht fuer die KI, und nur mit den Computergegnern dieser Ausgabe ab Stufe 1. Nur im\nEinzelspiel. an oder aus."},
 };
 
 inline const ModSetting s_spielhilfen_anzeigen[] = {
@@ -441,9 +455,9 @@ inline const ModGroup s_grafik_groups[] = {
 /* Jdnr: the mod "diplomatie" (gameplay/ai/diplomacy.cpp); its films lie in mods\diplomatie\movieNNNN.flm. */
 inline const ModSetting s_diplomatie_verhandeln[] = {
     {"ki_diplomatie","KI entscheidet mit Verstand",ModKind::Switch,nullptr,"an","aus",
-     "KI-Diplomatie: an = die Computergegner wuerfeln Frieden und Buendnis nicht mehr aus. Sie vergleichen die\nStaerke (Xenit-Wert der Einheiten mal Zustand, Tuerme halb), zaehlen gemeinsame Feinde und merken sich,\nwer sie angegriffen oder beschenkt hat. Sie antworten nach wenigen Sekunden, nennen den Grund und bieten\nselbst Frieden oder ein Buendnis an. Rechtsklick auf das Zeichen lehnt ab oder kuendigt. Stufe 7 macht mit\ndir nie Frieden, der letzte Gegner auch nicht. Nur im Einzelspiel ab KI-Stufe 1. aus = Zufall wie im\nOriginal."},
+     "KI-Diplomatie: an = die Computergegner wuerfeln Frieden und Buendnis nicht mehr aus. Sie vergleichen die\nStaerke (Xenit-Wert der Einheiten mal Zustand, Tuerme halb), zaehlen gemeinsame Feinde und merken sich,\nwer sie angegriffen oder beschenkt hat. Sie antworten nach wenigen Sekunden, nennen den Grund und bieten\nselbst Frieden oder ein Buendnis an. Rechtsklick auf das Zeichen lehnt ab oder kuendigt. Ab Stufe 7 macht die KI mit\ndir nie Frieden, der letzte Gegner auch nicht. Nur im Einzelspiel ab KI-Stufe 1. aus = Zufall wie im\nOriginal."},
     {"kapitulation","Kapitulation: Partei \xfc""bernehmen",ModKind::Switch,nullptr,"an","aus",
-     "Kapitulation: an = eine Partei kurz vor dem Ende (kaum noch Kampfkraft und hoechstens ein Drittel ihrer\nGebaeude) ergibt sich dir. Linksklick auf ihr Zeichen im Diplomatiefenster uebernimmt Einheiten, Gebaeude,\nVorraete und Forschung, Rechtsklick lehnt ab. Auch ein treuer, viel schwaecherer Verbuendeter kann sich dir\nanschliessen. Nicht auf Stufe 7 und nicht auf Karten, die Buendnisse festlegen (die meisten Missionen).\nNur im Einzelspiel ab KI-Stufe 1. an oder aus."},
+     "Kapitulation: an = eine Partei kurz vor dem Ende (kaum noch Kampfkraft und hoechstens ein Drittel ihrer\nGebaeude) ergibt sich dir. Linksklick auf ihr Zeichen im Diplomatiefenster uebernimmt Einheiten, Gebaeude,\nVorraete und Forschung, Rechtsklick lehnt ab. Auch ein treuer, viel schwaecherer Verbuendeter kann sich dir\nanschliessen. Nicht ab Stufe 7 und nicht auf Karten, die Buendnisse festlegen (die meisten Missionen).\nNur im Einzelspiel ab KI-Stufe 1. an oder aus."},
     {"verrat","Verrat: Parteien lassen sich bestechen",ModKind::Switch,nullptr,"an","aus",
      "Verrat: an = eine Gegnerpartei kann deinem Partner Xenit bieten, damit er dich verlaesst. Du wirst 60\nSekunden vorher gewarnt und kannst mit Alt+Klick auf sein Zeichen genauso viel bieten (braucht\nrohstoffe_schenken = an). Du kannst das auch: Alt+Umschalt+Klick auf eine Partei nennt den Preis, damit sie\nmit deinem Feind bricht, ein zweiter Klick zahlt. Wer dir sehr zugetan ist, laesst sich nicht kaufen. Nur im\nEinzelspiel ab KI-Stufe 1. an oder aus."},
 };

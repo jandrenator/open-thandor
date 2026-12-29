@@ -15,7 +15,7 @@
    every session. A networked session always runs the original AI with none of them: every client computes the AI
    itself, and a setting that differs between clients would desynchronise the game.
 
-   1. AI level (ki.ini "stufe", 0..7):
+   1. AI level (ki.ini "stufe", 0..9):
         0, 1  original AI. The mission page's "Einstellung der Computergegner" slider (80..120 % AI extraction) is
               the original's only difficulty; 0 and 1 run the same code, 1 with a 20 minute grace period.
         2..5  improved AI: easy, normal, hard, very hard (4 and up: a second headquarters and a second power plant
@@ -23,7 +23,10 @@
         6     extreme (as 5 with alarm radius 26 and 30 % more armour against the player)
         7     hell (twice the armour against the player, attack groups from 12 units, no unit
               limit but the 64 the AI can track)
-        v18n: the extraction of levels 1..7 is ki.ini "foerderung" (x1.25 .. x6, AiImproved_ScaleAiExtraction).
+        8     inferno (Hell's limits doubled, the research up to stage I given at the start)
+        9     apocalypse (all research given, no tower limit, endless Energy, never a grace period, no bonus for
+              the player's mines)
+        v18n: the extraction of levels 1..9 is ki.ini "foerderung" (x1.25 .. x12, AiImproved_ScaleAiExtraction).
    2. AI repairs (ki.ini "reparaturen", default on): fixes of original AI faults that stall the AI (units that never
       attack again, attack groups sent without a route after a rally move, units that keep shooting walls or
       unreachable targets, the pioneer vehicle that waits forever, mines in a foreign base, a purchase dearer than
@@ -35,7 +38,7 @@
       player puts up inside the AI's own base is the exception and may be attacked throughout. It ends early for an
       AI faction once a human player hits one of its buildings, brings an armed unit into its base, or puts up a
       building there (taking the deposit the faction was going to mine).
-      -1 (default) = by level: 0 for level 0, 20 for level 1, 60 for levels 2 to 4, 30 for 5 and 6, 10 for 7 (the
+      -1 (default) = by level: 0 for level 0, 20 for level 1, 60 for levels 2 to 4, 30 for 5 and 6, 10 for 7, 5 for 8; levels 9 and 10 never have one (the
       user's plan of 05.11.2026: the harder the level, the sooner the AI comes; before, it grew with the level up to
       120 minutes).
       A savegame without the improved AI's state (the original game's) counts its time from the game's own step
@@ -48,7 +51,10 @@ inline constexpr int AI_IMPROVED_LEVEL_ORIGINAL = 0;
 inline constexpr int AI_IMPROVED_LEVEL_ORIGINAL_HARD = 1;
 inline constexpr int AI_IMPROVED_LEVEL_FIRST_IMPROVED = 2;
 inline constexpr int AI_IMPROVED_LEVEL_HELL = 7;
-inline constexpr int AI_IMPROVED_LEVEL_MAXIMUM = 7;
+inline constexpr int AI_IMPROVED_LEVEL_INFERNO = 8;
+inline constexpr int AI_IMPROVED_LEVEL_APOCALYPSE = 9;
+inline constexpr int AI_IMPROVED_LEVEL_TWILIGHT = 10; /* "Goetterdaemmerung" */
+inline constexpr int AI_IMPROVED_LEVEL_MAXIMUM = 10;
 
 /* ArmyRuntimeSlot.aiUnitFlags bit of the improved AI: the unit is retreating to the base to repair. The original
    uses only bit 0 (AI_UNIT_STATE94_GROUP_ASSIGNED). */
@@ -928,6 +934,21 @@ uint32_t AiImproved_ProactiveTowerLimit(FactionRuntimeIndex factionIndex);
 /* v18n turmlimit (ki.ini "turmlimit"): all towers together at most three times the level's number (radar tower and
    laser coils count extra), also in an alarm; the Energy of each tower must be there before it is bought. */
 uint32_t AiImproved_TowerCap();
+/* Entries of the lists of own structures (workspace 00) and units (01): the original's, twice as many on levels 8, 9, more on 10 */
+uint32_t AiImproved_StructureListCapacity();
+uint32_t AiImproved_UnitListCapacity();
+/* Aircraft and laser coils a faction keeps: level + 1, 16 on level 8, no limit from level 9 on */
+uint32_t AiImproved_AirAndCoilQuota();
+/* From level 9: this AI faction never lacks Energy and burns no Tritium for it. */
+bool AiImproved_EndlessEnergy(int factionIndex);
+/* the stock a faction of level 10 is topped up to at every step */
+inline constexpr uint32_t AI_IMPROVED_ENDLESS_STOCK_Q4 = 50000u << 4;
+/* The time a building or unit takes: a quarter for the AI on level 10. */
+uint32_t AiImproved_ScaleBuildTicks(int factionIndex,uint32_t buildTicks);
+/* How far an army sees at this place: its visibilityRadius, on level 10 more for the AI and less for the player. */
+uint32_t AiImproved_SightRadius(const ArmyRuntimeSlot *army,Q12 worldX,Q12 worldY);
+/* Level 10: this AI faction's Xenite and Tritium never run out, whatever its storage limit. */
+bool AiImproved_EndlessResources(int factionIndex);
 bool AiImproved_TowerCapReached(FactionRuntimeIndex factionIndex);
 bool AiImproved_TowerEnergyFits(FactionRuntimeIndex factionIndex,const ArmyAssetRecordPrefix *asset);
 /* v18n pumpe_zuerst: the pump improvements 1 and 2 come first, while Energy is short for want of Tritium */
@@ -940,6 +961,8 @@ bool AiImproved_HandleGuardUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot
 /* diplomatie.ini "verbuendete_helfen": a free unit drives to the place where an ally is attacked, stays while the fight
    lasts and returns to its duty. Returns true while the unit helps. */
 bool AiImproved_HandleAllyHelpUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *armyRuntime);
+/* Levels 8 and up: true while the unit holds a mine, a pump or a free deposit outside the base. */
+bool AiImproved_HandleGarrisonUnit(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *armyRuntime);
 /* v18n eine_hauptfabrik: an army of sourceFactionIndex destroyed victimArmy (gameplay/army/damage.cpp) */
 void AiImproved_OnKill(int sourceFactionIndex,ArmyRuntimeSlot *victimArmy);
 /* v18n sammelpunkt_einheiten: a new unit drives once to the gathering place. True when it was sent. */

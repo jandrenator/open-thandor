@@ -492,10 +492,10 @@ bool AiRuntime_InitWorkspace(uint32_t *outErrorCode)
 
   /* the arena returns the block through a void ** out parameter; each typed workspace pointer is passed as one
      (same object representation) */
-  allocError = g_MemoryApi.alloc(AI_WORKSPACE00_CAPACITY * sizeof(AiStructureWorkspaceEntry),
+  allocError = g_MemoryApi.alloc(AI_WORKSPACE00_CAPACITY_TOP * sizeof(AiStructureWorkspaceEntry),
                                  reinterpret_cast<void **>(&g_AiWorkspace00Structures));
   if (allocError == 0) {
-    allocError = g_MemoryApi.alloc(AI_WORKSPACE01_CAPACITY * sizeof(AiRuntimeWorkspaceEntry),
+    allocError = g_MemoryApi.alloc(AI_WORKSPACE01_CAPACITY_TOP * sizeof(AiRuntimeWorkspaceEntry),
                                    reinterpret_cast<void **>(&g_AiWorkspace01Units));
     if (allocError == 0) {
       allocError = g_MemoryApi.alloc(AI_WORKSPACE02_CAPACITY * sizeof(AiRuntimeWorkspaceEntry),

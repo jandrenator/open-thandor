@@ -46,17 +46,17 @@ static bool FrontendMissionBriefing_IsFactionTakenByPlayer(int factionSlot)
 */
 /* ---- own edition v18h: the opponent slider sets the AI level ----
    In a single player game without "Original Thandor" the slider of the group "Einstellung der Computergegner" runs
-   0..7 and is ki.ini's "stufe" (written at every move, FrontendLevelSlider_Changed); the group's title names the level.
+   0..10 and is ki.ini's "stufe" (written at every move, FrontendLevelSlider_Changed); the group's title names the level.
    Otherwise it is the original's 80..120 % slider again. */
 
 static uint16_t s_FrontendLevelSliderText[64];
 
 static void FrontendLevelSlider_WriteText(int level)
 {
-  static const char *const names[8] = {"Original","Original+","leicht","normal","schwer","sehr schwer","extrem",
-                                       "H\xf6lle"};
+  static const char *const names[AI_IMPROVED_LEVEL_MAXIMUM + 1] = {"Original","Original+","leicht","normal","schwer","sehr schwer","extrem",
+                                       "H\xf6lle","Inferno","Apokalypse","G\xf6tterd\xe4mmerung"};
   char line[64];
-  snprintf(line,sizeof line,"Computergegner: Stufe %d - %s",level,names[level < 0 ? 0 : level > 7 ? 7 : level]);
+  snprintf(line,sizeof line,"Computergegner: Stufe %d - %s",level,names[level < 0 ? 0 : level > AI_IMPROVED_LEVEL_MAXIMUM ? AI_IMPROVED_LEVEL_MAXIMUM : level]);
   size_t length = 0;
   for (; line[length] != 0 && length + 1 < 64; length++) s_FrontendLevelSliderText[length] = (uint16_t)(unsigned char)line[length];
   s_FrontendLevelSliderText[length] = 0;
@@ -68,7 +68,7 @@ void FrontendLevelSlider_Prepare(FrontendUiImage *ui)
     const int level = AiImproved_ConfiguredLevel();
     ui->gameSpeedSlider.minimumValue = 0;
     /* v18m: the Jdnr Demo build has two positions, 0 "Original" and 1 = level 2 */
-    ui->gameSpeedSlider.maximumValue = AI_IMPROVED_DEMO ? 1 : 7;
+    ui->gameSpeedSlider.maximumValue = AI_IMPROVED_DEMO ? 1 : AI_IMPROVED_LEVEL_MAXIMUM;
     ui->gameSpeedSlider.value = AI_IMPROVED_DEMO ? (level != 0 ? 1 : 0) : level;
     FrontendLevelSlider_WriteText(level);
     /* v18i fix (Testlauf 30.11.): the label reads a command stream only with UI_LABEL_TEXT_IS_STREAM, otherwise the
@@ -88,7 +88,7 @@ void FrontendLevelSlider_Prepare(FrontendUiImage *ui)
 
 bool FrontendLevelSlider_Changed(FrontendUiImage *ui)
 {
-  if (!AiImproved_LevelSliderActive() || ui->gameSpeedSlider.maximumValue != (AI_IMPROVED_DEMO ? 1 : 7)) {
+  if (!AiImproved_LevelSliderActive() || ui->gameSpeedSlider.maximumValue != (AI_IMPROVED_DEMO ? 1 : AI_IMPROVED_LEVEL_MAXIMUM)) {
     return false;
   }
   const int level = AI_IMPROVED_DEMO ? (ui->gameSpeedSlider.value != 0 ? 2 : 0) : ui->gameSpeedSlider.value;
@@ -123,7 +123,7 @@ void FrontendMissionBriefingPage_Initialize(UiRootNode *frontendRoot)
     savedGameSpeedPercent = PersistentSettings_Read(100,PERSISTENT_SETTING_GAME_SPEED_PERCENT);
     ui->gameSpeedSlider.value = savedGameSpeedPercent;
   }
-  /* own edition v18h: in a single player game the slider sets the AI level 0..7 (ki.ini "stufe") */
+  /* own edition v18h: in a single player game the slider sets the AI level 0..9 (ki.ini "stufe") */
   FrontendLevelSlider_Prepare(ui);
   UiPageStack_SetActiveIndex(FRONTEND_PAGE_MISSION_BRIEFING,
                              UiLayoutContainerControl_AsPageStack(&ui->frontendPageStack));

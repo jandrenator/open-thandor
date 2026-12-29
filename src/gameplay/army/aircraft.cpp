@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/army/aircraft.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/platform/bootstrap/image.h>
 
 #include <cassert>
@@ -438,7 +439,7 @@ static void ArmyPad_StartBuildingFirstAffordableAsset(ModelRuntimeLinkedChildSpa
     }
     g_GameFactionRuntimeImage.records[factionIndex].xeniteCurrentQ4 =
          g_GameFactionRuntimeImage.records[factionIndex].xeniteCurrentQ4 - candidateAsset->xeniteCostQ4;
-    buildTicks = candidateAsset->buildTicks;
+    buildTicks = AiImproved_ScaleBuildTicks((int)factionIndex,candidateAsset->buildTicks);
     selectedAssetValue = candidateAsset->energyLoadQ4;
     if (Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_CHEAT_FAST_BUILD)) {
       buildTicks = (buildTicks >> 4) + 1;

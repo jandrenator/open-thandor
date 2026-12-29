@@ -6,6 +6,7 @@
  */
 
 #include <thandor/gameplay/ai/perception.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/thandor.h>
 
 /* Appends (modelRuntime, assetId) to a runtime-entry workspace (01 to 04) unless it is full. */
@@ -24,7 +25,7 @@ static void AiPlanningRebuild_AddRuntimeEntry(AiRuntimeWorkspaceEntry *entries,u
 static void AiPlanningRebuild_AddUnassignedStructureEntry(PckArmyAssetIdCatalog assetId)
 
 {
-  if (g_AiWorkspace00Count < AI_WORKSPACE00_CAPACITY) {
+  if (g_AiWorkspace00Count < AiImproved_StructureListCapacity()) {
     g_AiWorkspace00Structures[g_AiWorkspace00Count].runtimeSlotAddressOrZero = nullptr;
     g_AiWorkspace00Structures[g_AiWorkspace00Count].armyAssetId = assetId;
     g_AiWorkspace00Count++;
@@ -52,10 +53,10 @@ static void AiPlanningRebuild_CollectWorldEntities(FactionRuntimeIndex factionIn
     if (factionIndex == entityRuntime->common.ownership.ownerIndex) {
       assetId = entityRuntime->common.runtimeIdentityOrArmyAssetId;
       if (assetId < ARM_0300_BUILDING_MDL0301) {
-        AiPlanningRebuild_AddRuntimeEntry(g_AiWorkspace01Units,&g_AiWorkspace01Count,AI_WORKSPACE01_CAPACITY,
+        AiPlanningRebuild_AddRuntimeEntry(g_AiWorkspace01Units,&g_AiWorkspace01Count,AiImproved_UnitListCapacity(),
                                           modelRuntime,assetId);
       }
-      else if (g_AiWorkspace00Count < AI_WORKSPACE00_CAPACITY) {
+      else if (g_AiWorkspace00Count < AiImproved_StructureListCapacity()) {
         g_AiWorkspace00Structures[g_AiWorkspace00Count].runtimeSlotAddressOrZero = modelRuntime;
         g_AiWorkspace00Structures[g_AiWorkspace00Count].armyAssetId = assetId;
         g_AiWorkspace00Count++;
@@ -110,7 +111,7 @@ static void AiPlanningRebuild_AddPendingArmyAssets(FactionRuntimeIndex factionIn
        armyAssetsRemaining != 0; armyAssetsRemaining--) {
     assetId = *Thandor_U32ToPointer<PckArmyAssetIdCatalog>(*armyAssetPointerCursor + 8); /* 32-bit format field: GameFactionRuntimeRecord.primary/secondaryArmyAssetPointersOrIds */
     if (assetId < ARM_0300_BUILDING_MDL0301) {
-      AiPlanningRebuild_AddRuntimeEntry(g_AiWorkspace01Units,&g_AiWorkspace01Count,AI_WORKSPACE01_CAPACITY,nullptr,
+      AiPlanningRebuild_AddRuntimeEntry(g_AiWorkspace01Units,&g_AiWorkspace01Count,AiImproved_UnitListCapacity(),nullptr,
                                         assetId);
     }
     else {
@@ -143,12 +144,12 @@ static void AiPlanningRebuild_AddAssetsInProduction()
       }
       else if (slotDefinition->runtimeClassId == MODEL_RUNTIME_CLASS_22) {
         if (slotRuntime->classState.classStateAC == 1) {
-          AiPlanningRebuild_AddRuntimeEntry(g_AiWorkspace01Units,&g_AiWorkspace01Count,AI_WORKSPACE01_CAPACITY,
+          AiPlanningRebuild_AddRuntimeEntry(g_AiWorkspace01Units,&g_AiWorkspace01Count,AiImproved_UnitListCapacity(),
                                             nullptr,slotRuntime->classLinkState.modelLinkOrState.signedScalarState);
         }
       }
       else if ((slotDefinition->runtimeClassId == MODEL_RUNTIME_CLASS_13) && (slotRuntime->classState.behaviorState == 1)) {
-        AiPlanningRebuild_AddRuntimeEntry(g_AiWorkspace01Units,&g_AiWorkspace01Count,AI_WORKSPACE01_CAPACITY,nullptr,
+        AiPlanningRebuild_AddRuntimeEntry(g_AiWorkspace01Units,&g_AiWorkspace01Count,AiImproved_UnitListCapacity(),nullptr,
                                           slotRuntime->classLinkState.modelLinkOrState.signedScalarState);
       }
     }

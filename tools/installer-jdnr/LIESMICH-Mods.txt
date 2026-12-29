@@ -11,7 +11,7 @@ mods\              jede Datei mods\<name>.ini ist ein Mod:
   sandkasten.ini   Sandkasten
   spielhilfen.ini  Spielhilfen
   wegfindung.ini   Wegfindung und Fahrt
-ki.ini             die Computergegner mit den Schwierigkeitsstufen 0 bis 7 (Jdnr-KI). Beim naechsten Start
+ki.ini             die Computergegner mit den Schwierigkeitsstufen 0 bis 10 (Jdnr-KI). Beim naechsten Start
                    uebernimmt ThJaNDoR sie in thandor.ini (Abschnitt [ki]) und loescht die Datei; das ist
                    richtig so. Eigene KI-Werte, die dort schon stehen, bleiben.
 ki-werte.ini       Werte der KI

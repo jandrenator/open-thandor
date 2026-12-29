@@ -27,7 +27,7 @@ Optionen den Knopf **Jdnr** mit den Mods und den Computergegnern.
 | Gefecht | kein Eigenbeschuss, Zielwahl, Türme nur auf Einheiten |
 | Spielhilfen | Bauen (dicht bauen, Boden angleichen, Baumenü alle), Ausgleich, Schadensklappe, Zielplatz, Friedensvertrag, Gegenseite |
 | Sandkasten | alles erforscht, Vorrat ohne Ende, Partei wechseln, Kartenabbild |
-| Computergegner | Stufe 0 bis 7 (0 = Original) mit Förderung, Schonfrist, Panzerbonus und Bauweise |
+| Computergegner | Stufe 0 bis 10 (0 = Original) mit Förderung, Schonfrist, Panzerbonus und Bauweise |
 
 - Die Mods liegen als eigene Dateien im Ordner [`jdnr/mods`](jdnr/mods); das Spiel liest sie aus `mods` neben der `thandor.exe`.
 - Beschreibung aller Schalter: [`jdnr/LIESMICH.md`](jdnr/LIESMICH.md), Überblick: [`jdnr/README.md`](jdnr/README.md).

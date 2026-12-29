@@ -22,6 +22,30 @@ const AiArmyScoreWeights g_AiArmyCandidateScoreWeightsVariantC15 = {
     .baseScore = -4096};
 
 static uint32_t g_AiPurchaseAppliedArmyClassMask = 0;
+/* AI levels 8 to 10: how many purchases of this round took a producer of each class bit */
+static uint32_t s_AiPurchaseAppliedPerClassBit[8];
+static constexpr uint32_t AI_PURCHASE_PRODUCER_BITS =
+    ARMY_ASSET_FLAGS_BUILT_BY_FACTORY | ARMY_ASSET_FLAG_BUILT_BY_CLASS11 | ARMY_ASSET_FLAG_BUILT_AT_AIRCRAFT_PAD;
+
+/* AI levels 8 to 10: a purchase takes one producer, not every object that shares a flag with it. The original compares
+   the whole flag word, and bit 0 (the object may be bought by the AI for its army) is the same for units, towers and
+   walls: a wall piece of the headquarters kept every factory from its unit in that round (Mittelpunkt, level 9, run of
+   29.12.2026: 4250 Xenite, one unit after nine minutes beside an idle factory). */
+static bool AiPurchase_ProducersPerRound()
+{
+  return AiImproved_Level() > AI_IMPROVED_LEVEL_HELL;
+}
+
+static uint32_t AiPurchase_ProducersTaken(uint32_t producerClassMask)
+{
+  uint32_t taken = 0;
+  for (uint32_t bit = 0; bit < 8; bit++) {
+    if ((producerClassMask & AI_PURCHASE_PRODUCER_BITS & (1u << bit)) != 0 && s_AiPurchaseAppliedPerClassBit[bit] > taken) {
+      taken = s_AiPurchaseAppliedPerClassBit[bit];
+    }
+  }
+  return taken;
+}
 
 static const AiArmyScoreWeights g_AiArmyCandidateScoreWeightsVariantB15 = {
     .pressureCategoryWeights = {0, 128, 128, 128, 128, 128, 128, 128},
@@ -322,6 +346,7 @@ bool AiPurchasePlanner_ExecuteAffordableCandidates(FactionRuntimeIndex factionIn
   remainingCandidates = g_AiCandidateWorkspaceEntryCount;
   entry = g_AiWorkspace13Candidates;
   g_AiPurchaseAppliedArmyClassMask = 0;
+  for (uint32_t &applied : s_AiPurchaseAppliedPerClassBit) applied = 0;
   /* protocol only (full Xenite storage): which candidates the round saw and what became of them */
   const bool logRound = AiImproved_PurchaseLogBegin(factionIndex);
   if (g_AiCandidateWorkspaceEntryCount == 0) {
@@ -338,7 +363,9 @@ bool AiPurchasePlanner_ExecuteAffordableCandidates(FactionRuntimeIndex factionIn
      at least 90 % full they set no Xenite aside for candidates without a free producer and pass over a candidate
      they cannot pay instead of stopping. */
   const bool repairPurchases = AiImproved_RepairsActive();
-  const XeniteAmountQ4 storageLimit = g_GameFactionRuntimeImage.records[factionIndex].xeniteStorageLimitQ4;
+  /* AI level 10 holds more than its storage buildings could */
+  const XeniteAmountQ4 storageLimit = AiImproved_EndlessResources(factionIndex) ? remainingXenite :
+                                      g_GameFactionRuntimeImage.records[factionIndex].xeniteStorageLimitQ4;
   const bool storageFull = repairPurchases && (storageLimit != 0) &&
       ((uint64_t)remainingXenite * 10 >= (uint64_t)storageLimit * 9);
   /* Improved AI (level 2 and up): money is only set aside for what can be built now. The original takes the price of
@@ -1098,7 +1125,7 @@ void AiArmyCandidate_AddQuotaAssets(FactionRuntimeIndex factionIndex)
       }
     }
   }
-  const uint32_t quota = (uint32_t)AiImproved_Level() + 1;
+  const uint32_t quota = AiImproved_AirAndCoilQuota();
   if (bestAircraft != nullptr && g_AiWorkspace01Count < AiImproved_ArmyUnitLimit()) {
     AiCandidateWorkspace_AddOrAccumulateWeightedEntry(bestAircraft->registryId,
                                                       /* v17: half the attack weight (was three quarters) */
@@ -1191,16 +1218,23 @@ bool AiPurchaseCandidate_HasEligibleProducer(AiCandidateWorkspaceEntry *candidat
      whatever armyAsset holds (the error code for an unknown id) */
   ArmyAssetRegistry_FindById(candidateId,&armyAsset);
   producerClassMask = armyAsset[1].selectionDetailTemplateVariantIndex;
-  if ((g_AiWorkspace00Count == 0) || ((g_AiPurchaseAppliedArmyClassMask & producerClassMask) != 0)) {
+  const bool producersPerRound = AiPurchase_ProducersPerRound();
+  if ((g_AiWorkspace00Count == 0) ||
+      (!producersPerRound && (g_AiPurchaseAppliedArmyClassMask & producerClassMask) != 0)) {
     return true;
   }
+  /* the idle producers earlier purchases of this round have taken */
+  uint32_t taken = producersPerRound ? AiPurchase_ProducersTaken(producerClassMask) : 0;
   if ((producerClassMask & ARMY_ASSET_FLAG_BUILT_BY_CLASS11) != 0) {
     for (remainingEntries = g_AiWorkspace00Count; remainingEntries != 0; remainingEntries--, workspaceEntry++) {
       entitySlot = workspaceEntry->runtimeSlotAddressOrZero;
       if ((entitySlot != nullptr) &&
           (entitySlot->definitionOrSavedId.runtimeDefinition->runtimeClassId == MODEL_RUNTIME_CLASS_11) &&
           (!Any(entitySlot->classState.stateFlags & ARMY_MODEL_STATE_BUILD_BLOCKING_MASK)) && (entitySlot->classState.behaviorState == 0)) {
-        return false;
+        if (taken == 0) {
+          return false;
+        }
+        taken--;
       }
     }
   }
@@ -1210,7 +1244,10 @@ bool AiPurchaseCandidate_HasEligibleProducer(AiCandidateWorkspaceEntry *candidat
       if ((entitySlot != nullptr) &&
           (entitySlot->definitionOrSavedId.runtimeDefinition->runtimeClassId == MODEL_RUNTIME_CLASS_22) &&
           (!Any(entitySlot->classState.stateFlags & ARMY_MODEL_STATE_BUILD_BLOCKING_MASK)) && (entitySlot->classState.classStateAC == 0)) {
-        return false;
+        if (taken == 0) {
+          return false;
+        }
+        taken--;
       }
     }
   }
@@ -1223,7 +1260,10 @@ bool AiPurchaseCandidate_HasEligibleProducer(AiCandidateWorkspaceEntry *candidat
           ((entitySlot->definitionOrSavedId.runtimeDefinition->classParameterC4 &
             producerClassMask & ARMY_ASSET_FLAGS_BUILT_BY_FACTORY) != 0) &&
           (entitySlot->classState.behaviorState == 0)) {
-        return false;
+        if (taken == 0) {
+          return false;
+        }
+        taken--;
       }
     }
   }
@@ -1266,6 +1306,11 @@ void AiPurchaseCandidate_ApplyToFaction(AiCandidateWorkspaceEntry *candidateEntr
     if (ArmyAssetRegistry_FindById(candidateId,&armyAsset) == 0) {
       g_AiPurchaseAppliedArmyClassMask =
            g_AiPurchaseAppliedArmyClassMask | armyAsset[1].selectionDetailTemplateVariantIndex;
+      for (uint32_t bit = 0; bit < 8; bit++) {
+        if ((armyAsset[1].selectionDetailTemplateVariantIndex & AI_PURCHASE_PRODUCER_BITS & (1u << bit)) != 0) {
+          s_AiPurchaseAppliedPerClassBit[bit]++;
+        }
+      }
     }
   }
 }

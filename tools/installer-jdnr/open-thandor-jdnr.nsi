@@ -736,7 +736,7 @@ Section "-Mod-Dateien" SEC_MODS
   File "${STAGE}\ki-plaetze\*.txt"
   SetOutPath "$INSTDIR"
   File "${STAGE}\ki-werte.ini"
-  ; ki.ini (die Computergegner mit den Stufen 0 bis 7), solange thandor.ini [ki] sie nicht als installiert fuehrt:
+  ; ki.ini (die Computergegner mit den Stufen 0 bis 10), solange thandor.ini [ki] sie nicht als installiert fuehrt:
   ; das Spiel uebernimmt sie beim ersten Start in thandor.ini [ki] und loescht sie. Stehen dort schon Werte (z. B.
   ; nach einer Deinstallation), bleiben sie und gelten wieder. Frueher kam sie nur in Ordner ohne thandor.ini, so
   ; fehlten die Computergegner beim Patch auf eine vorhandene Thandor- oder Open-Thandor-Installation.
