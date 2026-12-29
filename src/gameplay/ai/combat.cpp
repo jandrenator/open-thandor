@@ -246,9 +246,27 @@ void AiUnitGroup_AssignCollectedEntitiesToBestTarget()
   ModelRuntimeSlot *candidateTargetModelRuntime;
   uint32_t candidateClassScore;
 
+  /* AI levels 5 and up: a group needs its units at the same moment, but in a full base most of them are on the move
+     somewhere - to a guard place, out of another one's way - and count as busy. Jan's level-7 run of 29.12.2026 had
+     64 units and 18 attacks in 76 minutes. The units that only drive about at home fill the group up. */
+  uint32_t homeAdded = 0;
+  uint32_t idleCount = g_AiCollectedEntityCount;
+  if (g_AiHomeArmyCount != 0 && idleCount + g_AiHomeArmyCount >= 2) {
+    const FactionRuntimeIndex homeFaction = g_AiHomeArmies[0]->factionIndex;
+    const uint32_t wanted = AiImproved_GroupAttackStrength(homeFaction,g_AiWorkspace01Count) / 256;
+    if (idleCount < wanted + 2 && idleCount + g_AiHomeArmyCount > wanted) {
+      while (homeAdded < g_AiHomeArmyCount && g_AiCollectedEntityCount < AI_WORKSPACE14_CAPACITY) {
+        g_AiWorkspace14CollectedArmies[g_AiCollectedEntityCount++] = g_AiHomeArmies[homeAdded++];
+      }
+    }
+  }
+  if (homeAdded != 0) {
+    AiImproved_Log("Partei %d: Angriffsgruppe aus %u freien und %u Einheiten, die nur in der Basis unterwegs sind",
+                   (int)g_AiHomeArmies[0]->factionIndex,idleCount,homeAdded);
+  }
   if (g_AiCollectedEntityCount < 2) {
     /* Improved AI: a single idle unit takes position at the edge of the base */
-    AiImproved_PositionIdleDefenders(g_AiWorkspace14CollectedArmies,g_AiCollectedEntityCount);
+    AiImproved_PositionIdleDefenders(g_AiWorkspace14CollectedArmies,g_AiCollectedEntityCount - homeAdded);
     return;
   }
   collectedCount = g_AiCollectedEntityCount;
@@ -268,7 +286,7 @@ void AiUnitGroup_AssignCollectedEntitiesToBestTarget()
   }
   if (collectedIndex == collectedCount) {
     /* Improved AI: too weak for an attack: the idle units take position at the edge of the base */
-    AiImproved_PositionIdleDefenders(collectedArmies,collectedCount);
+    AiImproved_PositionIdleDefenders(collectedArmies,collectedCount - homeAdded);
     return;
   }
   assignedCommandGeneration = g_AiCommandGenerationCandidateBase;
@@ -278,7 +296,7 @@ void AiUnitGroup_AssignCollectedEntitiesToBestTarget()
   if (AiImproved_IsActive()) {
     /* Improved AI: defence mode. A scouted hostile army about to overrun the base keeps the units at home. */
     if (AiImproved_DefenceMode(groupFactionIndex)) {
-      AiImproved_PositionIdleDefenders(collectedArmies,collectedCount);
+      AiImproved_PositionIdleDefenders(collectedArmies,collectedCount - homeAdded);
       return;
     }
     /* Improved AI: near, weakly defended targets first; workspace 03 read with its real stride. A target the group
@@ -297,7 +315,7 @@ void AiUnitGroup_AssignCollectedEntitiesToBestTarget()
     }
     if (bestTargetModelRuntime == nullptr) {
       /* no target allowed (grace period) or none to damage: the idle units take position */
-      AiImproved_PositionIdleDefenders(collectedArmies,collectedCount);
+      AiImproved_PositionIdleDefenders(collectedArmies,collectedCount - homeAdded);
       return;
     }
     goto send_group;

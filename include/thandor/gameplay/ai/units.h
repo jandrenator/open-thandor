@@ -49,5 +49,7 @@ void AiUnitBehavior_UpdatePioneerVehicle
           FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime);
 
 extern uint32_t g_AiCollectedEntityCount;
+extern ArmyRuntimeSlot *g_AiHomeArmies[]; /* AI levels 5 and up: units on the move at home, AI_WORKSPACE14_CAPACITY entries */
+extern uint32_t g_AiHomeArmyCount;
 
 #endif /* THANDOR_GAMEPLAY_AI_UNITS_H */

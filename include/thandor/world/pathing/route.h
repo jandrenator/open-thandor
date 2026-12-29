@@ -22,6 +22,25 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
           (UQ12 targetWorldYQ12,UQ12 targetWorldXQ12,GameEntityRuntime *routeEntityRuntime,
           WorldRuntimeContext *worldRuntime);
 
+/* open-thandor, AI factions from level 5 on: the scratch grid without the mover's own faction's vehicles. A full base
+   closed itself in: every parked unit stamps its ring on the grid, and with sixty units in it no route led out any
+   more, so the units got the nearest cell of their pocket instead of the target and stayed (Jan's level-7 run of
+   29.12.2026: 64 units, 900 targets "nicht erreichbar" in twenty minutes). A plan that finds no way is made again
+   without them; the units in the way step aside when the mover comes (gameplay/army/evade.h). The mover's own
+   influence must be lifted already. The destructor puts the distance bands back as they were. */
+class PathingWithoutOwnUnits {
+public:
+  PathingWithoutOwnUnits() = default;
+  PathingWithoutOwnUnits(const PathingWithoutOwnUnits &) = delete;
+  PathingWithoutOwnUnits &operator=(const PathingWithoutOwnUnits &) = delete;
+  ~PathingWithoutOwnUnits() { Restore(); }
+  /* false: does not apply to this faction, nothing changed */
+  bool Lift(const GameEntityRuntime *mover,int factionIndex,WorldRuntimeContext *worldRuntime);
+  void Restore();
+private:
+  bool lifted = false;
+};
+
 WorldPositionXY
 EntityPathing_RebuildOverlappingGroupRoutes
           (UQ12 targetWorldY,UQ12 targetWorldX,GameEntityRuntime *routeEntityRuntime,

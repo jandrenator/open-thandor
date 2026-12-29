@@ -8,12 +8,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 #include <vector>
 #include <thandor/gameplay/ai/construction.h>
 #include <thandor/thandor.h>
 #include <thandor/gameplay/ai/improved.h>
 #include <thandor/gameplay/ai/map_sites.h>
 #include <thandor/gameplay/ai/base_reach.h>
+#include <thandor/gameplay/army/placement.h>
+#include <thandor/world/terrain/field_sampling.h>
+#include <thandor/world/terrain/placement_tests.h>
 
 /* Module data. */
 
@@ -263,8 +267,124 @@ static constexpr int64_t AI_CONSTRUCTION_DEPOSIT_DOOR_Q12 = 5 * (int64_t)Q12_ONE
 /* v17: the site cell that does not count in AiConstruction_KeepsDepositsFree (the storage chain's last step) */
 static FieldGridCell *g_AiConstructionDepositExemptCell = nullptr;
 
+/* The game's placement test of a building on a cell. The original asks for a factory only with the heading of the slope
+   under the cell, and its door point must be free there, while the AI turns the factory to a free side when it builds
+   it: in a full base nearly every cell failed for a door it would never have had (Lucas 03: factions 4 and 5 without a
+   heavy factory all game). From level 5 on a factory passes with any of the headings the AI can give it. */
+static bool AiConstruction_CanPlaceOnCell(const FieldGridCell *cell,PckArmyAssetIdCatalog armyAssetId,
+                                          FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime)
+{
+  if (ArmyPlacement_CanPlaceAssetAtFieldPoint(1,0,(uint32_t)(uint16_t)cell->triangle0NormalAngles,cell->worldY,
+                                              cell->worldX,armyAssetId,factionIndex,worldRuntime,nullptr)) {
+    return true;
+  }
+  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY) {
+    return false;
+  }
+  const ModelDefinition *definition = AiConstruction_AssetDefinition(armyAssetId);
+  if (definition == nullptr || definition->runtimeClassId != MODEL_RUNTIME_CLASS_13) {
+    return false;
+  }
+  static constexpr int HEADINGS = 8;
+  for (int step = 0; step < HEADINGS; step++) {
+    if (ArmyPlacement_CanPlaceAssetAtFieldPoint(1,0,(uint32_t)(step * FIXED_ANGLE16_FULL_TURN / HEADINGS) & FIXED_ANGLE16_MASK,
+                                                cell->worldY,cell->worldX,armyAssetId,factionIndex,worldRuntime,nullptr)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* Levels 5 and up: the place of a faction's first light (0) and first heavy factory (1) and of its next power plant (2, up
+   to three plants), kept free from the start until the building stands. In Jan's own bases (his map images of the sandbox) the factories stand close around the
+   headquarters; the AI filled that ground with tanks, silos and power plants first and had none left for them. */
+struct AiConstructionVitalSite {
+  Q12 worldX;
+  Q12 worldY;
+  int64_t radius;       /* 0: nothing kept */
+  FieldGridCell *cell;
+  uint32_t searchTick;  /* last search */
+  uint32_t sendTick;    /* last units sent off it */
+  uint32_t clearTick;   /* last building pulled down for it */
+  int cleared;
+};
+static AiConstructionVitalSite s_AiConstructionVitalSite[8][3];
+
+static int AiConstruction_VitalSlot(PckArmyAssetIdCatalog armyAssetId)
+{
+  if (armyAssetId == ARM_0301_BUILDING_MDL0318) return 0;
+  if (armyAssetId >= ARM_0302_BUILDING_MDL0300 && armyAssetId <= ARM_0304_BUILDING_MDL0324) return 1;
+  if (armyAssetId == ARM_0310_BUILDING_MDL0305) return 2;
+  return -1;
+}
+
+static bool AiConstruction_StructureDoor(ModelRuntimeSlot *structure,Q12 *outDoorX,Q12 *outDoorY);
+
+/* whether a building leaves the ground before the doors of the planning faction's own factories open: a strip of two
+   and a half fields straight out, wide enough for a vehicle (test of 29.12.2026 on Lucas 03: a silo two fields
+   before the first light factory shut its door, and its units stood inside for good) */
+static bool AiConstruction_KeepsDoorsFree(PckArmyAssetIdCatalog armyAssetId,Q12 worldX,Q12 worldY)
+{
+  int64_t reach = -1;
+  for (uint32_t i = 0; i < g_AiWorkspace00Count; i++) {
+    ModelRuntimeSlot *structure = g_AiWorkspace00Structures[i].runtimeSlotAddressOrZero;
+    if (structure == nullptr || structure->rootModelNodeOrSavedOffset.modelNode == nullptr ||
+        structure->definitionOrSavedId.runtimeDefinition->runtimeClassId != MODEL_RUNTIME_CLASS_13) continue;
+    Q12 doorX;
+    Q12 doorY;
+    if (!AiConstruction_StructureDoor(structure,&doorX,&doorY)) continue;
+    if (reach < 0) {
+      ModelDefinition *definition = AiConstruction_AssetDefinition(armyAssetId);
+      if (definition == nullptr) return true;
+      reach = (int64_t)definition->footprintRadius + Q12_ONE * 3 / 4;
+    }
+    const auto &middle = structure->rootModelNodeOrSavedOffset.modelNode->worldTransform.translation;
+    const int64_t outX = (int64_t)doorX - middle.x;
+    const int64_t outY = (int64_t)doorY - middle.y;
+    const int64_t outLength = (int64_t)FixedMath_Length2((int32_t)outX,(int32_t)outY);
+    for (int half = 0; half <= 5; half++) {
+      const int64_t beyond = outLength > 0 ? half * (int64_t)Q12_ONE / 2 : 0;
+      const Q12 x = outLength > 0 ? (Q12)(doorX + outX * beyond / outLength) : doorX;
+      const Q12 y = outLength > 0 ? (Q12)(doorY + outY * beyond / outLength) : doorY;
+      if (AiImproved_DistanceSquaredQ12(worldX,worldY,x,y) < reach * reach) return false;
+    }
+  }
+  return true;
+}
+
+/* whether a building stays clear of the places kept for the factories (of every faction) */
+static bool AiConstruction_KeepsVitalSitesFree(PckArmyAssetIdCatalog armyAssetId,Q12 worldX,Q12 worldY)
+{
+  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY) {
+    return true;
+  }
+  if (!AiConstruction_KeepsDoorsFree(armyAssetId,worldX,worldY)) {
+    return false;
+  }
+  const int ownSlot = AiConstruction_VitalSlot(armyAssetId);
+  int64_t radius = -1;
+  for (int faction = 1; faction < 8; faction++) {
+    for (int slot = 0; slot < 3; slot++) {
+      const AiConstructionVitalSite &site = s_AiConstructionVitalSite[faction][slot];
+      if (site.radius == 0 || slot == ownSlot || (ownSlot >= 0 && slot > ownSlot)) continue; /* a factory comes before a power plant */
+      if (radius < 0) {
+        ModelDefinition *definition = AiConstruction_AssetDefinition(armyAssetId);
+        if (definition == nullptr) return true;
+        radius = (int64_t)definition->footprintRadius;
+      }
+      const int64_t reach = radius + site.radius + Q12_ONE * 3 / 4;
+      if (AiImproved_DistanceSquaredQ12(worldX,worldY,site.worldX,site.worldY) < reach * reach) return false;
+    }
+  }
+  return true;
+}
+
 static bool AiConstruction_KeepsDepositsFree(PckArmyAssetIdCatalog armyAssetId,Q12 worldX,Q12 worldY,int lanePass)
 {
+  if (armyAssetId != ARM_0330_BUILDING_MDL0303 && armyAssetId != ARM_0332_BUILDING_MDL0302 &&
+      !AiConstruction_KeepsVitalSitesFree(armyAssetId,worldX,worldY)) {
+    return false;
+  }
   if ((!AiImproved_RepairsActive() && !AiImproved_IsActive()) || g_AiWorkspace08Count == 0 ||
       armyAssetId == ARM_0330_BUILDING_MDL0303 || armyAssetId == ARM_0332_BUILDING_MDL0302) {
     return true;
@@ -541,6 +661,41 @@ static bool AiConstruction_WaitedForStrictPlace(FactionRuntimeIndex factionIndex
   return now - slot->sinceTick >= wait;
 }
 
+/* Levels 5 and up: a building the faction cannot do without - its first light factory, its first heavy factory, its
+   first power plants - that has waited four minutes is placed by the last resort below. Jan's game of 29.12.2026
+   (Lucas 03, level 5): faction 4 had bought its light factory and stood with one unit and 4250 Xenite for sixty
+   minutes, faction 5 never placed a heavy factory. */
+static bool AiConstruction_VitalWaitedLong(FactionRuntimeIndex factionIndex,PckArmyAssetIdCatalog armyAssetId)
+{
+  if (AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY) {
+    return false;
+  }
+  if (armyAssetId >= ARM_0302_BUILDING_MDL0300 && armyAssetId <= ARM_0304_BUILDING_MDL0324) {
+    if (AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0302_BUILDING_MDL0300) +
+            AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0303_BUILDING_MDL0316) +
+            AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0304_BUILDING_MDL0324) != 0) {
+      return false;
+    }
+  }
+  else if (armyAssetId == ARM_0301_BUILDING_MDL0318) {
+    if (AiPrimaryWorkspace_CountAssignedEntriesById(armyAssetId) != 0) return false;
+  }
+  else if (armyAssetId == ARM_0310_BUILDING_MDL0305) {
+    if (AiPrimaryWorkspace_CountAssignedEntriesById(armyAssetId) >= 2) return false;
+  }
+  else {
+    return false;
+  }
+  const AiConstructionStrictWait *slots = s_AiConstructionStrictWait[factionIndex & 7];
+  const uint32_t now = AiImproved_GameTicks();
+  for (int k = 0; k < 8; k++) {
+    if (slots[k].sinceTick != 0 && slots[k].armyAssetId == (uint32_t)armyAssetId) {
+      return now >= slots[k].sinceTick && now - slots[k].sinceTick >= 240u * 20u;
+    }
+  }
+  return false;
+}
+
 static void AiConstruction_StrictPlaceFound(FactionRuntimeIndex factionIndex,PckArmyAssetIdCatalog armyAssetId)
 {
   AiConstructionStrictWait *slots = s_AiConstructionStrictWait[factionIndex & 7];
@@ -750,6 +905,320 @@ static bool AiConstruction_KeepsWayOut(PckArmyAssetIdCatalog armyAssetId,Faction
   }
   *outDoorMask = mask;
   return true;
+}
+
+/* The last resort's door test: the headings whose door point has a way out and at least one open unit before it. */
+static uint32_t AiConstruction_LastResortDoorMask(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,
+                                                  Q12 worldX,Q12 worldY,bool *outKeepsGround,bool needsWayOut = true)
+{
+  ModelDefinition *definition = AiConstruction_AssetDefinition(armyAssetId);
+  if (definition == nullptr) {
+    return 0;
+  }
+  AiBaseReach_Prepare(factionIndex,AI_BASE_REACH_CLASS_CORE);
+  *outKeepsGround = AiBaseReach_CandidateKeepsGround(worldX,worldY,definition->footprintRadius,
+                                                     AI_BASE_REACH_CLASS_CORE,false);
+  if (AiConstruction_DoorClass(armyAssetId) < 0) {
+    return UINT32_MAX;
+  }
+  uint32_t mask = 0;
+  int bestOpenness = 1;
+  for (int step = 0; step < AI_CONSTRUCTION_HEADING_STEPS; step++) {
+    const uint32_t heading = (uint32_t)((step * FIXED_ANGLE16_FULL_TURN) / AI_CONSTRUCTION_HEADING_STEPS) &
+                             FIXED_ANGLE16_MASK;
+    Q12 doorX;
+    Q12 doorY;
+    AiConstruction_DoorForHeading(definition,heading,worldX,worldY,&doorX,&doorY);
+    if (needsWayOut && !AiBaseReach_PointHasWayOut(doorX,doorY)) continue;
+    const int openness = AiConstruction_DoorOpenness(worldX,worldY,doorX,doorY);
+    if (openness < bestOpenness) continue;
+    if (openness > bestOpenness) mask = 0;
+    bestOpenness = openness;
+    mask |= 1u << step;
+  }
+  return mask;
+}
+
+/* What an own building costs when it is pulled down for a factory; 0: it stays. */
+static int AiConstruction_ClearCost(uint32_t armyAssetId)
+{
+  if (armyAssetId >= 380 && armyAssetId <= 382) return 1;  /* walls */
+  if (armyAssetId >= 340 && armyAssetId < 380) return 3;   /* towers */
+  if (armyAssetId == 331 || armyAssetId == 333) return 3;  /* silo, tank */
+  if (armyAssetId >= 320 && armyAssetId <= 323) return 6;  /* laboratories */
+  return 0;
+}
+
+/* The own buildings that keep the asset from standing on a cell the ground and the supply reach would allow. Returns
+   the cost of pulling them down, 0 when nothing stands there but units, -1 when the cell is out of the question. */
+static int AiConstruction_ClearingCost(ModelDefinition *definition,FactionRuntimeIndex factionIndex,
+                                       const FieldGridCell *cell,WorldRuntimeContext *worldRuntime,
+                                       std::vector<ModelRuntimeSlot *> *outInTheWay)
+{
+  const int contactKind = definition->placementContactKindIndex;
+  Q12 height;
+  (*g_FieldGridInterpolationCallbacks5.callbacks[contactKind])(cell->worldY,cell->worldX,worldRuntime->fieldGrid,&height);
+  bool supported = false;
+  int cost = 0;
+  for (uint32_t i = 0; i < g_AiWorkspace00Count; i++) {
+    ModelRuntimeSlot *structure = g_AiWorkspace00Structures[i].runtimeSlotAddressOrZero;
+    if (structure == nullptr || structure->rootModelNodeOrSavedOffset.modelNode == nullptr) continue;
+    const ModelDefinition *own = structure->definitionOrSavedId.runtimeDefinition;
+    const auto &place = structure->rootModelNodeOrSavedOffset.modelNode->worldTransform.translation;
+    const int64_t distance = AiImproved_DistanceSquaredQ12(cell->worldX,cell->worldY,place.x,place.y);
+    const bool going = Any((structure->classState).stateFlags &
+                           (ARMY_MODEL_STATE_DISMANTLING | ARMY_MODEL_STATE_DISMANTLED | ARMY_RUNTIME_FLAG_DESTROYED));
+    if (own->supportRadius != 0 && !going) {
+      const int64_t reach = (int64_t)own->supportRadius + definition->placementFlags;
+      if (distance <= reach * reach) supported = true;
+    }
+    const int64_t touch = (int64_t)own->footprintRadius + definition->footprintRadius;
+    if (own->footprintRadius != 0 && distance <= touch * touch) {
+      const int one = AiConstruction_ClearCost((uint32_t)g_AiWorkspace00Structures[i].armyAssetId);
+      if (one == 0) return -1;
+      if (!going) {
+        cost += one;
+        if (outInTheWay != nullptr) outInTheWay->push_back(structure);
+      }
+    }
+    else if (own->runtimeClassId == MODEL_RUNTIME_CLASS_13 &&
+             ArmyPlacementCandidate_TestModelAnchorDistance(definition->footprintRadius,cell->worldY,cell->worldX,structure)) {
+      return -1;
+    }
+  }
+  if (!supported ||
+      FieldGrid_TestWorldPointBlocked(factionIndex,cell->worldY,cell->worldX,worldRuntime->fieldGrid) ||
+      g_TerrainClassPlacementAndOverlayCallbacks10.placementTests[contactKind]
+          (definition->footprintRadius,height,cell->worldY,cell->worldX,worldRuntime->fieldGrid)) {
+    return -1;
+  }
+  if (definition->runtimeClassId != MODEL_RUNTIME_CLASS_13) {
+    return cost;
+  }
+  /* the door point of a factory, with the heading that costs the least */
+  static constexpr int HEADINGS = 8;
+  int bestDoorCost = -1;
+  Q12 bestDoorX = 0;
+  Q12 bestDoorY = 0;
+  const auto doorCost = [&](Q12 doorX,Q12 doorY,bool collect) {
+    int sum = 0;
+    for (uint32_t i = 0; i < g_AiWorkspace00Count; i++) {
+      ModelRuntimeSlot *structure = g_AiWorkspace00Structures[i].runtimeSlotAddressOrZero;
+      if (structure == nullptr || structure->rootModelNodeOrSavedOffset.modelNode == nullptr) continue;
+      const ModelDefinition *own = structure->definitionOrSavedId.runtimeDefinition;
+      const auto &place = structure->rootModelNodeOrSavedOffset.modelNode->worldTransform.translation;
+      const int64_t touch = (int64_t)own->footprintRadius + ARMY_PLACEMENT_ANCHOR_CLEARANCE_Q12;
+      if (own->footprintRadius == 0 ||
+          AiImproved_DistanceSquaredQ12(doorX,doorY,place.x,place.y) > touch * touch) continue;
+      const int one = AiConstruction_ClearCost((uint32_t)g_AiWorkspace00Structures[i].armyAssetId);
+      if (one == 0) return -1;
+      sum += one;
+      if (collect && std::find(outInTheWay->begin(),outInTheWay->end(),structure) == outInTheWay->end()) {
+        outInTheWay->push_back(structure);
+      }
+    }
+    return sum;
+  };
+  for (int step = 0; step < HEADINGS; step++) {
+    Q12 doorX;
+    Q12 doorY;
+    AiConstruction_DoorForHeading(definition,(uint32_t)(step * FIXED_ANGLE16_FULL_TURN / HEADINGS) & FIXED_ANGLE16_MASK,
+                                  cell->worldX,cell->worldY,&doorX,&doorY);
+    if (g_TerrainClassPlacementAndOverlayCallbacks10.placementTests[contactKind]
+            (ARMY_PLACEMENT_ANCHOR_CLEARANCE_Q12,height,doorY,doorX,worldRuntime->fieldGrid)) continue;
+    const int one = doorCost(doorX,doorY,false);
+    if (one < 0 || (bestDoorCost >= 0 && one >= bestDoorCost)) continue;
+    bestDoorCost = one;
+    bestDoorX = doorX;
+    bestDoorY = doorY;
+  }
+  if (bestDoorCost < 0) {
+    return -1;
+  }
+  if (outInTheWay != nullptr) {
+    doorCost(bestDoorX,bestDoorY,true);
+  }
+  return cost + bestDoorCost;
+}
+
+/* Keeps the places of the first light and the first heavy factory free (s_AiConstructionVitalSite): the cell nearest
+   to the headquarters where the factory can stand with a way out. Looked for again every 30 seconds while there is
+   none. */
+static void AiConstruction_KeepVitalSites(FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime)
+{
+  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY ||
+      !AiImproved_IsAiFaction(factionIndex) || factionIndex < 1 || factionIndex > 7 ||
+      worldRuntime->fieldGrid == nullptr) {
+    return;
+  }
+  const uint32_t now = AiImproved_GameTicks() == 0 ? 1 : AiImproved_GameTicks();
+  const auto count = [](PckArmyAssetIdCatalog id) { return AiPrimaryWorkspace_CountAssignedEntriesById(id); };
+  for (int slot = 0; slot < 3; slot++) {
+    AiConstructionVitalSite &site = s_AiConstructionVitalSite[factionIndex][slot];
+    if (now < site.searchTick || now < site.clearTick) site = AiConstructionVitalSite{}; /* a new session */
+    const bool stands = slot == 2 ? count(ARM_0310_BUILDING_MDL0305) >= 3 : slot == 0 ? count(ARM_0301_BUILDING_MDL0318) != 0 :
+        count(ARM_0302_BUILDING_MDL0300) + count(ARM_0303_BUILDING_MDL0316) + count(ARM_0304_BUILDING_MDL0324) != 0;
+    if (stands || g_AiWorkspaceOwnedAsset300Runtime == nullptr) {
+      site.radius = 0;
+      continue;
+    }
+    const PckArmyAssetIdCatalog asset = slot == 0 ? ARM_0301_BUILDING_MDL0318 :
+                                        slot == 1 ? ARM_0302_BUILDING_MDL0300 : ARM_0310_BUILDING_MDL0305;
+    ModelDefinition *definition = AiConstruction_AssetDefinition(asset);
+    if (slot == 2 && definition != nullptr && site.radius != 0 && now - site.searchTick >= 30u * 20u &&
+        AiConstruction_ClearingCost(definition,factionIndex,site.cell,worldRuntime,nullptr) != 0) {
+      site.radius = 0; /* a building stands there meanwhile */
+    }
+    if (definition == nullptr || site.radius != 0 || (site.searchTick != 0 && now - site.searchTick < 30u * 20u)) {
+      continue;
+    }
+    site.searchTick = now;
+    const auto &base = g_AiWorkspaceOwnedAsset300Runtime->rootModelNodeOrSavedOffset.modelNode->worldTransform.translation;
+    FieldGridAsset *grid = worldRuntime->fieldGrid;
+    FieldGridCell *cell = grid->cells;
+    int64_t bestDistance = INT64_MAX;
+    for (uint32_t c = 0; c < grid->gridWidth * grid->gridHeight; c++, cell++) {
+      const int64_t distance = AiImproved_DistanceSquaredQ12(cell->worldX,cell->worldY,base.x,base.y);
+      if (distance >= bestDistance || distance > 20 * (int64_t)Q12_ONE * 20 * Q12_ONE) continue;
+      if (Any(cell->flagsAndMaterial & FIELD_CELL_XENITE_OR_TRITIUM_SUPPORT_MASK) ||
+          !AiImproved_InOwnLand(factionIndex,cell->worldX,cell->worldY) ||
+          !AiConstruction_KeepsDepositsFree(asset,cell->worldX,cell->worldY,1) ||
+          !AiConstruction_CanPlaceOnCell(cell,asset,factionIndex,worldRuntime)) continue;
+      bool keepsGround = true;
+      if (AiConstruction_LastResortDoorMask(asset,factionIndex,cell->worldX,cell->worldY,&keepsGround) == 0 ||
+          !keepsGround) continue;
+      bestDistance = distance;
+      site.cell = cell;
+    }
+    if (bestDistance != INT64_MAX) {
+      site.worldX = site.cell->worldX;
+      site.worldY = site.cell->worldY;
+      site.radius = definition->footprintRadius;
+      AiImproved_Log("Partei %d: haelt den Platz %d/%d fuer %s frei",(int)factionIndex,
+                     site.worldX / Q12_ONE,site.worldY / Q12_ONE,slot == 0 ? "die erste leichte Fabrik" :
+                     slot == 1 ? "die erste schwere Fabrik" : "das naechste Kraftwerk");
+    }
+  }
+}
+
+/* Own units parked on the place drive off, away from its middle. */
+static void AiConstruction_SendUnitsOffSite(AiConstructionVitalSite &site,FactionRuntimeIndex factionIndex)
+{
+  const uint32_t now = AiImproved_GameTicks() == 0 ? 1 : AiImproved_GameTicks();
+  if (site.sendTick != 0 && now >= site.sendTick && now - site.sendTick < 10u * 20u) {
+    return;
+  }
+  for (uint32_t i = 0; i < g_AiWorkspace01Count; i++) {
+    ModelRuntimeSlot *model = g_AiWorkspace01Units[i].modelRuntime;
+    if (model == nullptr || model->rootModelNodeOrSavedOffset.modelNode == nullptr) continue;
+    ArmyRuntimeSlot *army = model->ownerArmyRuntimeOrSavedOffset.armyRuntime;
+    const ModelDefinition *definition = model->definitionOrSavedId.runtimeDefinition;
+    if (army == nullptr || definition->accelerationPerTick == 0 || definition->targetClassIndex == 5 ||
+        Any(army->movementStateFlags & ARMY_MOVEMENT_LOCKED)) continue;
+    const auto &place = model->rootModelNodeOrSavedOffset.modelNode->worldTransform.translation;
+    const int64_t reach = site.radius + definition->footprintRadius + Q12_ONE / 4;
+    if (AiImproved_DistanceSquaredQ12(place.x,place.y,site.worldX,site.worldY) > reach * reach) continue;
+    int64_t dx = (int64_t)place.x - site.worldX;
+    int64_t dy = (int64_t)place.y - site.worldY;
+    if (dx == 0 && dy == 0) dx = 1;
+    const int64_t length = std::max<int64_t>(1,(dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy));
+    const int64_t away = 2 * reach + 2 * (int64_t)Q12_ONE;
+    army->aiUnitState = AI_UNIT_COMMANDED_STATE;
+    ArmyRuntime_StartRoutedMoveCommand((Q12)(site.worldY + dy * away / length),(Q12)(site.worldX + dx * away / length),
+                                       reinterpret_cast<ArmyMovementRuntime *>(army)); /* the army slot as its movement view, as in units.cpp */
+    site.sendTick = now;
+  }
+}
+
+/* The first light or heavy factory goes to the place kept for it. */
+static bool AiConstruction_PlaceOnVitalSite(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,
+                                            WorldRuntimeContext *worldRuntime)
+{
+  const int slot = AiConstruction_VitalSlot(armyAssetId);
+  if (slot < 0 || factionIndex < 1 || factionIndex > 7) {
+    return false;
+  }
+  AiConstructionVitalSite &site = s_AiConstructionVitalSite[factionIndex][slot];
+  if (site.radius != 0 && site.cell != nullptr) {
+    AiConstruction_SendUnitsOffSite(site,factionIndex);
+  }
+  if (site.radius == 0 || site.cell == nullptr ||
+      !AiConstruction_CanPlaceOnCell(site.cell,armyAssetId,factionIndex,worldRuntime)) {
+    return false;
+  }
+  bool keepsGround = true;
+  uint32_t mask = AiConstruction_LastResortDoorMask(armyAssetId,factionIndex,site.worldX,site.worldY,&keepsGround);
+  if (mask == 0 && site.cleared != 0) {
+    /* room was made here: the factory goes up in any case, and AiBaseReach_FreeShutIn opens its door */
+    mask = AiConstruction_LastResortDoorMask(armyAssetId,factionIndex,site.worldX,site.worldY,&keepsGround,false);
+  }
+  if (mask == 0 || (mask == UINT32_MAX && !keepsGround)) {
+    site.radius = 0; /* built up: looked for again */
+    return false;
+  }
+  AiConstruction_StrictPlaceFound(factionIndex,armyAssetId);
+  g_AiConstructionDoorHeadingMask = mask == UINT32_MAX ? 0 : mask;
+  AiConstructionPlanner_CreatePlacedAsset(site.cell,armyAssetId,factionIndex,worldRuntime);
+  g_AiConstructionDoorHeadingMask = 0;
+  site.radius = 0;
+  return true;
+}
+
+/* A first factory that waited four minutes and finds no place at all: the walls, towers, stores or laboratories that
+   are the cheapest to give up make room for it (dismantled, Xenite refunded), and the place is kept for the factory.
+   At most every two minutes and three times. */
+static void AiConstruction_MakeRoomForVital(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,
+                                            WorldRuntimeContext *worldRuntime)
+{
+  const int slot = AiConstruction_VitalSlot(armyAssetId);
+  ModelDefinition *definition = AiConstruction_AssetDefinition(armyAssetId);
+  if (slot < 0 || definition == nullptr || factionIndex < 1 || factionIndex > 7) {
+    return;
+  }
+  AiConstructionVitalSite &site = s_AiConstructionVitalSite[factionIndex][slot];
+  const uint32_t now = AiImproved_GameTicks() == 0 ? 1 : AiImproved_GameTicks();
+  if (site.cleared >= 3 || (site.clearTick != 0 && now - site.clearTick < 120u * 20u)) {
+    return;
+  }
+  const auto &base = g_AiWorkspaceOwnedAsset300Runtime->rootModelNodeOrSavedOffset.modelNode->worldTransform.translation;
+  FieldGridAsset *grid = worldRuntime->fieldGrid;
+  FieldGridCell *cell = grid->cells;
+  FieldGridCell *best = nullptr;
+  int64_t bestScore = INT64_MAX;
+  for (uint32_t c = 0; c < grid->gridWidth * grid->gridHeight; c++, cell++) {
+    const int64_t dx = (int64_t)cell->worldX - base.x;
+    const int64_t dy = (int64_t)cell->worldY - base.y;
+    const int64_t distance = ((dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy)) / Q12_ONE;
+    if (distance > 30 || distance >= bestScore ||
+        Any(cell->flagsAndMaterial & FIELD_CELL_XENITE_OR_TRITIUM_SUPPORT_MASK) ||
+        !AiImproved_InOwnLand(factionIndex,cell->worldX,cell->worldY) ||
+        !AiConstruction_KeepsDepositsFree(armyAssetId,cell->worldX,cell->worldY,2)) continue;
+    const int cost = AiConstruction_ClearingCost(definition,factionIndex,cell,worldRuntime,nullptr);
+    /* one point per field from the headquarters, eight per point of cost */
+    if (cost < 0 || cost > 12 || distance + 8 * cost >= bestScore) continue;
+    best = cell;
+    bestScore = distance + 8 * cost;
+  }
+  site.clearTick = now;
+  if (best == nullptr) {
+    AiImproved_Log("Partei %d: ARM %u findet keinen Platz, auch nicht durch Abreissen",(int)factionIndex,
+                   (unsigned)armyAssetId);
+    return;
+  }
+  std::vector<ModelRuntimeSlot *> inTheWay;
+  AiConstruction_ClearingCost(definition,factionIndex,best,worldRuntime,&inTheWay);
+  for (ModelRuntimeSlot *structure : inTheWay) {
+    (structure->classState).stateFlags = (structure->classState).stateFlags | ARMY_MODEL_STATE_DISMANTLING;
+  }
+  if (!inTheWay.empty()) AiBaseReach_Invalidate();
+  site.cleared++;
+  site.cell = best;
+  site.worldX = best->worldX;
+  site.worldY = best->worldY;
+  site.radius = definition->footprintRadius;
+  AiImproved_Log("Partei %d: ARM %u findet keinen Platz, %d kleinere Gebaeude bei %d/%d werden dafuer abgerissen",
+                 (int)factionIndex,(unsigned)armyAssetId,(int)inTheWay.size(),best->worldX / Q12_ONE,
+                 best->worldY / Q12_ONE);
 }
 
 /* The middle of the faction's base: the average position of its buildings (false without any). */
@@ -1318,6 +1787,9 @@ static void AiConstructionPlanner_PlaceWall(PckArmyAssetIdCatalog armyAssetId,Fa
     }
     return;
   }
+  if (!AiConstruction_KeepsVitalSitesFree(armyAssetId,cell->worldX,cell->worldY)) {
+    return; /* the place of the first factory */
+  }
   waitSince = 0;
   AiConstructionPlanner_CreatePlacedAsset(cell,armyAssetId,factionIndex,worldRuntime,(int64_t)heading);
 }
@@ -1332,6 +1804,7 @@ bool AiConstructionPlanner_ProcessPendingAssetRequests
   ArmyAssetRecordPrefix *armyAsset;
   
   g_AiConstructionPendingAssetConsumedCount = 0;
+  AiConstruction_KeepVitalSites(factionIndex,worldRuntime);
   requestEntry = g_AiWorkspace04RequestedAssets;
   for (remainingRequests = g_AiWorkspace04Count; remainingRequests != 0; remainingRequests--, requestEntry++) {
     armyAssetId = requestEntry->armyAssetId;
@@ -2079,6 +2552,9 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
       AiConstructionPlanner_PlaceFirstHeadquarters(armyAssetId,factionIndex,worldRuntime,radiusMetric)) {
     return;
   }
+  if (AiConstruction_PlaceOnVitalSite(armyAssetId,factionIndex,worldRuntime)) {
+    return;
+  }
   /* v17p: with ki.ini "huegelketten" the list may be empty because the large sites lie in a neighbour's land; the
      wide search below then looks for a place in the own land */
   if (g_AiWorkspace10Count == 0 && !AiImproved_TerritoryRuleActive()) {
@@ -2178,10 +2654,7 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
       continue;
     }
     if ((candidateScore < bestScore) &&
-       (ArmyPlacement_CanPlaceAssetAtFieldPoint
-                          (1,0,(uint32_t)(uint16_t)candidateCell->triangle0NormalAngles,candidateCell->worldY,
-                           candidateCell->worldX,armyAssetId,factionIndex,worldRuntime,
-                           nullptr))) {
+       (AiConstruction_CanPlaceOnCell(candidateCell,armyAssetId,factionIndex,worldRuntime))) {
       /* Original quirk: the reachability test edits g_GridScratchPrimary itself (no copy and swap as in
          EntityPathing_RebuildOverlappingGroupRoutes); its footprint walkers can clear GRID_SCRATCH_BLOCKED on
          the blocked map-edge ring until the next terrain rebuild (see
@@ -2255,6 +2728,7 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
   FieldGridCell *wideBest = nullptr;
   int64_t wideBestDistance = INT64_MAX;
   uint32_t wideBestDoorMask = 0;
+  const bool lastResort = AiConstruction_VitalWaitedLong(factionIndex,armyAssetId);
   const uint32_t wideCount = grid->gridWidth * grid->gridHeight;
   for (uint32_t c = 0; c < wideCount; c++, wideCell++) {
     const int64_t dx = (int64_t)wideCell->worldX - baseX;
@@ -2262,13 +2736,32 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
     const int64_t distance = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
     if (distance >= wideBestDistance || distance > 30 * (int64_t)Q12_ONE) continue;
     if (Any(wideCell->flagsAndMaterial & FIELD_CELL_XENITE_OR_TRITIUM_SUPPORT_MASK)) continue;
-    if (AiImproved_NearestOwnStructureManhattanQ12(wideCell->worldX,wideCell->worldY) > 6 * (int64_t)Q12_ONE) continue;
+    if (AiImproved_NearestOwnStructureManhattanQ12(wideCell->worldX,wideCell->worldY) >
+        (lastResort ? 12 : 6) * (int64_t)Q12_ONE) continue;
     /* v17p: not in a neighbour's land (ki.ini "huegelketten") */
     if (!AiImproved_InOwnLand(factionIndex,wideCell->worldX,wideCell->worldY)) continue;
     if (armyAssetId == ARM_0300_BUILDING_MDL0301 &&
         AiImproved_SecondBaseHeadquartersCell(factionIndex,wideCell->worldX,wideCell->worldY) != 0) continue;
     if (armyAssetId == ARM_0300_BUILDING_MDL0301 &&
         !AiImproved_InOwnHeadquartersLand(factionIndex,wideCell->worldX,wideCell->worldY)) continue;
+    if (lastResort) {
+      /* only the game's own placement test, the deposits' room and a door that leads out; a place that narrows the
+         base counts as thirty fields farther away */
+      if (!AiConstruction_KeepsDepositsFree(armyAssetId,wideCell->worldX,wideCell->worldY,2) ||
+          !AiConstruction_CanPlaceOnCell(wideCell,armyAssetId,factionIndex,worldRuntime)) continue;
+      bool keepsGround = true;
+      const uint32_t resortMask = AiConstruction_LastResortDoorMask(armyAssetId,factionIndex,wideCell->worldX,
+                                                                    wideCell->worldY,&keepsGround);
+      if (resortMask == 0 || (resortMask == UINT32_MAX && !keepsGround)) continue;
+      const bool narrows = !keepsGround ||
+          AiConstruction_RingFallsApart((uint32_t)radiusMetric,wideCell->worldX,wideCell->worldY);
+      const int64_t resortDistance = distance + (narrows ? 30 * (int64_t)Q12_ONE : 0);
+      if (resortDistance >= wideBestDistance) continue;
+      wideBest = wideCell;
+      wideBestDistance = resortDistance;
+      wideBestDoorMask = resortMask == UINT32_MAX ? 0 : resortMask;
+      continue;
+    }
     if (AiImproved_NeedsCoreLand(armyAssetId) &&
         !AiImproved_InCoreLand(factionIndex,wideCell->worldX,wideCell->worldY)) continue;
     if (AiImproved_InGatheringPlace(factionIndex,wideCell->worldX,wideCell->worldY,0)) continue;
@@ -2276,9 +2769,7 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
         !AiConstruction_KeepsUnitsFree(armyAssetId,wideCell->worldX,wideCell->worldY) ||
         !AiConstruction_KeepsDepositsFree(armyAssetId,wideCell->worldX,wideCell->worldY,1)) continue;
     if (buildDuringAlarm && AiImproved_AlarmKeepsCellFree(factionIndex,wideCell->worldX,wideCell->worldY)) continue;
-    if (!ArmyPlacement_CanPlaceAssetAtFieldPoint(1,0,(uint32_t)(uint16_t)wideCell->triangle0NormalAngles,
-                                                 wideCell->worldY,wideCell->worldX,armyAssetId,factionIndex,
-                                                 worldRuntime,nullptr)) continue;
+    if (!AiConstruction_CanPlaceOnCell(wideCell,armyAssetId,factionIndex,worldRuntime)) continue;
     if (AiConstruction_RingFallsApart((uint32_t)(radiusMetric + Q12_ONE),wideCell->worldX,wideCell->worldY)) continue;
     uint32_t doorMask = 0;
     if (!AiConstruction_KeepsWayOut(armyAssetId,factionIndex,wideCell->worldX,wideCell->worldY,false,&doorMask)) continue;
@@ -2287,12 +2778,17 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
     wideBestDoorMask = doorMask;
   }
   if (wideBest != nullptr) {
-    AiImproved_Log("Partei %d: ARM %u passt auf keinen Platz der Liste, weitere Suche findet %d/%d",factionIndex,
-                   (unsigned)armyAssetId,wideBest->worldX / Q12_ONE,wideBest->worldY / Q12_ONE);
+    AiImproved_Log(lastResort ? "Partei %d: ARM %u wartet seit 4 Minuten auf einen Platz und wird dringend gebraucht, "
+                                "Notplatz %d/%d" :
+                                "Partei %d: ARM %u passt auf keinen Platz der Liste, weitere Suche findet %d/%d",
+                   factionIndex,(unsigned)armyAssetId,wideBest->worldX / Q12_ONE,wideBest->worldY / Q12_ONE);
     g_AiConstructionDoorHeadingMask = wideBestDoorMask;
     AiConstruction_StrictPlaceFound(factionIndex,armyAssetId);
     AiConstructionPlanner_CreatePlacedAsset(wideBest,armyAssetId,factionIndex,worldRuntime);
     g_AiConstructionDoorHeadingMask = 0;
+  }
+  else if (lastResort) {
+    AiConstruction_MakeRoomForVital(armyAssetId,factionIndex,worldRuntime);
   }
 }
 

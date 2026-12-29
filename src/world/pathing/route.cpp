@@ -19,6 +19,7 @@
 #include <thandor/world/pathing/own_search.h>
 #include <thandor/gameplay/army/lookahead.h>
 #include <cassert>
+#include <vector>
 
 /* EntityPathing_UpdateRouteSegment reads a GameEntityRuntime through its ownership-prefix view (step 13 X7b:
    ModelView_Cast between the two instead of C-style casts; only this file converts between them). */
@@ -71,6 +72,51 @@ static WorldPositionXY GridScratch_CellCenterWorldPosition(FieldGridCellCoordina
   worldPosition.worldXQ12 = (int)((uint64_t)wideProductX >> 32) << 19 | (uint32_t)wideProductX >> 13;
   worldPosition.worldYQ12 = (int)((uint64_t)wideProductY >> 32) << 20 | (uint32_t)wideProductY >> 12;
   return worldPosition;
+}
+
+static std::vector<uint32_t> s_liftedDistanceBands; /* the bands of every cell while PathingWithoutOwnUnits is active */
+
+bool PathingWithoutOwnUnits::Lift(const GameEntityRuntime *mover,int factionIndex,WorldRuntimeContext *worldRuntime)
+{
+  if (lifted || worldRuntime == nullptr || g_GridScratchPrimary == nullptr || !AiImproved_IsActive() ||
+      AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY || !AiImproved_ComputerPlaysFaction(factionIndex)) {
+    return false;
+  }
+  const size_t cells = (size_t)g_GridScratchWidth * g_GridScratchHeight;
+  uint32_t *bits = GridScratchCell_StateMaskBits(g_GridScratchPrimary);
+  s_liftedDistanceBands.resize(cells);
+  for (size_t cell = 0; cell < cells; cell++) {
+    s_liftedDistanceBands[cell] = bits[cell * 2] & GRID_SCRATCH_DISTANCE_BANDS;
+    bits[cell * 2] &= ~GRID_SCRATCH_DISTANCE_BANDS;
+  }
+  for (WorldOwnerListNode *node = worldRuntime->ownerListHead; node != nullptr; node = node->nextNode) {
+    if (node->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) continue;
+    GameEntityRuntime *entity = WorldOwnerNode_EntityRuntime(node);
+    if (entity == mover) continue;
+    ModelDefinition *definition = entity->common.ownership.modelDefinition();
+    ArmyRuntimeSlot *army = entity->common.ownership.linkedArmyRuntime();
+    if (definition->accelerationPerTick != 0 && army != nullptr && (int)army->factionIndex == factionIndex &&
+        !Any(army->movementStateFlags & ARMY_MOVEMENT_LOCKED)) continue;
+    g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.gridInfluenceAdd[definition->runtimeClassId](entity);
+  }
+  lifted = true;
+  return true;
+}
+
+void PathingWithoutOwnUnits::Restore()
+{
+  if (!lifted) {
+    return;
+  }
+  lifted = false;
+  const size_t cells = (size_t)g_GridScratchWidth * g_GridScratchHeight;
+  if (g_GridScratchPrimary == nullptr || s_liftedDistanceBands.size() != cells) {
+    return;
+  }
+  uint32_t *bits = GridScratchCell_StateMaskBits(g_GridScratchPrimary);
+  for (size_t cell = 0; cell < cells; cell++) {
+    bits[cell * 2] = (bits[cell * 2] & ~GRID_SCRATCH_DISTANCE_BANDS) | s_liftedDistanceBands[cell];
+  }
 }
 
 /* Plans a move of routeEntityRuntime towards the target world point on the scratch grid. The influence of the
@@ -127,6 +173,7 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
   ArmyRuntimeSlot *armyRuntime;
   GameEntityRuntime *overlappedEntity;
   ModelRuntimeNode *entityModelNode;
+  PathingWithoutOwnUnits withoutOwnUnits;
 
   /* Not in the original: without scratch grids (released at the end of a session, while the end movie still
      dispatches input) there is nothing to plan on; the target is returned as both points and no route is built. */
@@ -271,13 +318,29 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
       /* from here on routeScratchCell points at the row above the start cell */
       routeScratchCell = routeScratchCell - scratchWidth;
       /* start cell and all six neighbours unreached: the start is cut off from the target */
-      if ((GRID_PATH_COST_MAX_REACHED < routeScratchCell[scratchWidth].pathCost) &&
-          (GRID_PATH_COST_MAX_REACHED < routeScratchCell->pathCost) &&
-          (GRID_PATH_COST_MAX_REACHED < routeScratchCell[1].pathCost) &&
-          (GRID_PATH_COST_MAX_REACHED < routeScratchCell[scratchWidth - 1].pathCost) &&
-          (GRID_PATH_COST_MAX_REACHED < routeScratchCell[scratchWidth + 1].pathCost) &&
-          (GRID_PATH_COST_MAX_REACHED < routeScratchCell[scratchWidth * 2 - 1].pathCost) &&
-          (GRID_PATH_COST_MAX_REACHED < routeScratchCell[scratchWidth * 2].pathCost)) {
+      const auto startCutOff = [&]() {
+        return (GRID_PATH_COST_MAX_REACHED < routeScratchCell[scratchWidth].pathCost) &&
+               (GRID_PATH_COST_MAX_REACHED < routeScratchCell->pathCost) &&
+               (GRID_PATH_COST_MAX_REACHED < routeScratchCell[1].pathCost) &&
+               (GRID_PATH_COST_MAX_REACHED < routeScratchCell[scratchWidth - 1].pathCost) &&
+               (GRID_PATH_COST_MAX_REACHED < routeScratchCell[scratchWidth + 1].pathCost) &&
+               (GRID_PATH_COST_MAX_REACHED < routeScratchCell[scratchWidth * 2 - 1].pathCost) &&
+               (GRID_PATH_COST_MAX_REACHED < routeScratchCell[scratchWidth * 2].pathCost);
+      };
+      bool cutOff = startCutOff();
+      if (cutOff && withoutOwnUnits.Lift(routeEntityRuntime,(int)armyRuntime->factionIndex,worldRuntime)) {
+        /* open-thandor: shut in by its own parked units only? */
+        GridScratch_ResetTraversalFlagsAndCosts();
+        if (OwnSearch_AStarActive()) {
+          OwnSearch_Propagate(routeScratchCell + scratchWidth,targetRow,targetColumn);
+        }
+        else {
+          GridPathCost_PropagateWeightedHexNeighbors
+                    (GridPathCost_PropagationPasses(),routeScratchCell + scratchWidth,targetRow,targetColumn);
+        }
+        cutOff = startCutOff();
+      }
+      if (cutOff) {
         /* retarget to the cell of the start's region nearest to the target and propagate again */
         if (AiImproved_PathLogBlocked()) {
           AiImproved_LogPath("Partei %d: Ziel %d/%d von %d/%d aus nicht erreichbar, sucht Ersatzziel",
@@ -348,6 +411,7 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
                        startRelocated ? " (Start blockiert)" : "");
   }
   OwnSearch_ReleaseClosedWalls();
+  withoutOwnUnits.Restore();
   targetWorldYQ12 = fallbackWorldPosition.worldYQ12;
   targetWorldXQ12 = fallbackWorldPosition.worldXQ12;
   if (Pathing_Improved()) {

@@ -51,6 +51,8 @@ inline constexpr int AI_IMPROVED_LEVEL_ORIGINAL = 0;
 inline constexpr int AI_IMPROVED_LEVEL_ORIGINAL_HARD = 1;
 inline constexpr int AI_IMPROVED_LEVEL_FIRST_IMPROVED = 2;
 inline constexpr int AI_IMPROVED_LEVEL_HELL = 7;
+/* from here on the AI uses every producer each round and every deposit it can reach (Jan, 29.12.2026: level 5 too weak) */
+inline constexpr int AI_IMPROVED_LEVEL_FULL_ECONOMY = 5;
 inline constexpr int AI_IMPROVED_LEVEL_INFERNO = 8;
 inline constexpr int AI_IMPROVED_LEVEL_APOCALYPSE = 9;
 inline constexpr int AI_IMPROVED_LEVEL_TWILIGHT = 10; /* "Goetterdaemmerung" */
@@ -1031,6 +1033,8 @@ uint32_t AiImproved_OtherTechnologyScore(uint32_t baseCandidateScore);
    the armed ground units and gliders among them take position on a ring around a guard post at the edge of the
    base facing the threat (AiImproved_NearestThreat: only what the faction has seen), up to 8 world units from the
    headquarters, instead of standing in a clump in the middle of the base. */
+/* Levels 5 and up: a unit on the move that has no task but its place at home, fit for an attack. */
+bool AiImproved_UnitOnlyAtHome(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *army);
 void AiImproved_PositionIdleDefenders(ArmyRuntimeSlot **collectedArmies,uint32_t collectedCount);
 
 /* Improved AI: a group attack leaves in waves, light units first. The original sends the whole group at once; a

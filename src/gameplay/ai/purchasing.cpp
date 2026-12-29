@@ -22,18 +22,18 @@ const AiArmyScoreWeights g_AiArmyCandidateScoreWeightsVariantC15 = {
     .baseScore = -4096};
 
 static uint32_t g_AiPurchaseAppliedArmyClassMask = 0;
-/* AI levels 8 to 10: how many purchases of this round took a producer of each class bit */
+/* AI levels 5 to 10: how many purchases of this round took a producer of each class bit */
 static uint32_t s_AiPurchaseAppliedPerClassBit[8];
 static constexpr uint32_t AI_PURCHASE_PRODUCER_BITS =
     ARMY_ASSET_FLAGS_BUILT_BY_FACTORY | ARMY_ASSET_FLAG_BUILT_BY_CLASS11 | ARMY_ASSET_FLAG_BUILT_AT_AIRCRAFT_PAD;
 
-/* AI levels 8 to 10: a purchase takes one producer, not every object that shares a flag with it. The original compares
+/* AI levels 5 to 10: a purchase takes one producer, not every object that shares a flag with it. The original compares
    the whole flag word, and bit 0 (the object may be bought by the AI for its army) is the same for units, towers and
    walls: a wall piece of the headquarters kept every factory from its unit in that round (Mittelpunkt, level 9, run of
    29.12.2026: 4250 Xenite, one unit after nine minutes beside an idle factory). */
 static bool AiPurchase_ProducersPerRound()
 {
-  return AiImproved_Level() > AI_IMPROVED_LEVEL_HELL;
+  return AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY;
 }
 
 static uint32_t AiPurchase_ProducersTaken(uint32_t producerClassMask)

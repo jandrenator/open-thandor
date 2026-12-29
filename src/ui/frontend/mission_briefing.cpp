@@ -53,7 +53,7 @@ static uint16_t s_FrontendLevelSliderText[64];
 
 static void FrontendLevelSlider_WriteText(int level)
 {
-  static const char *const names[AI_IMPROVED_LEVEL_MAXIMUM + 1] = {"Original","Original+","leicht","normal","schwer","sehr schwer","extrem",
+  static const char *const names[AI_IMPROVED_LEVEL_MAXIMUM + 1] = {"Original","Original+","Zahm","Angriffslustig","Gef\xe4hrlich","Gnadenlos","\xdc""berm\xe4""chtig",
                                        "H\xf6lle","Inferno","Apokalypse","G\xf6tterd\xe4mmerung"};
   char line[64];
   snprintf(line,sizeof line,"Computergegner: Stufe %d - %s",level,names[level < 0 ? 0 : level > AI_IMPROVED_LEVEL_MAXIMUM ? AI_IMPROVED_LEVEL_MAXIMUM : level]);

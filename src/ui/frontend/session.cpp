@@ -5,6 +5,7 @@
  * Reverse engineering by idkFoxes 2026
  */
 
+#include "thandor/gameplay/ai/improved.h"
 #include <thandor/core/bytes.h>
 #include <thandor/ui/frontend/session.h>
 #include <algorithm>
@@ -502,9 +503,10 @@ void FrontendSession_ApplyGameSpeedAndReturnToMainPage
   frontendRoot = g_FrontendRootNode;
   Movie_Close();
   /* percent * 256 / 100 */
-  /* own edition v18h: a slider that holds the AI level (0..7, FrontendLevelSlider_Prepare) leaves the original's
+  /* own edition v18h: a slider that holds the AI level (0..10, FrontendLevelSlider_Prepare) leaves the original's
      extraction at 100 % */
-  const uint32_t extractionPercent = (frontendRoot->gameSpeedSlider.maximumValue == 7 || frontendRoot->gameSpeedSlider.maximumValue == 1) ? 100u
+  const uint32_t extractionPercent = (frontendRoot->gameSpeedSlider.maximumValue == AI_IMPROVED_LEVEL_MAXIMUM ||
+                                      frontendRoot->gameSpeedSlider.maximumValue == 1) ? 100u
                                      : (uint32_t)frontendRoot->gameSpeedSlider.value;
   g_GameFactionRuntimeImage.tail.gameSpeedQ8 =
        (uint32_t)(extractionPercent * FRONTEND_GAME_SPEED_PERCENT_TO_Q8_Q16) >> 16;

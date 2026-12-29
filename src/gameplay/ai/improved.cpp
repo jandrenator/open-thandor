@@ -385,11 +385,11 @@ static constexpr uint32_t AI_IMPROVED_TOWERS_UNLIMITED = 1000; /* above AI_WORKS
 static const AiImprovedLevelParameters g_AiImprovedLevelParameters[AI_IMPROVED_LEVEL_MAXIMUM + 1] = {
     /* 0 */ {11, 2, 100, 0, 0, 0, 100, "Original-KI"},
     /* 1 */ {11, 2, 100, 20, 0, 0, 100, "Original-KI"},
-    /* 2 */ {16, 3, 80, 60, 12, 5, 100, "leicht"},
-    /* 3 */ {26, 4, 100, 60, 16, 7, 100, "normal"},
-    /* 4 */ {36, 6, 130, 60, 20, 9, 100, "schwer"},
-    /* 5 */ {51, 8, 160, 30, 24, 11, 100, "sehr schwer"},
-    /* 6 */ {51, 8, 180, 30, 26, 13, 130, "extrem"},
+    /* 2 */ {16, 3, 80, 60, 12, 5, 100, "Zahm"},
+    /* 3 */ {26, 4, 100, 60, 16, 7, 100, "Angriffslustig"},
+    /* 4 */ {36, 6, 130, 60, 20, 9, 100, "Gefaehrlich"},
+    /* 5 */ {51, 8, 160, 30, 24, 11, 100, "Gnadenlos"},
+    /* 6 */ {51, 8, 180, 30, 26, 13, 130, "Uebermaechtig"},
     /* 7 */ {AI_WORKSPACE01_CAPACITY, 12, 200, 10, 28, 15, 200, "Hoelle"},
     /* Jan's wish of 29.12.2026, levels above Hell. 8: every limit of Hell doubled, research up to stage I given.
        9: all research given, no tower limit, no lack of Energy, never a grace period, no bonus for the player. */
@@ -5147,8 +5147,12 @@ void AiImproved_KeepGatheringPlace(FactionRuntimeIndex factionIndex)
   bool stillWaiting = false;
   for (uint32_t i = 0; i < g_AiWorkspace04Count; i++) {
     const uint32_t id = (uint32_t)g_AiWorkspace04RequestedAssets[i].armyAssetId;
-    if (!AiImproved_IsEnergyConsumerBuilding(id)) continue;
-    if (first == 0) first = id;
+    /* Levels 5 and up: a power plant waits as well, and first of all: without it no factory is bought, so none ever
+       waited and the place stayed (Lucas 03, faction 5: 59 of 99 sites in the circle, one power plant all game) */
+    const bool powerPlant = id == (uint32_t)ARM_0310_BUILDING_MDL0305 &&
+                            AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY;
+    if (!powerPlant && !AiImproved_IsEnergyConsumerBuilding(id)) continue;
+    if (first == 0 || powerPlant) first = id;
     stillWaiting = stillWaiting || id == place.waitAsset;
   }
   if (!stillWaiting) {
@@ -5156,13 +5160,14 @@ void AiImproved_KeepGatheringPlace(FactionRuntimeIndex factionIndex)
     place.waitTick = now == 0 ? 1 : now;
     return;
   }
-  if (AiImproved_TicksSince(now,place.waitTick) < (int32_t)(240 * AI_IMPROVED_TICKS_PER_SECOND) ||
+  const int32_t patience = place.waitAsset == (uint32_t)ARM_0310_BUILDING_MDL0305 ? 90 : 240;
+  if (AiImproved_TicksSince(now,place.waitTick) < patience * (int32_t)AI_IMPROVED_TICKS_PER_SECOND ||
       g_AiImprovedGatheringLargeBlockedBy[factionIndex] == 0) {
     return;
   }
-  AiImproved_Log("Partei %d: Sammelplatz bei %d/%d aufgegeben: ARM %u findet seit 4 Minuten keinen Platz, der "
+  AiImproved_Log("Partei %d: Sammelplatz bei %d/%d aufgegeben: ARM %u findet seit %d Sekunden keinen Platz, der "
                  "Sammelplatz nimmt %u Plaetze fuer grosse Gebaeude",(int)factionIndex,(int)(place.x / Q12_ONE),
-                 (int)(place.y / Q12_ONE),place.waitAsset,g_AiImprovedGatheringLargeBlockedBy[factionIndex]);
+                 (int)(place.y / Q12_ONE),place.waitAsset,(int)patience,g_AiImprovedGatheringLargeBlockedBy[factionIndex]);
   place.found = false;
   place.givenUp = true;
   place.givenUpTick = now == 0 ? 1 : now;
@@ -6309,6 +6314,7 @@ static bool AiImproved_MoverCanReach(ArmyRuntimeSlot *mover,Q12 targetX,Q12 targ
                            GRID_SCRATCH_TERRAIN_CLASS_BIT24 << ((uint8_t)definition->terrainTraversalClass & 31);
 
   bool reachable = true;
+  PathingWithoutOwnUnits withoutOwnUnits;
   FieldGridCellCoordinate nearestRow;
   FieldGridCellCoordinate nearestColumn;
   if (GridPathCost_RelocateFromBlockedCell(startRow,startColumn,&nearestRow,&nearestColumn)) {
@@ -6333,6 +6339,12 @@ static bool AiImproved_MoverCanReach(ArmyRuntimeSlot *mover,Q12 targetX,Q12 targ
           (GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth + 1].pathCost) &&
           (GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth * 2 - 1].pathCost) &&
           (GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth * 2].pathCost)) {
+        /* from level 5 on: the own parked units do not count, as in the real route (PathingWithoutOwnUnits) */
+        if (withoutOwnUnits.Lift(entity,(int)mover->factionIndex,
+                                 g_InGameRuntimeRoot != nullptr ? &g_InGameRuntimeRoot->worldRuntime : nullptr)) {
+          GridScratch_ResetTraversalFlagsAndCosts();
+          GridPathCost_PropagateWeightedHexNeighbors(GridPathCost_PropagationPasses(),startCell,targetRow,targetColumn);
+        }
         /* cut off: the real route would end at the cell of the start's region nearest to the target */
         FieldGridCellCoordinate reachableRow;
         FieldGridCellCoordinate reachableColumn;
@@ -6349,6 +6361,7 @@ static bool AiImproved_MoverCanReach(ArmyRuntimeSlot *mover,Q12 targetX,Q12 targ
     }
   }
 restore:
+  withoutOwnUnits.Restore();
   g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.gridInfluenceAdd[classId](entity);
   g_GridPathEntityClassMask = savedEntityMask;
   g_GridPathBlockingMask = savedBlockingMask;
@@ -6495,6 +6508,22 @@ static bool AiImproved_IsGuardUnit(ArmyRuntimeSlot *army)
     return false;
   }
   return AiImproved_ArmyArmed(army);
+}
+bool AiImproved_UnitOnlyAtHome(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *army)
+{
+  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY || !AiImproved_IsAiFaction(factionIndex) ||
+      g_GameFactionRuntimeImage.records[factionIndex].primaryAnchorCooldown != 0 || /* an alarm: they are needed here */
+      army == nullptr || army->modelNodeRuntime == nullptr || army->assignedTargetArmyRuntime != 0 ||
+      Any(army->movementStateFlags & ARMY_MOVEMENT_LOCKED) || !AiImproved_IsGuardUnit(army) ||
+      !AiImproved_UnitReadyForAttack(army)) {
+    return false;
+  }
+  AiImproved_ReleaseStaleGroupAssignment(army);
+  if (Any(army->aiUnitFlags & AI_UNIT_STATE94_GROUP_ASSIGNED)) {
+    return false;
+  }
+  const AiImprovedUnitMemory *memory = AiImproved_UnitMemory(army);
+  return memory != nullptr && memory->guardPlacePlusOne != 0;
 }
 /* A unit sent to its post gets no new order for a minute (it is on its way); one that then stands still for 10 s
    short of it (a building or a slope takes the place) keeps where it stands until the post moves. */
@@ -8068,7 +8097,7 @@ void AiImproved_AddPioneerExtractorCandidate(uint32_t baseWeight,PckArmyAssetIdC
      walls and the heavy factory (run w_quellen of 16.11.2026: faction 3 from minute 7 to the end with one mine).
      v17g (the user's wish of 16.11.2026): the second pump the same way at once, also with a full Tritium store - the
      store grows with more tanks (AiStructureCandidate_AddResourceStorage). */
-  if (AiImproved_IsActive() && (standing == 1 || (standing > 1 && AiImproved_Level() > AI_IMPROVED_LEVEL_HELL)) &&
+  if (AiImproved_IsActive() && (standing == 1 || (standing > 1 && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY)) &&
       g_AiKnowledgeData != nullptr && !AiImproved_DefenceMode(factionIndex)) {
     weight = (g_AiKnowledgeData->parameters).specialSite14aBaseWeight + 1;
   }
@@ -8189,7 +8218,7 @@ void AiImproved_BoostPioneerForFarDeposit(FactionRuntimeIndex factionIndex,World
   uint32_t now = AiImproved_GameTicks();
   if (memory->pioneerBoostTick != 0 &&
       AiImproved_TicksSince(now,memory->pioneerBoostTick) <
-        (int32_t)(AiImproved_Level() > AI_IMPROVED_LEVEL_HELL ? 60 * AI_IMPROVED_TICKS_PER_SECOND :
+        (int32_t)(AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY ? 60 * AI_IMPROVED_TICKS_PER_SECOND :
                                                                  AI_IMPROVED_PIONEER_BOOST_TICKS)) {
     return;
   }
@@ -8199,7 +8228,7 @@ void AiImproved_BoostPioneerForFarDeposit(FactionRuntimeIndex factionIndex,World
   const bool economyStands = AiPrimaryWorkspace_HasEntryById(ARM_0330_BUILDING_MDL0303) &&
                              AiPrimaryWorkspace_HasEntryById(ARM_0332_BUILDING_MDL0302) &&
                              AiPrimaryWorkspace_HasEntryById(ARM_0301_BUILDING_MDL0318) &&
-                             now >= (AiImproved_Level() > AI_IMPROVED_LEVEL_HELL ? 3u : 6u) * 60 * AI_IMPROVED_TICKS_PER_SECOND;
+                             now >= (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY ? 3u : 6u) * 60 * AI_IMPROVED_TICKS_PER_SECOND;
   bool farDeposit = false;
   bool secondDeposit = false;
   Q12 depositX = 0;
@@ -8221,8 +8250,8 @@ void AiImproved_BoostPioneerForFarDeposit(FactionRuntimeIndex factionIndex,World
     /* v17g: a second deposit of a kind (the faction has one mine or one pump) is always the pioneer's - no chain of
        tanks goes there any more (AiImproved_SelectBridgeTarget); a third one is left alone */
     const int standing = AiPrimaryWorkspace_CountAssignedEntriesById(siteEntry->armyAssetId);
-    /* above Hell every free deposit is wanted */
-    if (standing >= 2 && AiImproved_Level() <= AI_IMPROVED_LEVEL_HELL) continue;
+    /* from level 5 on every free deposit is wanted */
+    if (standing >= 2 && AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY) continue;
     if (standing >= 1) {
       if (!economyStands) continue;
       if (AiHostileWorkspace_GetNearestVisibleHostileDistance(siteCell->worldY,siteCell->worldX) <
@@ -8941,9 +8970,9 @@ void AiImproved_BalanceResourceCandidates(FactionRuntimeIndex factionIndex)
   else if (!energyShort || tritiumStarved) {
     factionMemory->powerWithoutPumpLogged = 0;
   }
-  /* level 8: while Energy is short the money goes to the power plant, not into research (Mittelpunkt, faction 4: the
+  /* levels 5 to 8: while Energy is short the money goes to the power plant, not into research (Mittelpunkt, faction 4: the
      light factory stood without Energy for three minutes beside two researches) */
-  if (energyShort && !tritiumStarved && AiImproved_Level() > AI_IMPROVED_LEVEL_HELL &&
+  if (energyShort && !tritiumStarved && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY &&
       record->primaryAnchorCooldown == 0) {
     for (uint32_t i = 0; i < g_AiCandidateWorkspaceEntryCount;) {
       AiCandidateWorkspaceEntry *entry = &g_AiWorkspace13Candidates[i];
@@ -9106,10 +9135,10 @@ void AiImproved_BalanceResourceCandidates(FactionRuntimeIndex factionIndex)
       if (!AiImproved_RaiseCandidateTo(ARM_0301_BUILDING_MDL0318,factoryScore)) {
         AiCandidateWorkspace_AddOrAccumulateWeightedEntry(ARM_0301_BUILDING_MDL0318,(uint32_t)factoryScore,1);
       }
-      /* levels 8 and 9: with the research given the list is full of dear buildings from the first round on, which
+      /* levels 5 to 9: with the research given the list is full of dear buildings from the first round on, which
          lifted the factory above the mine; it then took the money or even the mine's place, and two of four factions
          had no mine after ten minutes (Mittelpunkt, run of 29.12.2026). The first mine stays first, as in Hell. */
-      if (mines == 0 && AiImproved_Level() > AI_IMPROVED_LEVEL_HELL && !AiImproved_EndlessResources(factionIndex) &&
+      if (mines == 0 && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY && !AiImproved_EndlessResources(factionIndex) &&
           factoryScore < INT32_MAX / AI_CANDIDATE_SCORE_ONE - 2) {
         for (uint32_t i = 0; i < g_AiCandidateWorkspaceEntryCount; i++) { /* its entry may already stand higher */
           const AiCandidateWorkspaceEntry &own = g_AiWorkspace13Candidates[i];
@@ -9220,8 +9249,8 @@ void AiImproved_BalanceResourceCandidates(FactionRuntimeIndex factionIndex)
       AiCandidateWorkspaceEntry probe;
       probe.weightedScoreAndKind = 1;
       probe.entityIdAndMultiplicity = (uint32_t)ARM_0330_BUILDING_MDL0303;
-      /* levels 8 and 9: a mine already paid that waits for its place needs no second price */
-      const bool minePaid = AiImproved_Level() > AI_IMPROVED_LEVEL_HELL &&
+      /* levels 5 to 9: a mine already paid that waits for its place needs no second price */
+      const bool minePaid = AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY &&
                             AiPrimaryWorkspace_HasUnassignedEntryById(ARM_0330_BUILDING_MDL0303);
       uint32_t reserve = minePaid ? 0 : (uint32_t)AiCandidateWorkspace_GetEntryXeniteCost(&probe);
       probe.entityIdAndMultiplicity = (uint32_t)ARM_0333_BUILDING_MDL0307;
@@ -9596,6 +9625,23 @@ void AiImproved_AddReserveBaseCandidates(FactionRuntimeIndex factionIndex)
   const GameFactionRuntimeRecord *record = &g_GameFactionRuntimeImage.records[factionIndex];
   const bool pumpStands = AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0332_BUILDING_MDL0302) != 0;
   const bool powerPlantUseful = pumpStands || (int32_t)record->tritiumCurrentQ4 > 0;
+  /* from level 5 on the light and the first heavy factory come before it: in Jan's game of 29.12.2026 (Lucas 03,
+     level 5) two factions paid the 2500 Xenite in their fourth minute, had no factory and never placed it */
+  bool factoriesFirst = false;
+  if (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY && !AiImproved_EndlessResources(factionIndex) &&
+      AiImproved_GameTicks() < 20u * 60 * AI_IMPROVED_TICKS_PER_SECOND) {
+    const bool lightMissing = AiImproved_BuildingEnabled(ARM_0301_BUILDING_MDL0318) &&
+        AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0301_BUILDING_MDL0318) == 0;
+    bool heavyEnabled = false;
+    bool heavyStands = false;
+    for (PckArmyAssetIdCatalog heavy : {ARM_0302_BUILDING_MDL0300,ARM_0303_BUILDING_MDL0316,ARM_0304_BUILDING_MDL0324}) {
+      heavyEnabled = heavyEnabled || AiImproved_BuildingEnabled(heavy);
+      heavyStands = heavyStands || AiPrimaryWorkspace_CountAssignedEntriesById(heavy) != 0;
+    }
+    if (lightMissing || (heavyEnabled && !heavyStands)) {
+      factoriesFirst = true;
+    }
+  }
   const bool headquartersAllowed = pumpStands || AiImproved_EndlessResources(factionIndex) ||
                                    !AiImproved_BuildingEnabled(ARM_0332_BUILDING_MDL0302);
   /* a second power plant (one at a time) */
@@ -9621,7 +9667,7 @@ void AiImproved_AddReserveBaseCandidates(FactionRuntimeIndex factionIndex)
      it the towers and power plants above it took the money round after round - "ARM 300 (2500 Xenit) zu teuer,
      spart" closed every purchase round from minute 7 to minute 16 of the level-7 run of 11.11.2026, and no unit was
      bought in that time. Now it is bought in the first round that has the money and is absent from all others. */
-  const bool headquartersWanted =
+  const bool headquartersWanted = !factoriesFirst &&
        AiImproved_BuildingEnabled(ARM_0300_BUILDING_MDL0301) && g_AiWorkspaceOwnedAsset300Runtime != nullptr &&
        AiImproved_CountOwnBuildings(ARM_0300_BUILDING_MDL0301,&headquartersWaiting) < 2 && !headquartersWaiting &&
        AiImproved_StoreCanHold(factionIndex,headquartersCost) && record->xeniteCurrentQ4 >= headquartersCost;
@@ -10180,8 +10226,8 @@ bool AiImproved_WallsAllowed(FactionRuntimeIndex factionIndex)
       g_AiWorkspaceOwnedAsset300Runtime == nullptr || !AiImproved_Module(AI_MODULE_WALLS)) {
     return false;
   }
-  /* levels 8 to 10: units and heavy factories first, the wall pieces took the headquarters' time */
-  if (AiImproved_Level() > AI_IMPROVED_LEVEL_HELL && g_AiWorkspace01Count < 6) {
+  /* levels 5 to 10: units and heavy factories first, the wall pieces took the headquarters' time */
+  if (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY && g_AiWorkspace01Count < 6) {
     return false;
   }
   return AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0330_BUILDING_MDL0303) > 0 &&

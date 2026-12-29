@@ -16,6 +16,11 @@
 
 uint32_t g_AiCollectedEntityCount = 0;
 
+/* AI levels 5 and up: units of this pass that are only driving about at home (AiImproved_UnitOnlyAtHome). They join an
+   attack group that is short of units, see AiUnitGroup_AssignCollectedEntitiesToBestTarget. */
+ArmyRuntimeSlot *g_AiHomeArmies[AI_WORKSPACE14_CAPACITY];
+uint32_t g_AiHomeArmyCount = 0;
+
 /* The movement orders take the army slot through their ArmyMovementRuntime view (the same record: entity/model
    references, faction and movement state at the slot's offsets). */
 static ArmyMovementRuntime *AiUnit_MovementView(ArmyRuntimeSlot *armyRuntime)
@@ -43,6 +48,7 @@ void AiUnitBehavior_UpdateOwnUnits(FactionRuntimeIndex factionIndex,WorldRuntime
   GameEntityRuntime *slotEntityRuntime;
 
   g_AiCollectedEntityCount = 0;
+  g_AiHomeArmyCount = 0;
   workspaceEntriesRemaining = g_AiWorkspace01Count;
   workspaceEntryCursor = g_AiWorkspace01Units;
   for (; workspaceEntriesRemaining != 0; workspaceEntriesRemaining--, workspaceEntryCursor++) {
@@ -107,6 +113,10 @@ void AiUnitBehavior_UpdateOwnUnits(FactionRuntimeIndex factionIndex,WorldRuntime
     if ((slotEntityRuntime->common.commandFlags &
          ToBits(ARMY_MOVEMENT_ACTIVE | ARMY_MOVEMENT_LOCKED | ARMY_MOVEMENT_ROUTE_POINT_REACHED)) != 0) {
       if ((slotEntityRuntime->common.commandFlags & ToBits(ARMY_MOVEMENT_LOCKED)) != 0) continue;
+      ArmyRuntimeSlot *busyArmy = unitModelRuntime->ownerArmyRuntimeOrSavedOffset.armyRuntime;
+      if (g_AiHomeArmyCount < AI_WORKSPACE14_CAPACITY && AiImproved_UnitOnlyAtHome(factionIndex,busyArmy)) {
+        g_AiHomeArmies[g_AiHomeArmyCount++] = busyArmy;
+      }
       /* Busy entities only get a behavior update when their cooldown runs out (or was already negative,
          which the increment below undoes). */
       behaviorCooldownTicks = &slotEntityRuntime->common.aiCommandCooldownTicks;
