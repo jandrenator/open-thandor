@@ -6838,8 +6838,27 @@ static bool AiImproved_TowerRoomGone()
          (AiImproved_ArmySlotsTight() || g_AiWorkspace00Count + 24 >= AiImproved_StructureListCapacity());
 }
 
+/* Levels 8 to 10: a third of the planned faction's units stand in a jam. Its base is full then; more units would only
+   close the last lanes (Das Wrack, level 8, faction 2: 63 of 98 units stood between its factories). */
+static bool AiImproved_BaseJammed()
+{
+  uint32_t jammed = 0;
+  for (uint32_t i = 0; i < g_AiWorkspace01Count; i++) {
+    ModelRuntimeSlot *model = g_AiWorkspace01Units[i].modelRuntime;
+    ArmyRuntimeSlot *army = model != nullptr ? model->ownerArmyRuntimeOrSavedOffset.armyRuntime : nullptr;
+    if (army == nullptr || !Any(army->movementStateFlags & ARMY_MOVEMENT_ACTIVE) || AiImproved_ArmyFighting(army)) continue;
+    if (AiImproved_TicksStandingStill(army) >= (int32_t)AI_IMPROVED_STUCK_TICKS) jammed++;
+  }
+  return jammed * 3 > g_AiWorkspace01Count;
+}
+
 uint32_t AiImproved_ArmyUnitLimit()
 {
+  if (AiImproved_Level() > AI_IMPROVED_LEVEL_HELL &&
+      g_AiWorkspace01Count >= g_AiImprovedLevelParameters[AI_IMPROVED_LEVEL_HELL].armyUnitLimit &&
+      AiImproved_BaseJammed()) {
+    return g_AiImprovedLevelParameters[AI_IMPROVED_LEVEL_HELL].armyUnitLimit;
+  }
   if (AiImproved_Level() > AI_IMPROVED_LEVEL_HELL && (AiImproved_ArmySlotsTight() || AiImproved_AllArmiesLarge())) {
     return g_AiImprovedLevelParameters[AI_IMPROVED_LEVEL_HELL].armyUnitLimit;
   }
