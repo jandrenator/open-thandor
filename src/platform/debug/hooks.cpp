@@ -278,6 +278,7 @@ void DebugHook_SessionFrameEnd()
   DebugProfile_FrameEnd();
   DebugCampaign_AutoWinTick();
   DebugCampaign_AutoLoseTick();
+  DebugCampaign_MissionResultTick();
   AiGhost_FrameEnd();
 }
 

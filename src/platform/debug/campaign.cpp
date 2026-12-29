@@ -359,6 +359,30 @@ void DebugCampaign_LogLevelStart()
   Thandor_Log("level start: campaign level id %d has no record",campaign->currentLevelId);
 }
 
+/* Port-only test aid for unattended mission runs: OPEN_THANDOR_MISSION_RESULT=<game minutes> logs how the mission
+   ended ("mission result: won|lost|open ...", open = still running after that many minutes of game time) and ends
+   the process. Called once per frame by InGameRuntime_RunSessionUntilExit. */
+void DebugCampaign_MissionResultTick()
+{
+  static const char *const value = getenv("OPEN_THANDOR_MISSION_RESULT");
+  if (value == nullptr || g_InGameRuntimeRoot == nullptr) {
+    return;
+  }
+  const unsigned seconds = g_GameFactionRuntimeImage.tail.simulationTick / 20;
+  const char *result = nullptr;
+  if (Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_END_MOVIE_PENDING)) {
+    result = g_EndMovieVariantIndex != 0 ? "won" : "lost";
+  }
+  else if (seconds >= (unsigned)atoi(value) * 60u) {
+    result = "open";
+  }
+  if (result != nullptr) {
+    Thandor_Log("mission result: %s at %u:%02u, end selection %u",result,seconds / 60,seconds % 60,
+                (unsigned)g_EndMovieSelectionIndex);
+    ExitProcess(0);
+  }
+}
+
 /* Port-only test aid for loss and retry tests: OPEN_THANDOR_AUTOLOSE=<seconds> ends the level as lost after that
    many seconds of the session, in the first session of the process only (OPEN_THANDOR_AUTOLOSE_LEVELS=<k>: the
    first k sessions), so a retry level started by the loss runs on. It fires the active end trigger that ends the

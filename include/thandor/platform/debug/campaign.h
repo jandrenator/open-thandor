@@ -26,6 +26,7 @@ void DebugCampaign_AutoWinTick();
 
 /* Once per frame from InGameRuntime_RunSessionUntilExit: OPEN_THANDOR_AUTOLOSE. */
 void DebugCampaign_AutoLoseTick();
+void DebugCampaign_MissionResultTick();
 
 /* OPEN_THANDOR_CAMPAIGN_PROGRESS_DUMP: logs the stored campaign progress; when names the moment for the log. */
 void DebugCampaign_DumpProgress(const char *when);
