@@ -278,7 +278,7 @@ static bool AiConstruction_CanPlaceOnCell(const FieldGridCell *cell,PckArmyAsset
                                               cell->worldX,armyAssetId,factionIndex,worldRuntime,nullptr)) {
     return true;
   }
-  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY) {
+  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_PLACING) {
     return false;
   }
   const ModelDefinition *definition = AiConstruction_AssetDefinition(armyAssetId);
@@ -374,7 +374,7 @@ static bool AiConstruction_KeepsDoorsFree(PckArmyAssetIdCatalog armyAssetId,Q12 
 static bool AiConstruction_DoorFacesVitalSite(FactionRuntimeIndex factionIndex,int ownSlot,Q12 worldX,Q12 worldY,
                                               Q12 doorX,Q12 doorY)
 {
-  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY || factionIndex < 1 || factionIndex > 7) {
+  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_PLACING || factionIndex < 1 || factionIndex > 7) {
     return false;
   }
   const int64_t outX = (int64_t)doorX - worldX;
@@ -395,7 +395,7 @@ static bool AiConstruction_DoorFacesVitalSite(FactionRuntimeIndex factionIndex,i
 /* whether a building stays clear of the places kept for the factories (of every faction) */
 static bool AiConstruction_KeepsVitalSitesFree(PckArmyAssetIdCatalog armyAssetId,Q12 worldX,Q12 worldY)
 {
-  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY) {
+  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_PLACING) {
     return true;
   }
   if (!AiConstruction_KeepsDoorsFree(armyAssetId,worldX,worldY)) {
@@ -634,7 +634,7 @@ static bool g_AiConstructionDoorLenient = false;
 
 static bool AiConstruction_DoorPointOpen(Q12 pointX,Q12 pointY)
 {
-  return !g_AiConstructionDoorLenient && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY ?
+  return !g_AiConstructionDoorLenient && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING ?
              AiBaseReach_PointIsOpen(pointX,pointY) : AiBaseReach_PointHasWayOut(pointX,pointY);
 }
 
@@ -711,7 +711,7 @@ static AiConstructionStrictWait s_AiConstructionStrictWait[8][32];
    reached the last resort (Schluchten der Titanen, faction 1). */
 static int AiConstruction_StrictWaitSlots()
 {
-  return AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY ? 32 : 8;
+  return AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING ? 32 : 8;
 }
 
 static int AiConstruction_DoorClass(PckArmyAssetIdCatalog armyAssetId);
@@ -763,7 +763,7 @@ static int AiConstruction_HeavyFactoriesStanding()
    minutes, faction 5 never placed a heavy factory. */
 static bool AiConstruction_VitalWaitedLong(FactionRuntimeIndex factionIndex,PckArmyAssetIdCatalog armyAssetId)
 {
-  if (AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY) {
+  if (AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_PLACING) {
     return false;
   }
   if (armyAssetId >= ARM_0302_BUILDING_MDL0300 && armyAssetId <= ARM_0304_BUILDING_MDL0324) {
@@ -804,7 +804,7 @@ static bool AiConstruction_WaitedVeryLong(FactionRuntimeIndex factionIndex,PckAr
                                           uint32_t seconds)
 {
   const uint32_t id = (uint32_t)armyAssetId;
-  if (AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY ||
+  if (AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_PLACING ||
       !((id >= (uint32_t)ARM_0301_BUILDING_MDL0318 && id <= (uint32_t)ARM_0306_BUILDING_MDL0310) ||
         armyAssetId == ARM_0310_BUILDING_MDL0305 ||
         (id >= (uint32_t)ARM_0320_BUILDING_MDL0311 && id <= (uint32_t)ARM_0323_BUILDING_MDL0328))) {
@@ -944,7 +944,7 @@ bool AiConstruction_PointInDropShape(Q12 worldX,Q12 worldY,Q12 *outExitX,Q12 *ou
 static uint32_t AiConstruction_PlaceableHeadings(uint32_t mask,PckArmyAssetIdCatalog armyAssetId,
                                                  FactionRuntimeIndex factionIndex,Q12 worldX,Q12 worldY)
 {
-  if (AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY || g_InGameRuntimeRoot == nullptr) {
+  if (AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_PLACING || g_InGameRuntimeRoot == nullptr) {
     return mask;
   }
   for (int step = 0; step < AI_CONSTRUCTION_HEADING_STEPS; step++) {
@@ -1047,7 +1047,7 @@ static bool AiConstruction_KeepsWayOut(PckArmyAssetIdCatalog armyAssetId,Faction
   const bool dropShape = mask != 0 && AiImproved_DropShapeActive();
   const bool wholeShape = dropShape && !AiConstruction_WaitedForStrictPlace(factionIndex,armyAssetId);
   if (dropShape &&
-      (wholeShape || (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY &&
+      (wholeShape || (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING &&
                       !AiConstruction_WaitedVeryLong(factionIndex,armyAssetId,360)))) {
     uint32_t dropMask = 0;
     for (int step = 0; step < AI_CONSTRUCTION_HEADING_STEPS; step++) {
@@ -1246,7 +1246,7 @@ static constexpr int AI_CONSTRUCTION_CLOSE_TESTS = 40;
 
 static void AiConstruction_KeepVitalSites(FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime)
 {
-  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY ||
+  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_PLACING ||
       !AiImproved_IsAiFaction(factionIndex) || factionIndex < 1 || factionIndex > 7 ||
       worldRuntime->fieldGrid == nullptr) {
     return;
@@ -1259,6 +1259,18 @@ static void AiConstruction_KeepVitalSites(FactionRuntimeIndex factionIndex,World
     const bool stands = slot == 2 ? count(ARM_0310_BUILDING_MDL0305) >= 3 : slot == 0 ? count(ARM_0301_BUILDING_MDL0318) != 0 :
         count(ARM_0302_BUILDING_MDL0300) + count(ARM_0303_BUILDING_MDL0316) + count(ARM_0304_BUILDING_MDL0324) >= AiConstruction_HeavyFactoryPlaces();
     if (stands || g_AiWorkspaceOwnedAsset300Runtime == nullptr) {
+      site.radius = 0;
+      site.resume = 0;
+      continue;
+    }
+    /* the first power plant finds no place: it comes before the heavy factory, which gives its place up (Massiver Angriff,
+       faction 5, levels 3 and 4: the light factory stood without energy all game beside the free place) */
+    if (slot == 1 && count(ARM_0310_BUILDING_MDL0305) == 0 && AiPrimaryWorkspace_HasUnassignedEntryById(ARM_0310_BUILDING_MDL0305) &&
+        AiConstruction_WaitedVeryLong(factionIndex,ARM_0310_BUILDING_MDL0305,30)) {
+      if (site.radius != 0) {
+        AiImproved_Log("Partei %d: das erste Kraftwerk findet keinen Platz, der Platz %d/%d der schweren Fabrik wird frei",
+                       (int)factionIndex,site.worldX / Q12_ONE,site.worldY / Q12_ONE);
+      }
       site.radius = 0;
       site.resume = 0;
       continue;
@@ -1324,6 +1336,20 @@ static void AiConstruction_KeepVitalSites(FactionRuntimeIndex factionIndex,World
                      site.worldX / Q12_ONE,site.worldY / Q12_ONE,slot == 0 ? "die erste leichte Fabrik" :
                      slot == 1 ? "die naechste schwere Fabrik" : "das naechste Kraftwerk");
     }
+    else if (slot == 0 && site.radius == 0 && site.resume == 0) {
+      /* nothing left for the first light factory: the places kept for the others go first */
+      for (int other = 1; other < 3; other++) {
+        AiConstructionVitalSite &later = s_AiConstructionVitalSite[factionIndex][other];
+        if (later.radius == 0) continue;
+        AiImproved_Log("Partei %d: die erste leichte Fabrik findet keinen Platz, der freigehaltene Platz %d/%d wird frei",
+                       (int)factionIndex,later.worldX / Q12_ONE,later.worldY / Q12_ONE);
+        later.radius = 0;
+        later.resume = 0;
+        later.searchTick = now;
+        site.searchTick = 0; /* again in the next step */
+        break;
+      }
+    }
   }
 }
 
@@ -1388,7 +1414,12 @@ static bool AiConstruction_PlaceOnVitalSite(PckArmyAssetIdCatalog armyAssetId,Fa
   if (mask == 0 || (mask == UINT32_MAX && !keepsGround)) {
     AiImproved_Log("Partei %d: der freigehaltene Platz %d/%d fuer ARM %u hat keine Ausfahrt mehr, sucht neu",(int)factionIndex,
                    site.worldX / Q12_ONE,site.worldY / Q12_ONE,(unsigned)armyAssetId);
-    site.radius = 0; /* built up: looked for again */
+    site.radius = 0; /* built up: looked for again, at once, before another building takes what is left (Massiver
+                        Angriff, faction 5, level 7: two power plants stood where the light factory still fitted) */
+    if (slot == 0) {
+      site.searchTick = 0;
+      site.resume = 0;
+    }
     return false;
   }
   AiConstruction_StrictPlaceFound(factionIndex,armyAssetId);
@@ -1508,7 +1539,7 @@ static uint32_t AiConstruction_PlacementHeading(FieldGridCell *cell,PckArmyAsset
   }
   uint32_t bestHeading = cellHeading;
   int64_t bestDistance = -1;
-  if (AiImproved_IsActive() && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY && AiImproved_IsAiFaction(factionIndex)) {
+  if (AiImproved_IsActive() && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING && AiImproved_IsAiFaction(factionIndex)) {
     /* the ground with the factory on this cell: until now the doors were judged with the last cell the search had
        looked at */
     AiBaseReach_Prepare(factionIndex,AI_BASE_REACH_CLASS_CORE);
@@ -1533,7 +1564,7 @@ static uint32_t AiConstruction_PlacementHeading(FieldGridCell *cell,PckArmyAsset
       static const bool s_oldDoorChoice = getenv("OPEN_THANDOR_AI_OLD_DOOR") != nullptr;
       if (AiImproved_IsActive() && !s_oldDoorChoice) {
         int openness = AiConstruction_DoorOpenness(cell->worldX,cell->worldY,doorX,doorY);
-        if (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY) {
+        if (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING) {
           openness += 2 * AiConstruction_DoorBreadth(cell->worldX,cell->worldY,doorX,doorY);
         }
         distance = (int64_t)openness * ((int64_t)1 << 50) + (distance >> 8);
@@ -2989,7 +3020,7 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
   const bool lastResort = vital || AiConstruction_WaitedVeryLong(factionIndex,armyAssetId);
   const uint32_t wideCount = grid->gridWidth * grid->gridHeight;
   /* from level 5 on the nearest cells first and only some of them in one step (AI_CONSTRUCTION_CLOSE_TESTS) */
-  const bool inSteps = AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY;
+  const bool inSteps = AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING;
   static std::vector<std::pair<int64_t,uint32_t>> wideByDistance;
   wideByDistance.clear();
   if (inSteps) {

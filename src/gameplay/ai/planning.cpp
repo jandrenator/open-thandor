@@ -323,6 +323,8 @@ void AiRuntime_DispatchFactionPlanningPhase(FactionRuntimeIndex factionIndex,InG
             AiArmyCandidate_AddTowerReplacement(factionIndex);
             /* v17q: Energy for what is built, finished laboratories go (ki.ini "energie") */
             AiImproved_BalanceEnergy(factionIndex);
+            /* a mine or pump that can go up now, before the heavy factory */
+            AiImproved_ExtractorsFirst(factionIndex,worldRuntime);
             AiImproved_KeepGatheringPlace(factionIndex);
             /* v17k: switched-off modules (ki.ini) */
             AiImproved_FilterModuleCandidates(factionIndex);

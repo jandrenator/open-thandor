@@ -53,6 +53,11 @@ inline constexpr int AI_IMPROVED_LEVEL_FIRST_IMPROVED = 2;
 inline constexpr int AI_IMPROVED_LEVEL_HELL = 7;
 /* from here on the AI uses every producer each round and every deposit it can reach (Jan, 29.12.2026: level 5 too weak) */
 inline constexpr int AI_IMPROVED_LEVEL_FULL_ECONOMY = 5;
+/* placing the buildings (kept places, doors, the search in steps, the last resort) works the same on every improved
+   level: below 5 a faction in a narrow base stood without its light factory all game (Massiver Angriff, faction 4) */
+inline constexpr int AI_IMPROVED_LEVEL_FULL_PLACING = AI_IMPROVED_LEVEL_FIRST_IMPROVED;
+/* the second mine and pump early (from three minutes on, the pioneer again after one) */
+inline constexpr int AI_IMPROVED_LEVEL_EARLY_DEPOSITS = 3;
 inline constexpr int AI_IMPROVED_LEVEL_INFERNO = 8;
 inline constexpr int AI_IMPROVED_LEVEL_APOCALYPSE = 9;
 inline constexpr int AI_IMPROVED_LEVEL_TWILIGHT = 10; /* "Ragnaroek" */
@@ -1081,6 +1086,7 @@ void AiImproved_OnGroupAttack(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *
    technology are bought at three times their weight, at most once every five minutes so that a deposit nobody can
    reach does not swallow one pioneer after the other. */
 void AiImproved_BoostPioneerForFarDeposit(FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime);
+void AiImproved_ExtractorsFirst(FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime);
 
 /* Squared distance between two world points (Q12), for the placement rules of the construction planner. */
 int64_t AiImproved_DistanceSquaredQ12(Q12 ax,Q12 ay,Q12 bx,Q12 by);

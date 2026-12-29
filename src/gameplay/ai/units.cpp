@@ -763,6 +763,14 @@ static bool AiUnitBehavior_HandleScout(FactionRuntimeIndex factionIndex,ArmyRunt
   return true;
 }
 
+/* From level 5 on the AI wants every free deposit and buys a pioneer for it (AiImproved_BoostPioneerForFarDeposit); below
+   two mines and two pumps are enough. The pioneer itself stopped at two on every level, so the third one was bought and
+   stood in the base (Massiver Angriff, 29.12.2026). */
+static int AiUnitBehavior_PioneerMostPerKind()
+{
+  return AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY ? INT32_MAX : 2;
+}
+
 /* Repairs: the pioneer behaviour of an AI faction without the original's dead ends. The original sets the
    per-tick special behaviour flag on its first trip and never clears it, so the pioneer never picks a second site;
    it also waits (returns) at the first site that the base itself could reach directly or over a storage bridge,
@@ -812,7 +820,7 @@ static void AiUnitBehavior_UpdatePioneerVehicleRepaired
       memory->waitSinceTick = 0;
     }
     else if (AiImproved_IsActive() && memory->siteAssetId != 0 &&
-             AiPrimaryWorkspace_CountAssignedEntriesById((PckArmyAssetIdCatalog)memory->siteAssetId) >= 2) {
+             AiPrimaryWorkspace_CountAssignedEntriesById((PckArmyAssetIdCatalog)memory->siteAssetId) >= AiUnitBehavior_PioneerMostPerKind()) {
       /* v17g: the second one of this kind stands meanwhile (built in the zone): the pioneer is needed elsewhere */
       AiImproved_Log("Partei %d: Pionier, von dieser Art stehen schon zwei, sucht die naechste Quelle",factionIndex);
       memory->hasSite = 0;
@@ -937,7 +945,7 @@ static void AiUnitBehavior_UpdatePioneerVehicleRepaired
          the extractor (AiConstructionPlanner_PlaceExtractorNextToPioneer) */
       Q12 baseX = 0, baseY = 0;
       const bool farSecond = AiImproved_IsActive() &&
-          AiPrimaryWorkspace_CountAssignedEntriesById(siteEntry->armyAssetId) == 1 &&
+          AiPrimaryWorkspace_CountAssignedEntriesById(siteEntry->armyAssetId) >= 1 &&
           AiImproved_FactionBaseCentre(&baseX,&baseY) &&
           (int64_t)abs(baseX - siteCell->worldX) + (int64_t)abs(baseY - siteCell->worldY) <=
               (int64_t)AI_IMPROVED_PIONEER_FAR_SITE_Q12 &&
@@ -969,9 +977,9 @@ static void AiUnitBehavior_UpdatePioneerVehicleRepaired
     /* v17g: two of a kind are enough for the pioneer (a third extractor only where the base reaches it), and a
        deposit two pioneers were sent to in vain waits */
     const bool secondBaseSite = AiImproved_SecondBaseDeposit(factionIndex,siteCell->worldX,siteCell->worldY);
-    if (AiImproved_IsActive() && standingKind >= 2 && !secondBaseSite) AI_PIONEER_SKIP("zwei dieser Art stehen")
+    if (AiImproved_IsActive() && standingKind >= AiUnitBehavior_PioneerMostPerKind() && !secondBaseSite) AI_PIONEER_SKIP("zwei dieser Art stehen")
     if (AiImproved_PioneerSiteBlocked(factionIndex,siteCell->worldX,siteCell->worldY)) AI_PIONEER_SKIP("zwei Pioniere dort verloren")
-    const bool secondDeposit = AiImproved_IsActive() && standingKind == 1;
+    const bool secondDeposit = AiImproved_IsActive() && standingKind >= 1;
     if ((bucketCount < 5) && hasXeniteMine && !secondDeposit &&
         !AiPlacement_ReserveSeparatedSpecialSiteChain(siteEntry->armyAssetId,siteCell,factionIndex,worldRuntime)) {
       AI_PIONEER_SKIP("Bruecke erreicht sie") /* a storage bridge reaches it */

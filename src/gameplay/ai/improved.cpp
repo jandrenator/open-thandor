@@ -5174,7 +5174,7 @@ void AiImproved_KeepGatheringPlace(FactionRuntimeIndex factionIndex)
     /* Levels 5 and up: a power plant waits as well, and first of all: without it no factory is bought, so none ever
        waited and the place stayed (Lucas 03, faction 5: 59 of 99 sites in the circle, one power plant all game) */
     const bool powerPlant = id == (uint32_t)ARM_0310_BUILDING_MDL0305 &&
-                            AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY;
+                            AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING;
     if (!powerPlant && !AiImproved_IsEnergyConsumerBuilding(id)) continue;
     if (first == 0 || powerPlant) first = id;
     stillWaiting = stillWaiting || id == place.waitAsset;
@@ -8298,7 +8298,7 @@ void AiImproved_BoostPioneerForFarDeposit(FactionRuntimeIndex factionIndex,World
   uint32_t now = AiImproved_GameTicks();
   if (memory->pioneerBoostTick != 0 &&
       AiImproved_TicksSince(now,memory->pioneerBoostTick) <
-        (int32_t)(AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY ? 60 * AI_IMPROVED_TICKS_PER_SECOND :
+        (int32_t)(AiImproved_Level() >= AI_IMPROVED_LEVEL_EARLY_DEPOSITS ? 60 * AI_IMPROVED_TICKS_PER_SECOND :
                                                                  AI_IMPROVED_PIONEER_BOOST_TICKS)) {
     return;
   }
@@ -8308,7 +8308,7 @@ void AiImproved_BoostPioneerForFarDeposit(FactionRuntimeIndex factionIndex,World
   const bool economyStands = AiPrimaryWorkspace_HasEntryById(ARM_0330_BUILDING_MDL0303) &&
                              AiPrimaryWorkspace_HasEntryById(ARM_0332_BUILDING_MDL0302) &&
                              AiPrimaryWorkspace_HasEntryById(ARM_0301_BUILDING_MDL0318) &&
-                             now >= (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY ? 3u : 6u) * 60 * AI_IMPROVED_TICKS_PER_SECOND;
+                             now >= (AiImproved_Level() >= AI_IMPROVED_LEVEL_EARLY_DEPOSITS ? 3u : 6u) * 60 * AI_IMPROVED_TICKS_PER_SECOND;
   bool farDeposit = false;
   bool secondDeposit = false;
   Q12 depositX = 0;
@@ -8819,6 +8819,12 @@ uint32_t AiImproved_MissingSourceAsset(FactionRuntimeIndex factionIndex)
   }
   if (pumps == 0 && tritiumEnabled && !knowsTritium && (mines != 0 || AiImproved_EnergyShort(factionIndex))) {
     return ARM_0332_BUILDING_MDL0302;
+  }
+  /* a second Xenite field is looked for from the third minute on (faction 5 of Massiver Angriff saw its own, ten fields
+     from the base, after eleven) */
+  if (AiImproved_Level() >= AI_IMPROVED_LEVEL_EARLY_DEPOSITS && mines == 1 && xeniteEnabled && !knowsXenite &&
+      AiImproved_GameTicks() >= 3 * 60 * AI_IMPROVED_TICKS_PER_SECOND) {
+    return ARM_0330_BUILDING_MDL0303;
   }
   if (AiImproved_Level() >= AI_IMPROVED_LEVEL_HELL) {
     /* Hell takes every deposit it can get: it keeps looking while it knows no free one */
@@ -9480,6 +9486,41 @@ void AiImproved_BalanceResourceCandidates(FactionRuntimeIndex factionIndex)
   }
 }
 
+/* The first two mines and pumps that find ground now go before everything else once the light factory stands (a first
+   power plant still before them). On Massiver Angriff, level 5, the pioneers of factions 3 and 5 stood three minutes at
+   their Tritium: the heavy factory (1500 Xenite) was first on every list and the pump came after five to six minutes
+   (Jan, 29.12.2026: "ewig lange dauert bis gar nicht weitere Quellen erschliesst"). */
+void AiImproved_ExtractorsFirst(FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime)
+{
+  if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_EARLY_DEPOSITS || factionIndex < 1 || factionIndex > 7 ||
+      !AiImproved_IsAiFaction(factionIndex) || AiImproved_EndlessResources(factionIndex) ||
+      AiImproved_DefenceMode(factionIndex) ||
+      AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0301_BUILDING_MDL0318) == 0) {
+    return;
+  }
+  const int mines = AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0330_BUILDING_MDL0303);
+  const int pumps = AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0332_BUILDING_MDL0302);
+  PckArmyAssetIdCatalog order[2] = {ARM_0330_BUILDING_MDL0303,ARM_0332_BUILDING_MDL0302};
+  if (pumps < mines) std::swap(order[0],order[1]);
+  for (PckArmyAssetIdCatalog asset : order) {
+    if ((asset == ARM_0330_BUILDING_MDL0303 ? mines : pumps) >= 2 || AiPrimaryWorkspace_HasUnassignedEntryById(asset) ||
+        AiImproved_CountRequestedAssets(asset) != 0 || !AiImproved_BuildingEnabled(asset)) continue;
+    if (!AiConstructionPlanner_ExtractorFitsNextToPioneer(asset,factionIndex,worldRuntime) &&
+        !AiConstructionPlanner_ExtractorFitsInZone(asset,factionIndex,worldRuntime)) continue;
+    int32_t highest = 0;
+    const AiCandidateWorkspaceEntry *entry = g_AiWorkspace13Candidates;
+    for (uint32_t i = 0; i < g_AiCandidateWorkspaceEntryCount; i++, entry++) {
+      highest = std::max(highest,(int32_t)entry->weightedScoreAndKind / AI_CANDIDATE_SCORE_ONE);
+    }
+    if (highest >= INT32_MAX / AI_CANDIDATE_SCORE_ONE - 3) return;
+    if (!AiImproved_RaiseCandidateTo((uint32_t)asset,highest + 1)) continue;
+    if (AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0310_BUILDING_MDL0305) == 0) {
+      AiImproved_RaiseCandidateTo((uint32_t)ARM_0310_BUILDING_MDL0305,highest + 2);
+    }
+    return; /* one at a time */
+  }
+}
+
 /* ---- v17q: Energy (ki.ini module "energie", the user's wish of 23.11.2026) ----
    "auf ihre Energie achten ... wenn die Energie nicht reicht, muss sie nicht unbedingt alle Fabriken bauen. Und wenn
    die Forschungslabore nicht mehr erforderlich werden, abreissen um Energie zu gewinnen." In the test of 17p
@@ -9813,7 +9854,8 @@ void AiImproved_AddReserveBaseCandidates(FactionRuntimeIndex factionIndex)
   const bool powerPlantUseful = pumpStands || (int32_t)record->tritiumCurrentQ4 > 0;
   /* from level 5 on the light and the first heavy factory come before it: in Jan's game of 29.12.2026 (Lucas 03,
      level 5) two factions paid the 2500 Xenite in their fourth minute, had no factory and never placed it */
-  bool factoriesFirst = false;
+  bool factoriesFirst = !AiImproved_EndlessEnergy(factionIndex) && AiImproved_BuildingEnabled(ARM_0310_BUILDING_MDL0305) &&
+                        AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0310_BUILDING_MDL0305) == 0;
   if (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY && !AiImproved_EndlessResources(factionIndex) &&
       AiImproved_GameTicks() < 20u * 60 * AI_IMPROVED_TICKS_PER_SECOND) {
     const bool lightMissing = AiImproved_BuildingEnabled(ARM_0301_BUILDING_MDL0318) &&
