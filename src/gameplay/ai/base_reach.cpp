@@ -942,13 +942,13 @@ int Freed(ReachState &s,ModelRuntimeSlot *removed,const std::vector<Target> &tar
 /* A new unit that stands in its factory's door for good: the ground before the door is as narrow as another building
    or a cliff left it, and the circles of the two overlap, so no way out is ever found (factories the mission puts side
    by side; test of 29.12.2026: hansolo 23, Lucas 02 and 03 - the factory then built nothing more all game). After
-   eight tries (about half a minute) the unit is set on the nearest free ground with a way out, at most eight fields from
+   eight tries (about half a minute) the unit is set on the nearest free ground with a way out, at most eleven fields from
    its place. */
 constexpr uint32_t AI_BASE_REACH_DOOR_TRIES = 8;
 /* at a door that has held a unit before */
 constexpr uint32_t AI_BASE_REACH_DOOR_TRIES_AGAIN = 2;
 constexpr uint32_t AI_BASE_REACH_DOOR_LOOK_TICKS = 5 * 20;
-constexpr int64_t AI_BASE_REACH_DOOR_LIFT_Q12 = 8 * (int64_t)Q12_ONE;
+constexpr int64_t AI_BASE_REACH_DOOR_LIFT_Q12 = 11 * (int64_t)Q12_ONE;
 
 struct HeldDoor {
   Q12 x;

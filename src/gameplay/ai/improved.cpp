@@ -8559,6 +8559,7 @@ static uint32_t AiImproved_CountRequestedAssets(PckArmyAssetIdCatalog armyAssetI
    704 at 10:02, 0 at 14:02. */
 static constexpr int32_t AI_IMPROVED_TRITIUM_FLOOR_Q4 = 16;
 static constexpr int32_t AI_IMPROVED_TRITIUM_AMPLE_Q4 = 4000 * 16;
+static constexpr int32_t AI_IMPROVED_TRITIUM_STOCK_Q4 = 800 * 16;
 /* v17i: below this stock (Q4) the power plants stand still for want of Tritium */
 static constexpr int32_t AI_IMPROVED_TRITIUM_STARVED_Q4 = 50 * 16;
 
@@ -8574,10 +8575,30 @@ static bool AiImproved_AllyHelpsWithTritium(FactionRuntimeIndex factionIndex)
   return last != 0 && now >= last && now - last < 180u * 20u;
 }
 
+static constexpr uint32_t AI_IMPROVED_ALLY_GIFT_Q4 = 300 * 16;
+
+/* the friendly AI faction with the most Tritium that pumps and has a gift to spare, 0: none */
+static int AiImproved_TritiumDonor(FactionRuntimeIndex factionIndex)
+{
+  static constexpr uint32_t DONOR_KEEPS_Q4 = 600 * 16;
+  int donor = 0;
+  for (int other = 1; other < 8; other++) {
+    const GameFactionRuntimeRecord &from = g_GameFactionRuntimeImage.records[other];
+    if (other == factionIndex || !AiImproved_IsAiFaction(other) ||
+        g_GameFactionRuntimeImage.tail.factionLifecycleStates[other] != FACTION_RUNTIME_LIFECYCLE_ACTIVE ||
+        GameFactionRuntime_GetPackedStateNibble(factionIndex,other) < FACTION_RELATION_STATE_FRIENDLY ||
+        from.tritiumExtractionRateQ4PerTick == 0 ||
+        from.tritiumCurrentQ4 < DONOR_KEEPS_Q4 + AI_IMPROVED_ALLY_GIFT_Q4) {
+      continue;
+    }
+    if (donor == 0 || from.tritiumCurrentQ4 > g_GameFactionRuntimeImage.records[donor].tritiumCurrentQ4) donor = other;
+  }
+  return donor;
+}
+
 static void AiImproved_AskAlliesForTritium(FactionRuntimeIndex factionIndex)
 {
-  static constexpr uint32_t GIFT_Q4 = 300 * 16;
-  static constexpr uint32_t DONOR_KEEPS_Q4 = 600 * 16;
+  static constexpr uint32_t GIFT_Q4 = AI_IMPROVED_ALLY_GIFT_Q4;
   GameFactionRuntimeRecord &to = g_GameFactionRuntimeImage.records[factionIndex];
   if (AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY || !AiImproved_IsAiFaction(factionIndex) ||
       to.tritiumExtractionRateQ4PerTick != 0 || to.tritiumCurrentQ4 >= GIFT_Q4 ||
@@ -8589,17 +8610,7 @@ static void AiImproved_AskAlliesForTritium(FactionRuntimeIndex factionIndex)
   if (last != 0 && now >= last && now - last < 60u * 20u) {
     return;
   }
-  int donor = 0;
-  for (int other = 1; other < 8; other++) {
-    const GameFactionRuntimeRecord &from = g_GameFactionRuntimeImage.records[other];
-    if (other == factionIndex || !AiImproved_IsAiFaction(other) ||
-        g_GameFactionRuntimeImage.tail.factionLifecycleStates[other] != FACTION_RUNTIME_LIFECYCLE_ACTIVE ||
-        GameFactionRuntime_GetPackedStateNibble(factionIndex,other) < FACTION_RELATION_STATE_FRIENDLY ||
-        from.tritiumExtractionRateQ4PerTick == 0 || from.tritiumCurrentQ4 < DONOR_KEEPS_Q4 + GIFT_Q4) {
-      continue;
-    }
-    if (donor == 0 || from.tritiumCurrentQ4 > g_GameFactionRuntimeImage.records[donor].tritiumCurrentQ4) donor = other;
-  }
+  const int donor = AiImproved_TritiumDonor(factionIndex);
   if (donor == 0) {
     return;
   }
@@ -8623,6 +8634,13 @@ static bool AiImproved_TritiumToBurn(FactionRuntimeIndex factionIndex)
   if (AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0332_BUILDING_MDL0302) != 0) {
     return true;
   }
+  /* levels 5 and up: a friend would refill it, or the stock of the start lasts for a good while. Until 29.12.2026 the
+     faction kept 1750 Tritium for the whole mission, the store of Xenite full, and built no heavy factory (Lucas 02,
+     faction 1) */
+  if (AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY &&
+      (stock >= AI_IMPROVED_TRITIUM_STOCK_Q4 || AiImproved_TritiumDonor(factionIndex) != 0)) {
+    return true;
+  }
   return stock >= AI_IMPROVED_TRITIUM_AMPLE_Q4 || AiImproved_KnowsTritiumSite() ||
          AiPrimaryWorkspace_HasUnassignedEntryById(ARM_0332_BUILDING_MDL0302) ||
          AiImproved_CountRequestedAssets(ARM_0332_BUILDING_MDL0302) != 0;
@@ -8637,6 +8655,15 @@ static bool AiImproved_EnergyPossible(FactionRuntimeIndex factionIndex)
          AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0332_BUILDING_MDL0302) != 0 ||
          AiImproved_TritiumToBurn(factionIndex) ||
          !AiImproved_BuildingEnabled(ARM_0332_BUILDING_MDL0302);
+}
+
+bool AiImproved_PlantsRunFromStock(FactionRuntimeIndex factionIndex)
+{
+  return AiImproved_IsActive() && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY &&
+         AiImproved_IsAiFaction(factionIndex) &&
+         g_GameFactionRuntimeImage.records[factionIndex].tritiumExtractionRateQ4PerTick == 0 &&
+         ((int32_t)g_GameFactionRuntimeImage.records[factionIndex].tritiumCurrentQ4 >= AI_IMPROVED_TRITIUM_STOCK_Q4 ||
+          AiImproved_AllyHelpsWithTritium(factionIndex) || AiImproved_TritiumDonor(factionIndex) != 0);
 }
 
 bool AiImproved_KnowsTritiumSite()

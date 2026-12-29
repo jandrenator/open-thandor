@@ -952,6 +952,8 @@ uint32_t AiImproved_UnitListCapacity();
 uint32_t AiImproved_AirAndCoilQuota();
 /* From level 9: this AI faction never lacks Energy and burns no Tritium for it. */
 bool AiImproved_EndlessEnergy(int factionIndex);
+/* Levels 5 and up: the faction has no pump, but Tritium in store or from a friend, so its power plants run */
+bool AiImproved_PlantsRunFromStock(FactionRuntimeIndex factionIndex);
 /* Levels 5 and up: the faction has neither Tritium nor a pump, its factories come before every other consumer. */
 bool AiImproved_FactoriesGetEnergyFirst(int factionIndex);
 /* the stock a faction of level 10 is topped up to at every step */

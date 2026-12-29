@@ -308,6 +308,7 @@ struct AiConstructionVitalSite {
   uint32_t clearTick;   /* last building pulled down for it */
   int cleared;
   int breadth;          /* AiConstruction_DoorBreadth of its best door when it was chosen */
+  uint32_t resume;      /* the search goes on with this cell of its list (0: from the start, after the pause) */
 };
 /* a factory's place with a narrower front than this is only kept until a broader one turns up */
 static constexpr int AI_CONSTRUCTION_VITAL_BREADTH = 12;
@@ -1238,6 +1239,11 @@ static int AiConstruction_ClearingCost(ModelDefinition *definition,FactionRuntim
 /* Keeps the places of the first light and the first heavy factory free (s_AiConstructionVitalSite): the cell nearest
    to the headquarters where the factory can stand with a way out. Looked for again every 30 seconds while there is
    none. */
+/* A search over the whole field looks at the nearest cells first and tests at most this many of them closely in one
+   planning step; the next one goes on where it stopped. Testing them all took up to two seconds in one step late in a
+   mission of level 8 (Nimm 2, 3, 29.12.2026). */
+static constexpr int AI_CONSTRUCTION_CLOSE_TESTS = 40;
+
 static void AiConstruction_KeepVitalSites(FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime)
 {
   if (!AiImproved_IsActive() || AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY ||
@@ -1254,6 +1260,7 @@ static void AiConstruction_KeepVitalSites(FactionRuntimeIndex factionIndex,World
         count(ARM_0302_BUILDING_MDL0300) + count(ARM_0303_BUILDING_MDL0316) + count(ARM_0304_BUILDING_MDL0324) >= AiConstruction_HeavyFactoryPlaces();
     if (stands || g_AiWorkspaceOwnedAsset300Runtime == nullptr) {
       site.radius = 0;
+      site.resume = 0;
       continue;
     }
     const PckArmyAssetIdCatalog asset = slot == 0 ? ARM_0301_BUILDING_MDL0318 :
@@ -1264,7 +1271,7 @@ static void AiConstruction_KeepVitalSites(FactionRuntimeIndex factionIndex,World
       site.radius = 0; /* a building stands there meanwhile */
     }
     const bool narrow = slot < 2 && site.radius != 0 && site.cleared == 0 && site.breadth < AI_CONSTRUCTION_VITAL_BREADTH;
-    if (definition == nullptr || (site.radius != 0 && !narrow) || (site.searchTick != 0 && now - site.searchTick < 30u * 20u)) {
+    if (definition == nullptr || (site.radius != 0 && !narrow) || (site.resume == 0 && site.searchTick != 0 && now - site.searchTick < 30u * 20u)) {
       continue;
     }
     site.searchTick = now;
@@ -1274,15 +1281,31 @@ static void AiConstruction_KeepVitalSites(FactionRuntimeIndex factionIndex,World
     int64_t bestDistance = INT64_MAX;
     FieldGridCell *best = nullptr;
     int bestBreadth = 0;
+    static std::vector<std::pair<int64_t,uint32_t>> byDistance;
+    byDistance.clear();
     for (uint32_t c = 0; c < grid->gridWidth * grid->gridHeight; c++, cell++) {
       const int64_t distance = FixedMath_Length2(cell->worldX - (int32_t)base.x,cell->worldY - (int32_t)base.y);
-      if (distance >= bestDistance || distance > 20 * (int64_t)Q12_ONE) continue;
+      if (distance <= 20 * (int64_t)Q12_ONE) byDistance.emplace_back(distance,c);
+    }
+    std::sort(byDistance.begin(),byDistance.end());
+    int closeTests = 0;
+    uint32_t at = site.resume < byDistance.size() ? site.resume : 0;
+    site.resume = 0;
+    for (; at < byDistance.size(); at++) {
+      const int64_t distance = byDistance[at].first;
+      if (distance >= bestDistance) break;
+      if (closeTests >= AI_CONSTRUCTION_CLOSE_TESTS) {
+        if (best == nullptr) site.resume = at;
+        break;
+      }
+      cell = grid->cells + byDistance[at].second;
       if (Any(cell->flagsAndMaterial & FIELD_CELL_XENITE_OR_TRITIUM_SUPPORT_MASK) ||
           !AiImproved_InOwnLand(factionIndex,cell->worldX,cell->worldY) ||
           !AiConstruction_KeepsDepositsFree(asset,cell->worldX,cell->worldY,1) ||
           !AiConstruction_CanPlaceOnCell(cell,asset,factionIndex,worldRuntime)) continue;
       bool keepsGround = true;
       int breadth = AI_CONSTRUCTION_DOOR_BROAD;
+      closeTests++;
       if (AiConstruction_LastResortDoorMask(asset,factionIndex,cell->worldX,cell->worldY,&keepsGround,true,&breadth) == 0 ||
           !keepsGround) continue;
       const int64_t whole = distance + AiConstruction_NarrowDoorDetour(breadth);
@@ -2931,6 +2954,7 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
      minutes). */
   static uint32_t s_wideSearchAsset[8][6];
   static uint32_t s_wideSearchTick[8][6];
+  static uint32_t s_wideSearchResume[8][6]; /* levels 5 and up, as AiConstructionVitalSite.resume */
   const uint32_t now = AiImproved_GameTicks();
   int wideSlot = -1;
   for (int k = 0; k < 6 && wideSlot < 0; k++) {
@@ -2943,10 +2967,12 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
     }
     s_wideSearchAsset[factionIndex & 7][wideSlot] = (uint32_t)armyAssetId;
     s_wideSearchTick[factionIndex & 7][wideSlot] = 0;
+    s_wideSearchResume[factionIndex & 7][wideSlot] = 0;
   }
   uint32_t &lastSearch = s_wideSearchTick[factionIndex & 7][wideSlot];
+  uint32_t &resume = s_wideSearchResume[factionIndex & 7][wideSlot];
   if (!AiImproved_IsActive() || !AiImproved_IsAiFaction(factionIndex) || worldRuntime->fieldGrid == nullptr ||
-      g_AiWorkspaceOwnedAsset300Runtime == nullptr || (lastSearch != 0 && now >= lastSearch && now - lastSearch < 10 * 20)) {
+      g_AiWorkspaceOwnedAsset300Runtime == nullptr || (lastSearch != 0 && now >= lastSearch && now - lastSearch < (resume != 0 ? 20u : 10u * 20u))) {
     return;
   }
   lastSearch = now == 0 ? 1 : now;
@@ -2962,7 +2988,28 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
   const bool mayNarrow = vital || AiConstruction_WaitedVeryLong(factionIndex,armyAssetId,360);
   const bool lastResort = vital || AiConstruction_WaitedVeryLong(factionIndex,armyAssetId);
   const uint32_t wideCount = grid->gridWidth * grid->gridHeight;
-  for (uint32_t c = 0; c < wideCount; c++, wideCell++) {
+  /* from level 5 on the nearest cells first and only some of them in one step (AI_CONSTRUCTION_CLOSE_TESTS) */
+  const bool inSteps = AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY;
+  static std::vector<std::pair<int64_t,uint32_t>> wideByDistance;
+  wideByDistance.clear();
+  if (inSteps) {
+    for (uint32_t c = 0; c < wideCount; c++) {
+      const int64_t dx = (int64_t)grid->cells[c].worldX - baseX;
+      const int64_t dy = (int64_t)grid->cells[c].worldY - baseY;
+      const int64_t distance = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+      if (distance <= 30 * (int64_t)Q12_ONE) wideByDistance.emplace_back(distance,c);
+    }
+    std::sort(wideByDistance.begin(),wideByDistance.end());
+  }
+  int closeTests = 0;
+  uint32_t c = inSteps && resume < wideByDistance.size() ? resume : 0;
+  resume = 0;
+  for (; c < (inSteps ? (uint32_t)wideByDistance.size() : wideCount); c++) {
+    if (inSteps && closeTests >= AI_CONSTRUCTION_CLOSE_TESTS) {
+      if (wideBest == nullptr) resume = c;
+      break;
+    }
+    wideCell = grid->cells + (inSteps ? wideByDistance[c].second : c);
     const int64_t dx = (int64_t)wideCell->worldX - baseX;
     const int64_t dy = (int64_t)wideCell->worldY - baseY;
     const int64_t distance = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
@@ -2982,6 +3029,7 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
          base counts as thirty fields farther away */
       if (!AiConstruction_KeepsDepositsFree(armyAssetId,wideCell->worldX,wideCell->worldY,2)) continue;
       if (!AiConstruction_CanPlaceOnCell(wideCell,armyAssetId,factionIndex,worldRuntime)) continue;
+      closeTests++;
       bool keepsGround = true;
       int breadth = AI_CONSTRUCTION_DOOR_BROAD;
       const uint32_t resortMask = AiConstruction_LastResortDoorMask(armyAssetId,factionIndex,wideCell->worldX,
@@ -3006,6 +3054,7 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
         !AiConstruction_KeepsDepositsFree(armyAssetId,wideCell->worldX,wideCell->worldY,1)) continue;
     if (buildDuringAlarm && AiImproved_AlarmKeepsCellFree(factionIndex,wideCell->worldX,wideCell->worldY)) continue;
     if (!AiConstruction_CanPlaceOnCell(wideCell,armyAssetId,factionIndex,worldRuntime)) continue;
+    closeTests++;
     if (AiConstruction_RingFallsApart((uint32_t)(radiusMetric + Q12_ONE),wideCell->worldX,wideCell->worldY)) continue;
     uint32_t doorMask = 0;
     if (!AiConstruction_KeepsWayOut(armyAssetId,factionIndex,wideCell->worldX,wideCell->worldY,false,&doorMask)) continue;
@@ -3023,7 +3072,7 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
     AiConstructionPlanner_CreatePlacedAsset(wideBest,armyAssetId,factionIndex,worldRuntime);
     g_AiConstructionDoorHeadingMask = 0;
   }
-  else if (vital) {
+  else if (vital && resume == 0) {
     AiConstruction_MakeRoomForVital(armyAssetId,factionIndex,worldRuntime);
   }
 }

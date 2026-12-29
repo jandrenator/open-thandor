@@ -736,7 +736,7 @@ bool AiFactionRuntime_TestPlanningCapacityExceeded(uint32_t additionalEnergyDema
   supplyCapacity = ((int)g_GameFactionRuntimeImage.records[factionIndex].baselineEnergySupplyQ4 >> 4) +
           g_GameFactionRuntimeImage.records[factionIndex].tritiumExtractionRateQ4PerTick;
   effectiveCapacity = (int)g_GameFactionRuntimeImage.records[factionIndex].energyGenerationCapacityQ4 >> 4;
-  if (supplyCapacity < effectiveCapacity) {
+  if (supplyCapacity < effectiveCapacity && !AiImproved_PlantsRunFromStock(factionIndex)) {
     effectiveCapacity = supplyCapacity;
   }
   return effectiveCapacity < (int)(((int)(g_GameFactionRuntimeImage.records[factionIndex].suppliedEnergyDemandQ4
