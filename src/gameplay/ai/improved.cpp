@@ -2160,6 +2160,7 @@ static constexpr int AI_IMPROVED_REPAIR_IGNORED = 8;
 struct AiImprovedUnitMemory {
   uint32_t valid;
   uint32_t rallyDue;   /* v18n sammelpunkt_einheiten: a new unit, not yet sent to the gathering place */
+  uint32_t outsideTick; /* sammeln_draussen: when it was last sent to the place beyond the narrow section; 0: not one of those */
   uint32_t underRepair; /* it waited at home for its self repair and drives out again afterwards (rallyDue) */
   uint32_t lastShooterClassPlusOne; /* v18n konter_verluste: the target class (pressure channel) of its last shooter */
   uint32_t escortOrderTick;         /* v18n geleitschutz: its last drive order as escort */
@@ -4010,6 +4011,11 @@ static void AiImproved_DescribeBlocker(ArmyRuntimeSlot *army,Q12 unitX,Q12 unitY
            Any(army->movementStateFlags & ARMY_MOVEMENT_LOCKED) ? ", steht selbst im Fabriktor" : "");
 }
 
+/* what each faction destroyed since the last protocol line: the number of attacks alone says little, a unit that got
+   stuck at home counts again with every new attack */
+static uint32_t s_AiImprovedKills[8];
+static uint32_t s_AiImprovedKillXenite[8];
+
 static void AiImproved_LogStuckUnits()
 {
   static constexpr uint32_t PATH_LOG_INTERVAL_TICKS = 5 * AI_IMPROVED_TICKS_PER_SECOND;
@@ -4033,6 +4039,12 @@ static void AiImproved_LogStuckUnits()
         AiImproved_LogPath("Stauanteil Partei %d: %u von 100 fahrenden Einheiten standen fest (%u von %u Proben)",faction,
                            s_standing[faction] * 100 / s_driving[faction],s_standing[faction],s_driving[faction]);
       }
+      if (s_AiImprovedKills[faction] != 0) {
+        AiImproved_LogPath("Abschuesse Partei %d: %u im Wert von %u Xenit",faction,s_AiImprovedKills[faction],
+                           s_AiImprovedKillXenite[faction]);
+      }
+      s_AiImprovedKills[faction] = 0;
+      s_AiImprovedKillXenite[faction] = 0;
       s_driving[faction] = 0;
       s_standing[faction] = 0;
     }
@@ -6678,12 +6690,15 @@ bool AiImproved_UnitOnlyAtHome(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot 
     return false;
   }
   const AiImprovedUnitMemory *memory = AiImproved_UnitMemory(army);
-  return memory != nullptr && memory->guardPlacePlusOne != 0;
+  /* or on its way to the gathering place outside */
+  return memory != nullptr && (memory->guardPlacePlusOne != 0 || memory->outsideTick != 0);
 }
 /* A unit sent to its post gets no new order for a minute (it is on its way); one that then stands still for 10 s
    short of it (a building or a slope takes the place) keeps where it stands until the post moves. */
 static constexpr uint32_t AI_IMPROVED_GUARD_TRAVEL_TICKS = 60 * AI_IMPROVED_TICKS_PER_SECOND;
 static constexpr uint32_t AI_IMPROVED_GUARD_SETTLE_TICKS = 10 * AI_IMPROVED_TICKS_PER_SECOND;
+
+static bool AiImproved_KeepsOutside(int factionIndex,ArmyRuntimeSlot *army);
 
 void AiImproved_PositionIdleDefenders(ArmyRuntimeSlot **collectedArmies,uint32_t collectedCount)
 {
@@ -6754,7 +6769,7 @@ void AiImproved_PositionIdleDefenders(ArmyRuntimeSlot **collectedArmies,uint32_t
     Q12 unitY;
     if (!AiImproved_ArmyPosition(army,&unitX,&unitY)) continue;
     AiImprovedUnitMemory *unitMemory = AiImproved_UnitMemory(army);
-    if (unitMemory == nullptr) continue;
+    if (unitMemory == nullptr || AiImproved_KeepsOutside(factionIndex,army)) continue;
     if (unitMemory->guardPlacePlusOne == 0) {
       int slot = AiImproved_SlotIndex(army);
       int place = (slot < 0 ? 0 : slot) % AI_IMPROVED_GUARD_PLACES;
@@ -11570,6 +11585,22 @@ static void AiImproved_ChooseOutsidePlace(int factionIndex)
   }
 }
 
+static void AiImproved_DriveOutside(const AiImprovedOutsidePlace &place,int index,ArmyRuntimeSlot *armyRuntime)
+{
+  Q12 spotX = place.x;
+  Q12 spotY = place.y;
+  ModelDefinition *definition = AiImproved_RootDefinition(armyRuntime);
+  if (definition == nullptr || !ArmyFormation_GroupSpot(index % 37,definition,place.x,place.y,&spotX,&spotY)) {
+    spotX = place.x;
+    spotY = place.y;
+  }
+  ArmyRuntime_ResolveCommandTarget(nullptr,armyRuntime);
+  armyRuntime->aiUnitState = AI_UNIT_COMMANDED_STATE;
+  ArmyRuntime_StartRoutedMoveCommand(spotY,spotX,reinterpret_cast<ArmyMovementRuntime *>(armyRuntime)); /* the army slot as its movement view, as in units.cpp */
+  AiImproved_RestartMovementClock(armyRuntime);
+  g_AiImprovedUnitMemory[index].outsideTick = AiImproved_GameTicks() == 0 ? 1 : AiImproved_GameTicks();
+}
+
 /* sends the unit to the place outside; false: it stays with the place in the base */
 static bool AiImproved_SendOutside(int factionIndex,int index,ArmyRuntimeSlot *armyRuntime)
 {
@@ -11584,16 +11615,31 @@ static bool AiImproved_SendOutside(int factionIndex,int index,ArmyRuntimeSlot *a
   if (place.units++ % 4 == 3) {
     return false; /* the guard */
   }
-  Q12 spotX = place.x;
-  Q12 spotY = place.y;
-  ModelDefinition *definition = AiImproved_RootDefinition(armyRuntime);
-  if (definition == nullptr || !ArmyFormation_GroupSpot(index % 37,definition,place.x,place.y,&spotX,&spotY)) {
-    spotX = place.x;
-    spotY = place.y;
+  AiImproved_DriveOutside(place,index,armyRuntime);
+  return true;
+}
+
+/* A unit of the army outside without work stays there, or drives back there after an attack. Until 29.12.2026 those that
+   were too few for an attack were called back to the guard posts of the base, through the narrow section again
+   (hansolo 7, level 8: faction 1 attacked 3 times instead of 29). An attack on the base still calls them. */
+static bool AiImproved_KeepsOutside(int factionIndex,ArmyRuntimeSlot *army)
+{
+  const int index = AiImproved_SlotIndex(army);
+  if (index < 0 || g_AiImprovedUnitMemory[index].outsideTick == 0) {
+    return false;
   }
-  ArmyRuntime_ResolveCommandTarget(nullptr,armyRuntime);
-  armyRuntime->aiUnitState = AI_UNIT_COMMANDED_STATE;
-  ArmyRuntime_StartRoutedMoveCommand(spotY,spotX,reinterpret_cast<ArmyMovementRuntime *>(armyRuntime)); /* the army slot as its movement view, as in units.cpp */
+  AiImprovedUnitMemory &memory = g_AiImprovedUnitMemory[index];
+  const AiImprovedOutsidePlace &place = g_AiImprovedOutside[factionIndex];
+  if (!place.found || g_GameFactionRuntimeImage.records[factionIndex].primaryAnchorCooldown != 0) {
+    return false;
+  }
+  const uint32_t now = AiImproved_GameTicks();
+  const int64_t reach = 9 * (int64_t)Q12_ONE;
+  if (AiImproved_TicksSince(now,memory.outsideTick) >= (int32_t)AI_IMPROVED_GUARD_TRAVEL_TICKS &&
+      AiImproved_DistanceSquaredQ12((army->modelNodeRuntime->worldTransform).translation.x,
+                                    (army->modelNodeRuntime->worldTransform).translation.y,place.x,place.y) > reach * reach) {
+    AiImproved_DriveOutside(place,index,army);
+  }
   return true;
 }
 
@@ -12973,6 +13019,14 @@ static void AiImproved_NoteLoss(ArmyRuntimeSlot *victimArmy)
 void AiImproved_OnKill(int sourceFactionIndex,ArmyRuntimeSlot *victimArmy)
 {
   AiImproved_NoteLoss(victimArmy);
+  if (victimArmy != nullptr && sourceFactionIndex >= 1 && sourceFactionIndex <= 7 && victimArmy->factionIndex != 0 &&
+      (int)victimArmy->factionIndex != sourceFactionIndex) {
+    const ArmyAssetRecordPrefix *lost = ArmyAssetRegistry_FindRecordById((PckArmyAssetIdCatalog)victimArmy->armyAssetId);
+    s_AiImprovedKills[sourceFactionIndex]++;
+    if (lost != nullptr) {
+      s_AiImprovedKillXenite[sourceFactionIndex] += reinterpret_cast<const ArmyAssetRecord *>(lost)->xeniteCostQ4 / 16;
+    }
+  }
   if (!AiImproved_MainFactoryRulesActive() || victimArmy == nullptr || !AiImproved_IsAiFaction(sourceFactionIndex) ||
       sourceFactionIndex < 1 || sourceFactionIndex > 7 || victimArmy->factionIndex == 0 ||
       (int)victimArmy->factionIndex == sourceFactionIndex) {
