@@ -1090,7 +1090,9 @@ static bool AiConstruction_KeepsWayOut(PckArmyAssetIdCatalog armyAssetId,Faction
   }
   int doorClass = AiConstruction_DoorClass(armyAssetId);
   if (armyAssetId == ARM_0305_BUILDING_MDL0317 && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING) {
-    const uint32_t waterMask = AiConstruction_HarbourHeadings(definition,factionIndex,worldX,worldY,countSize ? 4 : 2);
+    const uint32_t waterMask = AiConstruction_PlaceableHeadings(
+        AiConstruction_HarbourHeadings(definition,factionIndex,worldX,worldY,countSize ? 4 : 2),armyAssetId,factionIndex,
+        worldX,worldY);
     if (waterMask == 0) {
       g_AiConstructionWayOutRejects++;
       return false;
@@ -1210,7 +1212,8 @@ static uint32_t AiConstruction_LastResortDoorMask(PckArmyAssetIdCatalog armyAsse
   *outKeepsGround = AiBaseReach_CandidateKeepsGround(worldX,worldY,definition->footprintRadius,
                                                      AI_BASE_REACH_CLASS_CORE,false);
   if (armyAssetId == ARM_0305_BUILDING_MDL0317 && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_PLACING) {
-    return AiConstruction_HarbourHeadings(definition,factionIndex,worldX,worldY,2);
+    return AiConstruction_PlaceableHeadings(AiConstruction_HarbourHeadings(definition,factionIndex,worldX,worldY,2),
+                                            armyAssetId,factionIndex,worldX,worldY);
   }
   if (AiConstruction_DoorClass(armyAssetId) < 0) {
     return UINT32_MAX;
