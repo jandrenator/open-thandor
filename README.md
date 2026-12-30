@@ -6,7 +6,8 @@
 Open Thandor Jdnr baut auf **Open Thandor 1.0.8** auf, dem C++-Nachbau von *Thandor: Die Invasion* von idkFoxes,
 Crankerer und den Open-Thandor-Mitwirkenden ([idkFoxes/open-thandor](https://github.com/idkFoxes/open-thandor)).
 Dazu kommt die **Hauptmod Jdnr**: Ist sie aus, spielt sich alles wie Open Thandor 1.0.8. Ist sie an, gibt es in den
-Optionen den Knopf **Jdnr** mit den Mods und den Computergegnern.
+Optionen den Knopf **Jdnr** mit den Mods und den Computergegnern. Darüber liegt der Knopf **Grafik**: alle
+Grafikverbesserungen auf einer Seite, einzeln oder zusammen schaltbar (nur mit Vulkan oder DirectX 12).
 
 ### Herunterladen / Download
 

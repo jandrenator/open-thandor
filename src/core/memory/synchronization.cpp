@@ -6,9 +6,11 @@
  */
 
 #include <thandor/core/memory/synchronization.h>
+#include <thandor/core/thread_pool.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
 
+#include <immintrin.h>
 #include <atomic>
 #include <cstdlib>
 
@@ -36,6 +38,7 @@ void SpinLock_Acquire(RuntimeSpinLockValue *lockValue)
   std::atomic_ref<RuntimeSpinLockValue> lockWord(*lockValue);
   while (lockWord.exchange((RuntimeSpinLockValue)SPIN_LOCK_LOCKED,std::memory_order_acquire) !=
          SPIN_LOCK_UNLOCKED) {
+    _mm_pause();
   }
 }
 
@@ -120,6 +123,7 @@ void Runtime_Shutdown()
     Network_Shutdown();
     SdlAudio_Shutdown();
     SdlTimer_Shutdown();
+    thandor::ThreadPool_Shutdown();
     DynDLL_UnloadAll();
     Win32FileSystem_RestoreInitialDirectory();
     ArenaHeap_Shutdown();

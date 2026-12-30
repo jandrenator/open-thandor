@@ -164,6 +164,9 @@ static uint16_t g_ProjectTextKiEinstellungenTitel[] = {'J','d','n','r',' ','-','
 static uint16_t g_ProjectTextAiSettingsTitle[] = {'J','d','n','r',' ','-',' ','m','o','d','s',0};
 /* v18h: the options page's button of the same page */
 static uint16_t g_ProjectTextMods[] = {'J','d','n','r',0};
+/* the options page's button of the mod "grafik" */
+static uint16_t g_ProjectTextGrafik[] = {'G','r','a','f','i','k',0};
+static uint16_t g_ProjectTextGraphics[] = {'G','r','a','p','h','i','c','s',0};
 /* Not in the original: the "Original Thandor" checkbox of the advanced settings page (TEXT_ID_ADVANCED_ORIGINAL_THANDOR,
    bright like the VSync checkbox, the same in every language: it names the game), its note
    (TEXT_ID_ADVANCED_ORIGINAL_THANDOR_NOTE, plain like the page's other note) and the key binding panel's line while
@@ -984,6 +987,11 @@ bool TextResource_TryResolve(TextResourceId resourceId,uint16_t **outText)
   if (resourceId == TEXT_ID_AI_SETTINGS_MODS_BUTTON) {
     /* not in the original (own edition v18h) */
     *outText = g_ProjectTextMods;
+    return true;
+  }
+  if (resourceId == TEXT_ID_AI_SETTINGS_GRAFIK_BUTTON) {
+    /* not in the original (own edition) */
+    *outText = TextResource_ProjectTextsAreGerman() ? g_ProjectTextGrafik : g_ProjectTextGraphics;
     return true;
   }
   if (resourceId == TEXT_ID_AI_SETTINGS_TITLE) {

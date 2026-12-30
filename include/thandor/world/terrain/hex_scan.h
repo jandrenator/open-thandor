@@ -20,13 +20,13 @@ inline constexpr int TERRAIN_SCAN_STEP_DIAGONAL = 7;
 inline constexpr int TERRAIN_SCAN_RADIUS_PER_STEP = 0x240; /* world units per step: one cell (0x900) is 4 steps */
 inline constexpr int TERRAIN_SCAN_STEP_LIMIT_MAX = 255;
 
-extern uint32_t g_TerrainScanRowStrideBytes;
+extern thread_local uint32_t g_TerrainScanRowStrideBytes;
 
-extern uint32_t g_TerrainScanStepLimit;
+extern thread_local uint32_t g_TerrainScanStepLimit;
 
-extern TerrainScanSelectorUnion g_TerrainScanSharedSelectorValue;
+extern thread_local TerrainScanSelectorUnion g_TerrainScanSharedSelectorValue;
 
-extern uint32_t g_TerrainScanReferenceHeight;
+extern thread_local uint32_t g_TerrainScanReferenceHeight;
 
 void TerrainProjectedScan_SetStepLimitFromRadius(FieldGridRadiusUnits radiusWorldUnits);
 

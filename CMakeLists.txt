@@ -80,6 +80,7 @@ add_executable(thandor WIN32
     src/core/math/spline.cpp
     src/core/memory/allocator.cpp
     src/core/memory/synchronization.cpp
+    src/core/thread_pool.cpp
     src/core/settings/persistent.cpp
     src/core/settings/original_mode.cpp
     src/core/text/path.cpp
@@ -329,6 +330,7 @@ add_executable(thandor WIN32
     src/world/pathing/scratch_grid.cpp
     src/world/runtime/core.cpp
     src/world/runtime/entity_registry.cpp
+    src/world/runtime/spatial_grid.cpp
     src/world/shots/ballistics.cpp
     src/world/shots/flight.cpp
     src/world/shots/pool.cpp

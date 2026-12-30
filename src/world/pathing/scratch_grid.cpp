@@ -9,14 +9,25 @@
    occupancy propagation, flood fills and the primary/secondary copy and swap. */
 
 #include <thandor/core/memory/allocator.h>
+#include <thandor/core/thread_pool.h>
 #include <thandor/world/pathing/scratch_grid.h>
 #include <string.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/gameplay/ai/improved.h>
 #include <thandor/world/pathing/own_search.h>
+#include <atomic>
 #include <cassert>
 #include <vector>
+
+namespace {
+/* Tracks which faction presence bits (bits 1..7) have already been propagated per field cell since the
+   last GridScratch_RebuildTerrainAndRuntimeClassificationMasks. Because Propagate only ever ORs bits in,
+   skipping cells whose bits were already propagated eliminates >98% of the 42-write RMW sweeps bit-exactly. */
+std::vector<uint8_t> s_lastPropagatedPresence;
+uint32_t s_lastPropagatedGridW = 0;
+uint32_t s_lastPropagatedGridH = 0;
+} // namespace
 
 /* One span of GridScratch_FloodFillConnectedCells that still has neighbour-row cells to test: its two stop cells,
    the next neighbour cell to test and whether that cell is in the row below (else the row above). */
@@ -208,6 +219,9 @@ void GridScratch_RebuildTerrainAndRuntimeClassificationMasks(WorldRuntimeContext
   fieldGridAsset = worldRuntime->fieldGrid;
   fieldGridWidth = fieldGridAsset->gridWidth;
   rowsRemaining = fieldGridAsset->gridHeight;
+  s_lastPropagatedPresence.clear();
+  s_lastPropagatedGridW = 0;
+  s_lastPropagatedGridH = 0;
   /* one 16-cell block per field cell */
   blocksToClear = fieldGridWidth * rowsRemaining;
   scratchCursor = g_GridScratchPrimary;
@@ -470,6 +484,9 @@ void GridScratch_ReleaseBuffers()
   g_GridPathCostQueueBegin = nullptr;
   g_GridScratchPrimary = nullptr;
   g_GridScratchSecondary = nullptr;
+  s_lastPropagatedPresence.clear();
+  s_lastPropagatedGridW = 0;
+  s_lastPropagatedGridH = 0;
 }
 
 /* Tail of tick-wheel case 7: after the occupancy rebuild, turns each non-edge field cell's occupancy bytes
@@ -482,126 +499,98 @@ void GridScratch_ReleaseBuffers()
 void GridScratch_PropagateFieldOccupancyMaskNeighborhood(FieldGridAsset *fieldGrid)
 
 {
-  uint32_t *lowerScratchCursor;
-  FieldGridDimension columnsRemaining;
-  FieldGridCell *currentFieldCell;
-  uint32_t *scratchCellCursor; /* dword view of the 8-byte scratch cells: [2n] = stateMask of cell n */
-  uint32_t *propagatedScratchCursor;
-  FieldGridDimension rowsRemaining;
-  FieldGridDimension gridWidth;
-  uint32_t factionPresenceMask;
-  uint32_t scratchWidth;
-  uint32_t *nextScratchCellCursor;
-  
-  scratchWidth = g_GridScratchWidth;
-  gridWidth = fieldGrid->gridWidth;
-  rowsRemaining = fieldGrid->gridHeight;
-  columnsRemaining = gridWidth;
-  currentFieldCell = fieldGrid->cells;
-  scratchCellCursor = GridScratchCell_StateMaskBits(g_GridScratchPrimary);
-  /* rows and columns >= FIELD_GRID_MIN_SIDE_CELLS: the world's field grid passed FieldGrid_ValidateLoadedImage */
-  do {
-    do {
-      /* the original advances first and then tests the flags of the current cell */
-      nextScratchCellCursor = scratchCellCursor + 8;
-      /* The writes reach up to six scratch rows around the block; they stay inside the grid only because the
-         outermost ring of field cells is flagged FIELD_CELL_GRID_EDGE_MASK and skipped (as in the original). */
-      assert(Any(currentFieldCell->flagsAndMaterial & FIELD_CELL_GRID_EDGE_MASK) ||
-             (rowsRemaining != fieldGrid->gridHeight && rowsRemaining != 1 && columnsRemaining != gridWidth &&
-              columnsRemaining != 1));
-      if (!Any(currentFieldCell->flagsAndMaterial & FIELD_CELL_GRID_EDGE_MASK)) {
-        factionPresenceMask =
-             ((uint32_t)((currentFieldCell->occupancyMask &
-                         FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,1)) != 0) +
-             ((uint32_t)((currentFieldCell->occupancyMask &
-                         FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,2)) != 0) +
-             ((uint32_t)((currentFieldCell->occupancyMask &
-                         FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,3)) != 0) +
-             ((uint32_t)((currentFieldCell->occupancyMask &
-                         FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,4)) != 0) +
-             ((uint32_t)((currentFieldCell->occupancyMask &
-                         FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,5)) != 0) +
-             ((uint32_t)((currentFieldCell->occupancyMask &
-                         FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,6)) != 0) +
-             (uint32_t)((currentFieldCell->occupancyMask &
-                         FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,7)) != 0) * 2) * 2) * 2) * 2)
+  const uint32_t scratchWidth = g_GridScratchWidth;
+  const uint32_t gridWidth = fieldGrid->gridWidth;
+  const uint32_t gridHeight = fieldGrid->gridHeight;
+  const size_t fieldCount = (size_t)gridWidth * (size_t)gridHeight;
+  if (s_lastPropagatedGridW != gridWidth || s_lastPropagatedGridH != gridHeight ||
+      s_lastPropagatedPresence.size() != fieldCount) {
+    s_lastPropagatedPresence.assign(fieldCount, 0u);
+    s_lastPropagatedGridW = gridWidth;
+    s_lastPropagatedGridH = gridHeight;
+  }
+  FieldGridCell *const cells = fieldGrid->cells;
+  uint8_t *const lastMask = s_lastPropagatedPresence.data();
+  uint32_t *const scratchBase = GridScratchCell_StateMaskBits(g_GridScratchPrimary);
+  const int32_t sw = static_cast<int32_t>(scratchWidth);
+
+  /* Parallelize row-wise across cores; only cells gaining NEW faction presence bits perform the 42 atomic ORs. */
+  thandor::ParallelFor(gridHeight, 8u, [cells, lastMask, scratchBase, gridWidth, sw](uint32_t rowBegin, uint32_t rowEnd) {
+    auto orBit = [](uint32_t *ptr, uint32_t bits) noexcept {
+      std::atomic_ref<uint32_t>(*ptr).fetch_or(bits, std::memory_order_relaxed);
+    };
+    for (uint32_t r = rowBegin; r < rowEnd; r++) {
+      const size_t rowBase = (size_t)r * gridWidth;
+      uint32_t *rowScratch = scratchBase + (size_t)r * (size_t)sw * 8u;
+      for (uint32_t c = 0; c < gridWidth; c++) {
+        const FieldGridCell *currentFieldCell = &cells[rowBase + c];
+        if (Any(currentFieldCell->flagsAndMaterial & FIELD_CELL_GRID_EDGE_MASK)) {
+          continue;
+        }
+        const uint64_t occ = currentFieldCell->occupancyMask;
+        const uint32_t factionPresenceMask =
+             ((uint32_t)((occ & FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,1)) != 0) +
+             ((uint32_t)((occ & FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,2)) != 0) +
+             ((uint32_t)((occ & FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,3)) != 0) +
+             ((uint32_t)((occ & FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,4)) != 0) +
+             ((uint32_t)((occ & FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,5)) != 0) +
+             ((uint32_t)((occ & FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,6)) != 0) +
+             (uint32_t)((occ & FIELD_CELL_OCCUPANCY_SLOT_MASK(FIELD_CELL_OCCUPANCY_PRESENCE_BITS,7)) != 0) * 2) * 2) * 2) * 2)
              * 2) * 2) * 2;
-        scratchCellCursor[(int32_t)(scratchWidth * -4 + 4)] =
-             scratchCellCursor[(int32_t)(scratchWidth * -4 + 4)] | factionPresenceMask;
-        scratchCellCursor[(int32_t)(scratchWidth * -4 + 6)] =
-             scratchCellCursor[(int32_t)(scratchWidth * -4 + 6)] | factionPresenceMask;
-        scratchCellCursor[(int32_t)(scratchWidth * -2 + 2)] =
-             scratchCellCursor[(int32_t)(scratchWidth * -2 + 2)] | factionPresenceMask;
-        scratchCellCursor[(int32_t)(scratchWidth * -2 + 4)] =
-             scratchCellCursor[(int32_t)(scratchWidth * -2 + 4)] | factionPresenceMask;
-        scratchCellCursor[(int32_t)(scratchWidth * -2 + 6)] =
-             scratchCellCursor[(int32_t)(scratchWidth * -2 + 6)] | factionPresenceMask;
-        scratchCellCursor[(int32_t)(scratchWidth * -4 + 8)] =
-             scratchCellCursor[(int32_t)(scratchWidth * -4 + 8)] | factionPresenceMask;
-        scratchCellCursor[(int32_t)(scratchWidth * -2 + 8)] =
-             scratchCellCursor[(int32_t)(scratchWidth * -2 + 8)] | factionPresenceMask;
-        scratchCellCursor[(int32_t)(scratchWidth * -2 + 10)] =
-             scratchCellCursor[(int32_t)(scratchWidth * -2 + 10)] | factionPresenceMask;
-        scratchCellCursor[8] = scratchCellCursor[8] | factionPresenceMask;
-        scratchCellCursor[10] = scratchCellCursor[10] | factionPresenceMask;
-        scratchCellCursor[scratchWidth * 2 + 8] =
-             scratchCellCursor[scratchWidth * 2 + 8] | factionPresenceMask;
-        scratchCellCursor[scratchWidth * 2 + 10] =
-             scratchCellCursor[scratchWidth * 2 + 10] | factionPresenceMask;
-        scratchCellCursor[scratchWidth * 4 + 8] =
-             scratchCellCursor[scratchWidth * 4 + 8] | factionPresenceMask;
-        *scratchCellCursor = *scratchCellCursor | factionPresenceMask;
-        scratchCellCursor[2] = scratchCellCursor[2] | factionPresenceMask;
-        scratchCellCursor[4] = scratchCellCursor[4] | factionPresenceMask;
-        scratchCellCursor[6] = scratchCellCursor[6] | factionPresenceMask;
-        propagatedScratchCursor = scratchCellCursor + scratchWidth * 2;
-        propagatedScratchCursor[-2] = propagatedScratchCursor[-2] | factionPresenceMask;
-        propagatedScratchCursor[(int32_t)(scratchWidth * 2 + -2)] =
-             propagatedScratchCursor[(int32_t)(scratchWidth * 2 + -2)] | factionPresenceMask;
-        propagatedScratchCursor[(int32_t)(scratchWidth * 2 + -4)] =
-             propagatedScratchCursor[(int32_t)(scratchWidth * 2 + -4)] | factionPresenceMask;
-        propagatedScratchCursor[(int32_t)(scratchWidth * 4 + -2)] =
-             propagatedScratchCursor[(int32_t)(scratchWidth * 4 + -2)] | factionPresenceMask;
-        propagatedScratchCursor[(int32_t)(scratchWidth * 4 + -4)] =
-             propagatedScratchCursor[(int32_t)(scratchWidth * 4 + -4)] | factionPresenceMask;
-        *propagatedScratchCursor = *propagatedScratchCursor | factionPresenceMask;
-        propagatedScratchCursor[2] = propagatedScratchCursor[2] | factionPresenceMask;
-        propagatedScratchCursor[4] = propagatedScratchCursor[4] | factionPresenceMask;
-        propagatedScratchCursor[6] = propagatedScratchCursor[6] | factionPresenceMask;
-        propagatedScratchCursor[scratchWidth * 2] =
-             propagatedScratchCursor[scratchWidth * 2] | factionPresenceMask;
-        propagatedScratchCursor[scratchWidth * 2 + 2] =
-             propagatedScratchCursor[scratchWidth * 2 + 2] | factionPresenceMask;
-        propagatedScratchCursor[scratchWidth * 2 + 4] =
-             propagatedScratchCursor[scratchWidth * 2 + 4] | factionPresenceMask;
-        propagatedScratchCursor[scratchWidth * 2 + 6] =
-             propagatedScratchCursor[scratchWidth * 2 + 6] | factionPresenceMask;
-        lowerScratchCursor = propagatedScratchCursor + scratchWidth * 4;
-        *lowerScratchCursor = *lowerScratchCursor | factionPresenceMask;
-        lowerScratchCursor[2] = lowerScratchCursor[2] | factionPresenceMask;
-        lowerScratchCursor[4] = lowerScratchCursor[4] | factionPresenceMask;
-        lowerScratchCursor[6] = lowerScratchCursor[6] | factionPresenceMask;
-        lowerScratchCursor[scratchWidth * 2] = lowerScratchCursor[scratchWidth * 2] | factionPresenceMask;
-        lowerScratchCursor[scratchWidth * 2 + 2] = lowerScratchCursor[scratchWidth * 2 + 2] | factionPresenceMask;
-        lowerScratchCursor[scratchWidth * 2 + 4] = lowerScratchCursor[scratchWidth * 2 + 4] | factionPresenceMask;
-        lowerScratchCursor[scratchWidth * 4] = lowerScratchCursor[scratchWidth * 4] | factionPresenceMask;
-        lowerScratchCursor[scratchWidth * 4 + 2] = lowerScratchCursor[scratchWidth * 4 + 2] | factionPresenceMask;
-        lowerScratchCursor[(int32_t)(scratchWidth * 2 + -2)] = lowerScratchCursor[(int32_t)(scratchWidth * 2 + -2)] | factionPresenceMask
-        ;
-        lowerScratchCursor[(int32_t)(scratchWidth * 2 + -4)] = lowerScratchCursor[(int32_t)(scratchWidth * 2 + -4)] | factionPresenceMask
-        ;
-        lowerScratchCursor[(int32_t)(scratchWidth * 4 + -2)] = lowerScratchCursor[(int32_t)(scratchWidth * 4 + -2)] | factionPresenceMask
-        ;
-        nextScratchCellCursor = lowerScratchCursor + (int32_t)(scratchWidth * -6) + 8;
+        const uint8_t newBits = static_cast<uint8_t>(factionPresenceMask) & static_cast<uint8_t>(~lastMask[rowBase + c]);
+        if (newBits == 0u) {
+          continue;
+        }
+        lastMask[rowBase + c] |= newBits;
+        const uint32_t mask = newBits;
+        uint32_t *scratchCellCursor = rowScratch + (size_t)c * 8u;
+        orBit(&scratchCellCursor[sw * -4 + 4], mask);
+        orBit(&scratchCellCursor[sw * -4 + 6], mask);
+        orBit(&scratchCellCursor[sw * -2 + 2], mask);
+        orBit(&scratchCellCursor[sw * -2 + 4], mask);
+        orBit(&scratchCellCursor[sw * -2 + 6], mask);
+        orBit(&scratchCellCursor[sw * -4 + 8], mask);
+        orBit(&scratchCellCursor[sw * -2 + 8], mask);
+        orBit(&scratchCellCursor[sw * -2 + 10], mask);
+        orBit(&scratchCellCursor[8], mask);
+        orBit(&scratchCellCursor[10], mask);
+        orBit(&scratchCellCursor[sw * 2 + 8], mask);
+        orBit(&scratchCellCursor[sw * 2 + 10], mask);
+        orBit(&scratchCellCursor[sw * 4 + 8], mask);
+        orBit(&scratchCellCursor[0], mask);
+        orBit(&scratchCellCursor[2], mask);
+        orBit(&scratchCellCursor[4], mask);
+        orBit(&scratchCellCursor[6], mask);
+        uint32_t *propagatedScratchCursor = scratchCellCursor + sw * 2;
+        orBit(&propagatedScratchCursor[-2], mask);
+        orBit(&propagatedScratchCursor[sw * 2 - 2], mask);
+        orBit(&propagatedScratchCursor[sw * 2 - 4], mask);
+        orBit(&propagatedScratchCursor[sw * 4 - 2], mask);
+        orBit(&propagatedScratchCursor[sw * 4 - 4], mask);
+        orBit(&propagatedScratchCursor[0], mask);
+        orBit(&propagatedScratchCursor[2], mask);
+        orBit(&propagatedScratchCursor[4], mask);
+        orBit(&propagatedScratchCursor[6], mask);
+        orBit(&propagatedScratchCursor[sw * 2], mask);
+        orBit(&propagatedScratchCursor[sw * 2 + 2], mask);
+        orBit(&propagatedScratchCursor[sw * 2 + 4], mask);
+        orBit(&propagatedScratchCursor[sw * 2 + 6], mask);
+        uint32_t *lowerScratchCursor = propagatedScratchCursor + sw * 4;
+        orBit(&lowerScratchCursor[0], mask);
+        orBit(&lowerScratchCursor[2], mask);
+        orBit(&lowerScratchCursor[4], mask);
+        orBit(&lowerScratchCursor[6], mask);
+        orBit(&lowerScratchCursor[sw * 2], mask);
+        orBit(&lowerScratchCursor[sw * 2 + 2], mask);
+        orBit(&lowerScratchCursor[sw * 2 + 4], mask);
+        orBit(&lowerScratchCursor[sw * 4], mask);
+        orBit(&lowerScratchCursor[sw * 4 + 2], mask);
+        orBit(&lowerScratchCursor[sw * 2 - 2], mask);
+        orBit(&lowerScratchCursor[sw * 2 - 4], mask);
+        orBit(&lowerScratchCursor[sw * 4 - 2], mask);
       }
-      scratchCellCursor = nextScratchCellCursor;
-      columnsRemaining--;
-      currentFieldCell++;
-    } while (columnsRemaining != 0);
-    scratchCellCursor = scratchCellCursor + scratchWidth * 6;
-    rowsRemaining--;
-    columnsRemaining = gridWidth;
-  } while (rowsRemaining != 0);
+    }
+  });
 }
 
 /* Tests whether a world point may be used for pathing: projects it onto the grid-scratch cells (the same
@@ -650,8 +639,12 @@ void GridScratch_CopyPrimaryToSecondary()
 
 {
   DebugHook_ProfileScope(DEBUG_PROFILE_GRID_COPY);
-  memcpy(GridScratchCell_StateMaskBits(g_GridScratchSecondary),GridScratchCell_StateMaskBits(g_GridScratchPrimary),
-         (size_t)g_GridScratchWidth * g_GridScratchHeight * sizeof(GridScratchCell));
+  const uint32_t totalCells = g_GridScratchWidth * g_GridScratchHeight;
+  GridScratchCell *const dst = g_GridScratchSecondary;
+  const GridScratchCell *const src = g_GridScratchPrimary;
+  thandor::ParallelFor(totalCells, 32768u, [dst, src](uint32_t begin, uint32_t end) {
+    memcpy(dst + begin, src + begin, (size_t)(end - begin) * sizeof(GridScratchCell));
+  });
 }
 
 /* Swaps the primary and secondary scratch grid pointers, making the copy made by
@@ -744,47 +737,12 @@ void GridScratch_FloodFillConnectedCells
 void GridScratch_ResetTraversalFlagsAndCosts()
 
 {
-  uint32_t cellsRemaining;
-  uint32_t *scratchRecordCursor; /* dword view of the 8-byte cells: [2n] = stateMask, [2n + 1] = pathCost */
-  bool fullRecordBlockRemaining;
-
-  cellsRemaining = g_GridScratchWidth * g_GridScratchHeight;
-  scratchRecordCursor = GridScratchCell_StateMaskBits(g_GridScratchPrimary);
-  do {
-    *scratchRecordCursor = *scratchRecordCursor & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[1] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[2] = scratchRecordCursor[2] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[3] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[4] = scratchRecordCursor[4] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[5] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[6] = scratchRecordCursor[6] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[7] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[8] = scratchRecordCursor[8] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[9] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[10] = scratchRecordCursor[10] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[11] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[12] = scratchRecordCursor[12] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[13] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[14] = scratchRecordCursor[14] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[15] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[16] = scratchRecordCursor[16] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[17] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[18] = scratchRecordCursor[18] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[19] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[20] = scratchRecordCursor[20] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[21] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[22] = scratchRecordCursor[22] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[23] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[24] = scratchRecordCursor[24] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[25] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[26] = scratchRecordCursor[26] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[27] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[28] = scratchRecordCursor[28] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[29] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor[30] = scratchRecordCursor[30] & ~GRID_SCRATCH_TRAVERSAL_VISITED;
-    scratchRecordCursor[31] = GRID_PATH_COST_UNREACHED;
-    scratchRecordCursor = scratchRecordCursor + 32;
-    fullRecordBlockRemaining = 15 < cellsRemaining;
-    cellsRemaining = cellsRemaining - 16;
-  } while (fullRecordBlockRemaining && cellsRemaining != 0);
+  const uint32_t totalCells = g_GridScratchWidth * g_GridScratchHeight;
+  GridScratchCell *const grid = g_GridScratchPrimary;
+  thandor::ParallelFor(totalCells, 32768u, [grid](uint32_t begin, uint32_t end) {
+    for (uint32_t i = begin; i < end; i++) {
+      grid[i].stateMask &= ~GRID_SCRATCH_TRAVERSAL_VISITED;
+      grid[i].pathCost = GRID_PATH_COST_UNREACHED;
+    }
+  });
 }

@@ -13,6 +13,8 @@
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
 
+#include <atomic>
+
 /* Module data. */
 
 /* Q12 height-delta scale per scan step: entry n = 4 / (n + 4) in Q12, rounded to nearest
@@ -65,7 +67,7 @@ struct TerrainProjectedOcclusion_SightPolicy {
             (int64_t)g_TerrainHeightDeltaScaleByStepQ12[scanStep];
     projectedHeightQ20 = FIXED_PRODUCT_SHR(scaledHeightProduct, 12);
     if ((int)thresholdQ20 <= (int)projectedHeightQ20) {
-      cell->occupancyMask = cell->occupancyMask | occupancyMaskBits;
+      std::atomic_ref<uint64_t>(cell->occupancyMask).fetch_or(occupancyMaskBits,std::memory_order_relaxed);
       horizonQ20 = projectedHeightQ20;
     }
     thresholdQ20 = horizonQ20;
@@ -122,8 +124,8 @@ void TerrainProjectedOcclusion_AccumulateMaskAroundWorldPoint
         (gridColumn < gridWidth)) {
       centerCellIndex = gridRow * gridWidth + gridColumn;
       if (!Any(fieldGrid->cells[centerCellIndex].flagsAndMaterial & FIELD_CELL_GRID_EDGE_MASK)) {
-        fieldGrid->cells[centerCellIndex].occupancyMask =
-             fieldGrid->cells[centerCellIndex].occupancyMask | occupancyMaskBits;
+        std::atomic_ref<uint64_t>(fieldGrid->cells[centerCellIndex].occupancyMask)
+            .fetch_or(occupancyMaskBits,std::memory_order_relaxed);
         rowStrideBytes = g_TerrainScanRowStrideBytes;
         /* the six neighbours of centre cell C, one per sector: C+1, C+1-W, C-W, C-1, C-1+W, C+W (W = grid width;
            the first address is cells[centerCellIndex + 1]) */

@@ -9,6 +9,7 @@
    fade towards the target level through the 256x256 byte clamp table. */
 
 #include <thandor/world/terrain/fog_visibility.h>
+#include <thandor/core/thread_pool.h>
 #include <thandor/thandor.h>
 #include <thandor/gameplay/ai/improved.h>
 
@@ -30,27 +31,23 @@ void FieldGrid_ApplyByteClampLookupToCells(FieldGridByteOffset factionIndex,Fiel
   uint8_t mappedLightingIndex;
   FieldGridDimension gridWidth;
 
-  /* for loops instead of the original's do-while (0 width or height: no pass instead of 2^32) */
-  gridWidth = fieldGrid->gridWidth;
-  currentCell = fieldGrid->cells;
+  const uint32_t totalCells = fieldGrid->gridWidth * fieldGrid->gridHeight;
+  FieldGridCell *const cells = fieldGrid->cells;
   clampLookup = g_TerrainByteClampLookup;
   /* open-thandor: while spectating with "zuschauen_alles" the fog follows every faction's sight */
   const bool allFactions = AiImproved_SpectatorSeesAll();
   const bool mapRevealed = AiImproved_MapRevealed(); /* open-thandor: "karte_aufdecken", no fog at all */
-  for (rowsRemaining = fieldGrid->gridHeight; rowsRemaining != 0; rowsRemaining--) {
-    for (columnsRemaining = gridWidth; columnsRemaining != 0; columnsRemaining--) {
-      /* The lookup is 64-KiB aligned: the original puts the occupancy byte and the lighting index into the
-         pointer's low word, i.e. indexes the table with (occupancy << 8) | lighting index. */
-      const uint8_t occupancyByte = mapRevealed ? FIELD_CELL_OCCUPANCY_REVEALED_BYTE :
-                                    allFactions ? FieldGridCell_AllFactionsOccupancyByte(currentCell) :
-                                                  FieldGridCell_OccupancyByte(currentCell,factionIndex);
-      mappedLightingIndex =
-           clampLookup[(uint32_t)occupancyByte << 8 |
-                       (uint32_t)currentCell->visibilityLightingIndex];
-      currentCell->visibilityLightingIndex = mappedLightingIndex;
-      currentCell = currentCell + 1;
-    }
-  }
+  thandor::ParallelFor(totalCells, 4096u,
+                       [cells, clampLookup, allFactions, mapRevealed, factionIndex](uint32_t begin, uint32_t end) {
+                         for (uint32_t i = begin; i < end; i++) {
+                           FieldGridCell *c = &cells[i];
+                           const uint8_t occupancyByte = mapRevealed ? FIELD_CELL_OCCUPANCY_REVEALED_BYTE :
+                                                         allFactions ? FieldGridCell_AllFactionsOccupancyByte(c) :
+                                                                       FieldGridCell_OccupancyByte(c,factionIndex);
+                           c->visibilityLightingIndex =
+                               clampLookup[(uint32_t)occupancyByte << 8 | (uint32_t)c->visibilityLightingIndex];
+                         }
+                       });
 }
 
 /* Rebuilds every cell's fog-of-war lighting index (visibilityLightingIndex) from the occupancy byte of

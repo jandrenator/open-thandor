@@ -27,7 +27,8 @@ void FrontendAiSettingsAction_OpenPage(UiNodeBase *sourceNode);
 void FrontendAiSettingsPage_ReleaseHost(UiNodeBase *frontendRoot);
 
 /* v18h: the button "Mods" of the options page (below "Tastatur"), added at run time; called whenever the options page
-   opens. styleSource: a button of the page whose state flags and sound it takes. */
+   opens. With mods\grafik.ini also the button "Grafik" above "Anzeige": every switch of the mod "grafik" on one page.
+   styleSource: a button of the page whose state flags and sound it takes. */
 void FrontendModsButton_Ensure(UiNodeBase *optionsPage,UiFramedTextButtonControl *styleSource);
 
 #endif /* THANDOR_UI_FRONTEND_AI_SETTINGS_PANEL_H */

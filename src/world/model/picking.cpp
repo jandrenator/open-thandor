@@ -9,7 +9,11 @@
    hit on its mesh triangles. */
 
 #include <thandor/world/model/picking.h>
+#include <thandor/world/runtime/spatial_grid.h>
 #include <thandor/thandor.h>
+
+#include <algorithm>
+#include <vector>
 
 /* Module data. */
 
@@ -385,19 +389,37 @@ bool ModelRuntime_RaycastCandidateListNearestFiltered
             (&g_ModelRaycastWorldDirectionQ28,elevationAngle,azimuthAngle);
   nearestModelNode = nullptr;
   bestDistanceQ12 = MODEL_RAYCAST_NO_HIT_DISTANCE;
-  for (modelNodeRuntime = WorldNode_View<ModelRuntimeNode>(worldRuntime->ownerListHead.get());
-      modelNodeRuntime != nullptr;
-      modelNodeRuntime = WorldNode_View<ModelRuntimeNode>(modelNodeRuntime->common.nextNode.get())) {
-    if (modelNodeRuntime != excludedNode && modelNodeRuntime->ownerClassId == requiredOwnerId &&
-        !Any(modelNodeRuntime->runtimeFlags & MODEL_NODE_FLAG_RAY_TRANSPARENT) &&
-        DepthBinMasks_Overlap(modelNodeRuntime->depthBinMaskFar,modelNodeRuntime->depthBinMaskNear,
-                              rayYBinMask,rayXBinMask) &&
-        (skipCandidate == nullptr || !skipCandidate(modelNodeRuntime,skipContext))) {
-      hierarchyDistanceQ12 = ModelNodeRuntime_RaycastHierarchyNearest(modelNodeRuntime,&hierarchyNearestNode);
+  auto testCandidate = [&](ModelRuntimeNode *candNode) {
+    if (candNode != excludedNode && candNode->ownerClassId == requiredOwnerId &&
+        !Any(candNode->runtimeFlags & MODEL_NODE_FLAG_RAY_TRANSPARENT) &&
+        DepthBinMasks_Overlap(candNode->depthBinMaskFar,candNode->depthBinMaskNear,rayYBinMask,rayXBinMask) &&
+        (skipCandidate == nullptr || !skipCandidate(candNode,skipContext))) {
+      hierarchyDistanceQ12 = ModelNodeRuntime_RaycastHierarchyNearest(candNode,&hierarchyNearestNode);
       if (hierarchyDistanceQ12 <= bestDistanceQ12) {
         bestDistanceQ12 = hierarchyDistanceQ12;
         nearestModelNode = hierarchyNearestNode;
       }
+    }
+  };
+  if (requiredOwnerId == WORLD_OWNER_RUNTIME_MODEL && thandor::SpatialGrid_IsActiveFor(worldRuntime)) {
+    static std::vector<thandor::SpatialModelCandidate> s_rayCandidates;
+    const Q12 endX = originXQ12 + (Q12)(((int64_t)g_ModelRaycastWorldDirectionQ28.x * (int64_t)maximumDistanceQ12) >> 28);
+    const Q12 endY = originYQ12 + (Q12)(((int64_t)g_ModelRaycastWorldDirectionQ28.y * (int64_t)maximumDistanceQ12) >> 28);
+    const Q12 pad = thandor::SpatialGrid_MaxBoundingRadiusQ12() + 0x1000;
+    const Q12 minX = std::min(originXQ12, endX) - pad;
+    const Q12 maxX = std::max(originXQ12, endX) + pad;
+    const Q12 minY = std::min(originYQ12, endY) - pad;
+    const Q12 maxY = std::max(originYQ12, endY) + pad;
+    thandor::SpatialGrid_QueryBox(minX, maxX, minY, maxY, s_rayCandidates, true);
+    for (const thandor::SpatialModelCandidate &cand : s_rayCandidates) {
+      testCandidate(WorldNode_View<ModelRuntimeNode>(cand.node));
+    }
+  }
+  else {
+    for (modelNodeRuntime = WorldNode_View<ModelRuntimeNode>(worldRuntime->ownerListHead.get());
+        modelNodeRuntime != nullptr;
+        modelNodeRuntime = WorldNode_View<ModelRuntimeNode>(modelNodeRuntime->common.nextNode.get())) {
+      testCandidate(modelNodeRuntime);
     }
   }
   *outNearestModelNode = nearestModelNode;

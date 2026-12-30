@@ -81,11 +81,14 @@
 #include <vector>
 
 #include <thandor/thandor.h>
+#include <thandor/core/thread_pool.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/sdl3/platform.h>
 #include <thandor/platform/sdl3/sdl_objects.h>
 #include <thandor/platform/system/win32.h>
 #include <thandor/graphics/core/draw2d.h>
+#include <thandor/graphics/render/projection.h>
+#include <thandor/world/terrain/field_lighting.h>
 #include <thandor/ui/text/hd_font.h>
 
 #include "gpu_diagnostics.h"
@@ -283,6 +286,8 @@ struct PendingScene {
   /* "himmel": the last column and row of the map's grid and the cells of the fade (all 0: none), see
      GrafikSceneUniforms */
   float mapEdge[3] = {0.0f, 0.0f, 0.0f};
+  /* Jdnr Grafik Ultra: unit 2D screen direction TOWARD live terrain sun (projected via g_ViewProjectionMatrixFixed) */
+  float sunDir[2] = {-0.68f, -0.73f};
 };
 
 /* A run of 2D draw-list quads with one page and blend mode, or (scene) the place of a 3D scene. */
@@ -381,6 +386,7 @@ struct GpuState {
   std::vector<GpuVertex> vertices;
   std::vector<GpuRun> runs;
   std::vector<RunBounds> runBounds; /* triangles of the last run, when it is GPU_RUN_ALPHA_WRITES_DEPTH */
+  bool lastRunWater = false; /* coplanar water-grid triangles never overlap each other -> avoid 150+ split runs */
   bool atlasResetLogged = false;
   bool renderFailureLogged = false;
 
@@ -458,17 +464,24 @@ GpuState s_gpu;
    frame target (RecordGrafikScene). Made when first needed, released with the device. */
 struct GrafikState {
   SDL_GPUGraphicsPipeline *resolve = nullptr;
+  SDL_GPUGraphicsPipeline *bloomExtract = nullptr;
+  SDL_GPUGraphicsPipeline *bloomBlur = nullptr;
+  SDL_GPUSampler *linearSampler = nullptr;
   bool pipelineTried = false; /* the resolve pipeline was tried (once per device; logged when it failed) */
   bool depthSampling = false; /* the device can sample a D32_FLOAT depth target */
   SDL_GPUTexture *color = nullptr;
   SDL_GPUTexture *depth = nullptr;
+  SDL_GPUTexture *bloomA = nullptr;
+  SDL_GPUTexture *bloomB = nullptr;
   Uint32 width = 0; /* texels: the frame target's size x factor */
   Uint32 height = 0;
+  Uint32 bloomWidth = 0;
+  Uint32 bloomHeight = 0;
   int factor = 0;
   Uint32 failedWidth = 0; /* the size whose targets could not be had (not tried again) */
   Uint32 failedHeight = 0;
   int loggedFactor = -1; /* the state last logged ("Jdnr Grafik: ...") */
-  int loggedOutlines = -1;
+  int loggedFlags = -1;
 };
 
 GrafikState s_grafik;
@@ -588,7 +601,7 @@ bool AllocateAtlasRectangle(uint32_t width, uint32_t height, uint32_t &outX, uin
    original never showed it - does not seep into the visible ones; when all four are invisible the plain average
    stays. Opaque and additive packets ignore the alpha and get the plain average of every channel. */
 void QueueTextureLevels(const AtlasKey &key, uint32_t x, uint32_t y, size_t sourceOffset,
-                        uint32_t sourceRowPixels) noexcept
+                        uint32_t sourceRowPixels, bool constantRgb = false, uint32_t constantRgbValue = 0) noexcept
 {
   const uint32_t lastLevel = std::min({kAtlasLevels - 1, key.widthLog2, key.heightLog2});
   uint32_t sourceWidth = 1u << key.widthLog2;
@@ -600,37 +613,60 @@ void QueueTextureLevels(const AtlasKey &key, uint32_t x, uint32_t y, size_t sour
     const size_t stagingOffset =
         (s_gpu.staging.size() + kUploadPlacementPixels - 1) / kUploadPlacementPixels * kUploadPlacementPixels;
     s_gpu.staging.resize(stagingOffset + static_cast<size_t>(rowPixels) * height);
-    const uint32_t *source = s_gpu.staging.data() + sourceOffset;
-    uint32_t *destination = s_gpu.staging.data() + stagingOffset;
-    for (uint32_t row = 0; row < height; row++, source += sourceRowPixels * 2, destination += rowPixels) {
-      for (uint32_t column = 0; column < width; column++) {
-        const uint32_t texels[4] = {source[column * 2], source[column * 2 + 1], source[sourceRowPixels + column * 2],
-                                    source[sourceRowPixels + column * 2 + 1]};
-        uint32_t alphaSum = 0;
-        for (const uint32_t texel : texels) {
-          alphaSum += texel >> 24;
+    const uint32_t *const sourceBase = s_gpu.staging.data() + sourceOffset;
+    uint32_t *const destBase = s_gpu.staging.data() + stagingOffset;
+    const bool weighted = (key.variant == ATLAS_WEIGHTED);
+
+    auto processRows = [sourceBase, destBase, sourceRowPixels, rowPixels, width, weighted, constantRgb,
+                        constantRgbValue](uint32_t rBegin, uint32_t rEnd) {
+      if (constantRgb) {
+        /* Shadow textures have constant white RGB across all 256 palette entries: zero integer divisions! */
+        for (uint32_t row = rBegin; row < rEnd; row++) {
+          const uint32_t *src = sourceBase + static_cast<size_t>(row) * sourceRowPixels * 2u;
+          uint32_t *dst = destBase + static_cast<size_t>(row) * rowPixels;
+          for (uint32_t col = 0; col < width; col++) {
+            const uint32_t aSum = (src[col * 2] >> 24) + (src[col * 2 + 1] >> 24) +
+                                  (src[sourceRowPixels + col * 2] >> 24) +
+                                  (src[sourceRowPixels + col * 2 + 1] >> 24);
+            dst[col] = (((aSum + 2u) >> 2) << 24) | constantRgbValue;
+          }
         }
-        uint32_t result = ((alphaSum + 2) / 4) << 24;
-        for (int shift = 0; shift < 24; shift += 8) {
-          uint32_t channel = 0;
-          if ((key.variant == ATLAS_WEIGHTED) && (alphaSum != 0)) {
-            uint32_t sum = 0;
-            for (const uint32_t texel : texels) {
-              sum += ((texel >> shift) & 0xFF) * (texel >> 24);
-            }
-            channel = (sum + alphaSum / 2) / alphaSum;
+        return;
+      }
+      for (uint32_t row = rBegin; row < rEnd; row++) {
+        const uint32_t *src = sourceBase + static_cast<size_t>(row) * sourceRowPixels * 2u;
+        uint32_t *dst = destBase + static_cast<size_t>(row) * rowPixels;
+        for (uint32_t column = 0; column < width; column++) {
+          const uint32_t t0 = src[column * 2];
+          const uint32_t t1 = src[column * 2 + 1];
+          const uint32_t t2 = src[sourceRowPixels + column * 2];
+          const uint32_t t3 = src[sourceRowPixels + column * 2 + 1];
+          const uint32_t a0 = t0 >> 24, a1 = t1 >> 24, a2 = t2 >> 24, a3 = t3 >> 24;
+          const uint32_t alphaSum = a0 + a1 + a2 + a3;
+          uint32_t result = ((alphaSum + 2u) >> 2) << 24;
+          if (weighted && (alphaSum != 0)) {
+            const uint32_t half = alphaSum >> 1;
+            const uint32_t b = ((t0 & 0xFFu) * a0 + (t1 & 0xFFu) * a1 + (t2 & 0xFFu) * a2 + (t3 & 0xFFu) * a3 + half) / alphaSum;
+            const uint32_t g = (((t0 >> 8) & 0xFFu) * a0 + ((t1 >> 8) & 0xFFu) * a1 + ((t2 >> 8) & 0xFFu) * a2 + ((t3 >> 8) & 0xFFu) * a3 + half) / alphaSum;
+            const uint32_t r = (((t0 >> 16) & 0xFFu) * a0 + ((t1 >> 16) & 0xFFu) * a1 + ((t2 >> 16) & 0xFFu) * a2 + ((t3 >> 16) & 0xFFu) * a3 + half) / alphaSum;
+            result |= b | (g << 8) | (r << 16);
           }
           else {
-            uint32_t sum = 0;
-            for (const uint32_t texel : texels) {
-              sum += (texel >> shift) & 0xFF;
-            }
-            channel = (sum + 2) / 4;
+            const uint32_t b = ((t0 & 0xFFu) + (t1 & 0xFFu) + (t2 & 0xFFu) + (t3 & 0xFFu) + 2u) >> 2;
+            const uint32_t g = (((t0 >> 8) & 0xFFu) + ((t1 >> 8) & 0xFFu) + ((t2 >> 8) & 0xFFu) + ((t3 >> 8) & 0xFFu) + 2u) >> 2;
+            const uint32_t r = (((t0 >> 16) & 0xFFu) + ((t1 >> 16) & 0xFFu) + ((t2 >> 16) & 0xFFu) + ((t3 >> 16) & 0xFFu) + 2u) >> 2;
+            result |= b | (g << 8) | (r << 16);
           }
-          result |= channel << shift;
+          dst[column] = result;
         }
-        destination[column] = result;
       }
+    };
+
+    if (width >= 64u && height >= 64u) {
+      thandor::ParallelFor(height, 16u, processRows);
+    }
+    else {
+      processRows(0u, height);
     }
     s_gpu.uploads.push_back(PendingUpload{x >> level, y >> level, width, height, stagingOffset, rowPixels, level});
     s_gpu.times.uploadedTexels += width * height;
@@ -651,21 +687,43 @@ void QueueTextureConversion(const AtlasKey &key, uint32_t x, uint32_t y) noexcep
   const size_t stagingOffset =
       (s_gpu.staging.size() + kUploadPlacementPixels - 1) / kUploadPlacementPixels * kUploadPlacementPixels;
   s_gpu.staging.resize(stagingOffset + static_cast<size_t>(rowPixels) * height);
-  uint32_t *destination = s_gpu.staging.data() + stagingOffset;
+  uint32_t *const destinationBase = s_gpu.staging.data() + stagingOffset;
+  bool constantRgb = false;
+  uint32_t constantRgbValue = 0;
   if (key.palette != nullptr) {
     /* a palette entry is 8 bytes, the ARGB colour at +0 */
+    constantRgb = true;
     for (int index = 0; index < 256; index++) {
-      s_gpu.paletteLut[index] = Thandor_LoadU32(key.palette + index * 8);
-    }
-    const uint8_t *source = key.texels;
-    for (uint32_t row = 0; row < height; row++, source += width, destination += rowPixels) {
-      for (uint32_t column = 0; column < width; column++) {
-        destination[column] = s_gpu.paletteLut[source[column]];
+      const uint32_t entry = Thandor_LoadU32(key.palette + index * 8);
+      s_gpu.paletteLut[index] = entry;
+      if (index == 0) {
+        constantRgbValue = entry & 0x00FFFFFFu;
       }
+      else if ((entry & 0x00FFFFFFu) != constantRgbValue) {
+        constantRgb = false;
+      }
+    }
+    const uint8_t *const sourceBase = key.texels;
+    const uint32_t *const lut = s_gpu.paletteLut;
+    auto convertRows = [sourceBase, destinationBase, lut, width, rowPixels](uint32_t rBegin, uint32_t rEnd) {
+      for (uint32_t row = rBegin; row < rEnd; row++) {
+        const uint8_t *src = sourceBase + static_cast<size_t>(row) * width;
+        uint32_t *dst = destinationBase + static_cast<size_t>(row) * rowPixels;
+        for (uint32_t column = 0; column < width; column++) {
+          dst[column] = lut[src[column]];
+        }
+      }
+    };
+    if (width >= 128u && height >= 128u) {
+      thandor::ParallelFor(height, 32u, convertRows);
+    }
+    else {
+      convertRows(0u, height);
     }
   }
   else {
     const uint8_t *source = key.texels;
+    uint32_t *destination = destinationBase;
     for (uint32_t row = 0; row < height; row++, source += width * 4, destination += rowPixels) {
       std::memcpy(destination, source, width * sizeof(uint32_t));
     }
@@ -673,7 +731,7 @@ void QueueTextureConversion(const AtlasKey &key, uint32_t x, uint32_t y) noexcep
   s_gpu.uploads.push_back(PendingUpload{x, y, width, height, stagingOffset, rowPixels, 0});
   s_gpu.times.uploadedTexels += static_cast<uint32_t>(texelCount);
   if (s_gpu.sceneFiltered) {
-    QueueTextureLevels(key, x, y, stagingOffset, rowPixels);
+    QueueTextureLevels(key, x, y, stagingOffset, rowPixels, constantRgb, constantRgbValue);
   }
 }
 
@@ -792,9 +850,6 @@ void FlattenTile(std::vector<float> &pixels, uint32_t width, uint32_t height) no
     }
   }
 }
-
-void QueueTextureLevels(const AtlasKey &key, uint32_t x, uint32_t y, size_t sourceOffset,
-                        uint32_t sourceRowPixels) noexcept;
 
 /* Makes the terrain tile of the texture (see above) in the staging pixels and queues its upload to (x, y) with its
    smaller levels. The tile has the texture's size. Soil: the soil rows are fewer than the tile is high (160 of 256
@@ -1481,11 +1536,13 @@ void AppendPacket(const GraphicsPrimitivePacket *packet, const SDL_Rect &scissor
   if (vertexCount == 0) {
     return;
   }
+  const bool isWaterPacket = (packet->jdnrSurface == GRAPHICS_PACKET_SURFACE_WATER);
   /* The alpha-tested modes write depth per pixel while they draw, so a later packet of such a run must not
-     overlap an earlier one: their colour and depth draws would both happen before it. Such a packet starts a
-     new run (bounding boxes; overlapping is rare apart from foliage). */
+     overlap an earlier one: their colour and depth draws would both happen before it. Coplanar water-grid
+     triangles share only edges and never overlap each other, so joining consecutive water packets collapses
+     150-300 redundant draw calls & O(N^2) AABB checks into a single batch! */
   RunBounds bounds{2.0f, 2.0f, -2.0f, -2.0f};
-  if (kind == GPU_RUN_ALPHA_WRITES_DEPTH) {
+  if ((kind == GPU_RUN_ALPHA_WRITES_DEPTH) && !isWaterPacket) {
     for (Uint32 index = firstVertex; index < firstVertex + vertexCount; index++) {
       const GpuVertex &vertex = s_gpu.vertices[index];
       const float x = vertex.x / vertex.w;
@@ -1502,17 +1559,25 @@ void AppendPacket(const GraphicsPrimitivePacket *packet, const SDL_Rect &scissor
                  (last.scissor.w == scissor.w) && (last.scissor.h == scissor.h) &&
                  (last.firstVertex + last.vertexCount == firstVertex);
     if (joins && (kind == GPU_RUN_ALPHA_WRITES_DEPTH)) {
-      for (const RunBounds &earlier : s_gpu.runBounds) {
-        if ((bounds.minX < earlier.maxX) && (earlier.minX < bounds.maxX) && (bounds.minY < earlier.maxY) &&
-            (earlier.minY < bounds.maxY)) {
-          joins = false;
-          break;
+      if (isWaterPacket && s_gpu.lastRunWater) {
+        /* non-overlapping coplanar water grid -> always joins */
+      }
+      else if (isWaterPacket != s_gpu.lastRunWater) {
+        joins = false;
+      }
+      else {
+        for (const RunBounds &earlier : s_gpu.runBounds) {
+          if ((bounds.minX < earlier.maxX) && (earlier.minX < bounds.maxX) && (bounds.minY < earlier.maxY) &&
+              (earlier.minY < bounds.maxY)) {
+            joins = false;
+            break;
+          }
         }
       }
     }
     if (joins) {
       last.vertexCount += vertexCount;
-      if (kind == GPU_RUN_ALPHA_WRITES_DEPTH) {
+      if ((kind == GPU_RUN_ALPHA_WRITES_DEPTH) && !isWaterPacket) {
         s_gpu.runBounds.push_back(bounds);
       }
       return;
@@ -1520,7 +1585,8 @@ void AppendPacket(const GraphicsPrimitivePacket *packet, const SDL_Rect &scissor
   }
   s_gpu.runs.push_back(GpuRun{kind, scissor, firstVertex, vertexCount});
   s_gpu.runBounds.clear();
-  if (kind == GPU_RUN_ALPHA_WRITES_DEPTH) {
+  s_gpu.lastRunWater = isWaterPacket;
+  if ((kind == GPU_RUN_ALPHA_WRITES_DEPTH) && !isWaterPacket) {
     s_gpu.runBounds.push_back(bounds);
   }
 }
@@ -1629,15 +1695,18 @@ bool EnsureFilterPipelines() noexcept
    GPU frame (not compare mode, whose pictures compare the original's), smooth triangles, and the pipelines there. */
 bool TextureFilterWanted() noexcept
 {
-  const bool wanted = AiImproved_GrafikTextureFilterActive() && (s_gpu.mode == GPU_MODE_ON) &&
+  const bool wanted = (AiImproved_GrafikTextureFilterActive() || AiImproved_GrafikTextureReliefActive()) &&
+                      (s_gpu.mode == GPU_MODE_ON) &&
                       (s_gpu.rasterization == GPU_RASTERIZATION_SMOOTH);
   const bool filtered = wanted && EnsureFilterPipelines();
-  const int state = filtered ? 2 : (wanted ? 1 : 0);
+  const int state = (filtered ? 2 : (wanted ? 1 : 0)) | (AiImproved_GrafikTextureReliefActive() ? 4 : 0);
   if (state != s_gpu.loggedFilter) {
     s_gpu.loggedFilter = state;
-    Thandor_Log("Jdnr Grafik: glatte Texturen %s",
-                filtered ? "an (bilinear, 5 Stufen, bis 16-fach anisotrop)"
-                         : (wanted ? "gewuenscht, aber nicht moeglich" : "aus"));
+    Thandor_Log("Jdnr Grafik: glatte Texturen %s, Textur-Relief %s",
+                AiImproved_GrafikTextureFilterActive()
+                    ? (filtered ? "an (bilinear, 5 Stufen, bis 16-fach anisotrop)" : "gewuenscht, nicht moeglich")
+                    : "aus",
+                (filtered && AiImproved_GrafikTextureReliefActive()) ? "an" : "aus");
   }
   return filtered;
 }
@@ -1980,13 +2049,20 @@ void RecordSceneRuns(SDL_GPUCommandBuffer *&commands, SDL_GPUTexture *colorTextu
      carry their flags); their uniforms go to every command buffer the pass uses */
   SDL_GPUGraphicsPipeline *const *const pipelines = filtered ? s_gpu.filterPipelines : s_gpu.pipelines;
   /* half a level sharper than the footprint asks for: the ground keeps its grain without flickering */
+  const bool reliefActive = AiImproved_GrafikTextureReliefActive();
+  const bool textureFilterActive = (grafikShader == 2) && AiImproved_GrafikTextureFilterActive();
   const thandor::sdl3::GrafikSceneUniforms filterUniforms{
-      (grafikShader == 2) ? 16.0f : 0.0f, -0.5f,
+      textureFilterActive ? 16.0f : 0.0f,
+      -0.5f,
       static_cast<float>(std::fmod(static_cast<double>(SDL_GetTicks()) / 1000.0, 3600.0)),
-      0.0f,
+      reliefActive ? 1.0f : 0.0f,
       mapEdge[0],
       mapEdge[1],
       mapEdge[2],
+      1.0f, /* Wasser 2.0 wave normals + Fresnel when wasser is active */
+      1.0f, /* soilReliefStrength */
+      0.55f, /* modelSharpenStrength (CAS) */
+      0.85f, /* specularStrength (bevel relief + metallic sheen) */
       0.0f};
   /* Jdnr Grafik (RecordGrafikScene): the large targets - their own depth texture, kept for the resolve pass, and the
      runs' scissors (target pixels of the frame target) x the factor; the clip-space vertices need no change */
@@ -2386,6 +2462,28 @@ void GpuRenderer_EndScene()
   scene.mapEdge[0] = skyEdge ? static_cast<float>(g_JdnrTerrainGridSize[0] - 1) : 0.0f;
   scene.mapEdge[1] = skyEdge ? static_cast<float>(g_JdnrTerrainGridSize[1] - 1) : 0.0f;
   scene.mapEdge[2] = skyEdge ? kSkyEdgeCells : 0.0f;
+  {
+    /* Project -g_TerrainLightDirection (pointing TOWARD sun) into screen space using the live view basis */
+    const GraphicsFixedVec3 lightRay = FieldGrid_GetTerrainLightDirection();
+    const double lx = -static_cast<double>(lightRay.x);
+    const double ly = -static_cast<double>(lightRay.y);
+    const double lz = -static_cast<double>(lightRay.z);
+    const double vx = static_cast<double>(g_ViewProjectionMatrixFixed.basisRow0[0]) * lx +
+                      static_cast<double>(g_ViewProjectionMatrixFixed.basisRow0[1]) * ly +
+                      static_cast<double>(g_ViewProjectionMatrixFixed.basisRow0[2]) * lz;
+    const double vy = static_cast<double>(g_ViewProjectionMatrixFixed.basisRow1[0]) * lx +
+                      static_cast<double>(g_ViewProjectionMatrixFixed.basisRow1[1]) * ly +
+                      static_cast<double>(g_ViewProjectionMatrixFixed.basisRow1[2]) * lz;
+    const double len = std::hypot(vx, vy);
+    if (len > 1e-6) {
+      scene.sunDir[0] = static_cast<float>(vx / len);
+      scene.sunDir[1] = static_cast<float>(vy / len);
+    }
+    else {
+      scene.sunDir[0] = -0.68f;
+      scene.sunDir[1] = -0.73f;
+    }
+  }
   scene.vertices.swap(s_gpu.vertices);
   scene.runs.swap(s_gpu.runs);
   scene.staging.swap(s_gpu.staging);
@@ -2664,34 +2762,51 @@ constexpr Uint32 kGrafikMaxTextureSize = 16384;
 
 /* The wanted state: factor 2 with "glaettung", else 1; contours with "konturen". False when neither is on (the scene is
    drawn straight into the frame target as in 1.0.8) and in compare mode (its pictures compare the original's). */
-bool GrafikWanted(int *factor, bool *outlines) noexcept
+bool GrafikWanted(int *factor, Sint32 *flagsMask) noexcept
 {
-  *factor = AiImproved_GrafikSmoothingActive() ? 2 : 1;
-  *outlines = AiImproved_GrafikOutlinesActive();
+  const bool smooth = AiImproved_GrafikSmoothingActive();
+  const bool ultra = smooth && AiImproved_GrafikUltraSmoothingActive();
+  *factor = ultra ? 3 : (smooth ? 2 : 1);
+  Sint32 flags = 0;
+  if (AiImproved_GrafikOutlinesActive()) flags |= thandor::sdl3::kGrafikResolveFlagOutlines;
+  if (AiImproved_GrafikContactShadowsActive()) flags |= thandor::sdl3::kGrafikResolveFlagContactAo;
+  if (AiImproved_GrafikBloomActive()) flags |= thandor::sdl3::kGrafikResolveFlagBloom;
+  if (AiImproved_GrafikAtmosphereActive()) flags |= thandor::sdl3::kGrafikResolveFlagAtmosphere;
+  *flagsMask = flags;
   if (s_gpu.mode == GPU_MODE_COMPARE) {
     return false;
   }
-  if ((*factor != s_grafik.loggedFactor) || ((*outlines ? 1 : 0) != s_grafik.loggedOutlines)) {
+  if ((*factor != s_grafik.loggedFactor) || (flags != s_grafik.loggedFlags)) {
     s_grafik.loggedFactor = *factor;
-    s_grafik.loggedOutlines = *outlines ? 1 : 0;
-    Thandor_Log("Jdnr Grafik: Glaettung %s, Konturen %s", (*factor > 1) ? "an (2 x 2 Abtastungen je Bildpunkt)" : "aus",
-                *outlines ? "an" : "aus");
+    s_grafik.loggedFlags = flags;
+    Thandor_Log("Jdnr Grafik Ultra: Glaettung %dx, Konturen %s, Kontaktschatten %s, Bloom %s, Atmosphaere %s",
+                *factor,
+                (flags & thandor::sdl3::kGrafikResolveFlagOutlines) ? "an" : "aus",
+                (flags & thandor::sdl3::kGrafikResolveFlagContactAo) ? "an" : "aus",
+                (flags & thandor::sdl3::kGrafikResolveFlagBloom) ? "an" : "aus",
+                (flags & thandor::sdl3::kGrafikResolveFlagAtmosphere) ? "an" : "aus");
   }
-  return (*factor > 1) || *outlines;
+  return (*factor > 1) || (flags != 0);
 }
 
 void ReleaseGrafikTargets() noexcept
 {
   SDL_ReleaseGPUTexture(s_gpu.device, s_grafik.color);
   SDL_ReleaseGPUTexture(s_gpu.device, s_grafik.depth);
+  SDL_ReleaseGPUTexture(s_gpu.device, s_grafik.bloomA);
+  SDL_ReleaseGPUTexture(s_gpu.device, s_grafik.bloomB);
   s_grafik.color = nullptr;
   s_grafik.depth = nullptr;
+  s_grafik.bloomA = nullptr;
+  s_grafik.bloomB = nullptr;
   s_grafik.width = 0;
   s_grafik.height = 0;
+  s_grafik.bloomWidth = 0;
+  s_grafik.bloomHeight = 0;
   s_grafik.factor = 0;
 }
 
-/* The resolve pipeline, tried once per device (gpu_grafik.cpp makes its shaders). */
+/* The resolve + bloom pipelines, tried once per device (gpu_grafik.cpp makes their shaders). */
 bool EnsureGrafikPipeline() noexcept
 {
   if (s_grafik.pipelineTried) {
@@ -2702,13 +2817,23 @@ bool EnsureGrafikPipeline() noexcept
       s_gpu.device, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
       SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
   if (!s_grafik.depthSampling) {
-    Thandor_Log("Jdnr Grafik: das Geraet kann die Tiefe nicht lesen - Glaettung und Konturen bleiben aus");
+    Thandor_Log("Jdnr Grafik: das Geraet kann die Tiefe nicht lesen - Grafik Ultra Resolve bleibt aus");
     return false;
   }
+  SDL_GPUSamplerCreateInfo linInfo;
+  SDL_zero(linInfo);
+  linInfo.min_filter = SDL_GPU_FILTER_LINEAR;
+  linInfo.mag_filter = SDL_GPU_FILTER_LINEAR;
+  linInfo.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+  linInfo.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+  linInfo.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+  linInfo.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+  s_grafik.linearSampler = thandor::sdl3::CreateGpuSamplerLogged(s_gpu.device, &linInfo, "Jdnr Grafik linear");
+
   SDL_GPUShader *vertex = nullptr;
   SDL_GPUShader *fragment = nullptr;
   if (!thandor::sdl3::CreateGrafikResolveShaders(s_gpu.device, s_gpu.shaderFormat, &vertex, &fragment)) {
-    Thandor_Log("Jdnr Grafik: keine Shader - Glaettung und Konturen bleiben aus");
+    Thandor_Log("Jdnr Grafik: keine Resolve-Shader - Grafik Ultra bleibt aus");
     return false;
   }
   SDL_GPUColorTargetDescription colorTarget;
@@ -2724,74 +2849,122 @@ bool EnsureGrafikPipeline() noexcept
   info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
   info.target_info.color_target_descriptions = &colorTarget;
   info.target_info.num_color_targets = 1;
-  s_grafik.resolve = thandor::sdl3::CreateGpuPipelineLogged(s_gpu.device, &info, "Jdnr Grafik");
+  s_grafik.resolve = thandor::sdl3::CreateGpuPipelineLogged(s_gpu.device, &info, "Jdnr Grafik Resolve");
   SDL_ReleaseGPUShader(s_gpu.device, vertex);
   SDL_ReleaseGPUShader(s_gpu.device, fragment);
   if (s_grafik.resolve == nullptr) {
-    Thandor_Log("Jdnr Grafik: Pipeline nicht angelegt (%s) - Glaettung und Konturen bleiben aus", SDL_GetError());
+    Thandor_Log("Jdnr Grafik: Resolve-Pipeline nicht angelegt (%s)", SDL_GetError());
     return false;
   }
-  Thandor_Log("Jdnr Grafik: bereit (%s)",
-              (s_gpu.shaderFormat == SDL_GPU_SHADERFORMAT_SPIRV) ? "Vulkan, SPIR-V" : "DirectX 12, DXBC aus D3DCompile");
+
+  /* Bloom pipelines (optional: if they fail, resolve still works cleanly without bloom) */
+  SDL_GPUShader *bloomVert = nullptr;
+  SDL_GPUShader *bloomExt = nullptr;
+  SDL_GPUShader *bloomBlur = nullptr;
+  if (thandor::sdl3::CreateGrafikBloomShaders(s_gpu.device, s_gpu.shaderFormat, &bloomVert, &bloomExt, &bloomBlur)) {
+    info.vertex_shader = bloomVert;
+    info.fragment_shader = bloomExt;
+    s_grafik.bloomExtract = thandor::sdl3::CreateGpuPipelineLogged(s_gpu.device, &info, "Jdnr Grafik Bloom Extract");
+    info.fragment_shader = bloomBlur;
+    s_grafik.bloomBlur = thandor::sdl3::CreateGpuPipelineLogged(s_gpu.device, &info, "Jdnr Grafik Bloom Blur");
+    SDL_ReleaseGPUShader(s_gpu.device, bloomVert);
+    SDL_ReleaseGPUShader(s_gpu.device, bloomExt);
+    SDL_ReleaseGPUShader(s_gpu.device, bloomBlur);
+  }
+  Thandor_Log("Jdnr Grafik Ultra: bereit (%s, Bloom %s)",
+              (s_gpu.shaderFormat == SDL_GPU_SHADERFORMAT_SPIRV) ? "Vulkan, SPIR-V" : "DirectX 12, DXBC aus D3DCompile",
+              (s_grafik.bloomExtract != nullptr && s_grafik.bloomBlur != nullptr) ? "bereit" : "aus");
   return true;
 }
 
-/* The colour and depth texture of factor x the frame target's size. False when the device cannot have them (logged
-   once per size; not tried again for that size). */
-bool EnsureGrafikTargets(int factor) noexcept
+/* The colour, depth and half-res bloom textures of factor x the frame target's size. */
+bool EnsureGrafikTargets(int factor, bool needBloom) noexcept
 {
   const Uint32 width = s_gpu.frameTargetWidth * static_cast<Uint32>(factor);
   const Uint32 height = s_gpu.frameTargetHeight * static_cast<Uint32>(factor);
-  if ((s_grafik.color != nullptr) && (s_grafik.depth != nullptr) && (s_grafik.width == width) &&
-      (s_grafik.height == height)) {
+  const Uint32 bloomW = std::max<Uint32>(1u, s_gpu.frameTargetWidth / 2u);
+  const Uint32 bloomH = std::max<Uint32>(1u, s_gpu.frameTargetHeight / 2u);
+  const bool baseOk = (s_grafik.color != nullptr) && (s_grafik.depth != nullptr) && (s_grafik.width == width) &&
+                      (s_grafik.height == height);
+  const bool bloomOk = !needBloom || ((s_grafik.bloomA != nullptr) && (s_grafik.bloomB != nullptr) &&
+                                      (s_grafik.bloomWidth == bloomW) && (s_grafik.bloomHeight == bloomH));
+  if (baseOk && bloomOk) {
     return true;
   }
-  ReleaseGrafikTargets();
-  if ((width == 0) || (height == 0) || (width > kGrafikMaxTextureSize) || (height > kGrafikMaxTextureSize) ||
-      ((s_grafik.failedWidth == width) && (s_grafik.failedHeight == height))) {
-    return false;
-  }
-  s_grafik.color = CreateTexture(SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM,
-                                 SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, width, height,
-                                 "Jdnr Grafik colour target");
-  s_grafik.depth = CreateTexture(SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
-                                 SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, width,
-                                 height, "Jdnr Grafik depth target");
-  if ((s_grafik.color == nullptr) || (s_grafik.depth == nullptr)) {
-    Thandor_Log("Jdnr Grafik: Ziele %ux%u nicht angelegt (%s)", width, height, SDL_GetError());
+  if (!baseOk) {
     ReleaseGrafikTargets();
-    s_grafik.failedWidth = width;
-    s_grafik.failedHeight = height;
-    return false;
+    if ((width == 0) || (height == 0) || (width > kGrafikMaxTextureSize) || (height > kGrafikMaxTextureSize) ||
+        ((s_grafik.failedWidth == width) && (s_grafik.failedHeight == height))) {
+      return false;
+    }
+    s_grafik.color = CreateTexture(SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM,
+                                   SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, width, height,
+                                   "Jdnr Grafik colour target");
+    s_grafik.depth = CreateTexture(SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
+                                   SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, width,
+                                   height, "Jdnr Grafik depth target");
+    if ((s_grafik.color == nullptr) || (s_grafik.depth == nullptr)) {
+      Thandor_Log("Jdnr Grafik: Ziele %ux%u nicht angelegt (%s)", width, height, SDL_GetError());
+      ReleaseGrafikTargets();
+      s_grafik.failedWidth = width;
+      s_grafik.failedHeight = height;
+      return false;
+    }
+    s_grafik.width = width;
+    s_grafik.height = height;
+    s_grafik.factor = factor;
+    Thandor_Log("Jdnr Grafik: Ziele %ux%u (Faktor %d)", width, height, factor);
   }
-  s_grafik.width = width;
-  s_grafik.height = height;
-  s_grafik.factor = factor;
-  Thandor_Log("Jdnr Grafik: Ziele %ux%u (Faktor %d)", width, height, factor);
+  if (needBloom && ((s_grafik.bloomA == nullptr) || (s_grafik.bloomB == nullptr) ||
+                    (s_grafik.bloomWidth != bloomW) || (s_grafik.bloomHeight != bloomH))) {
+    SDL_ReleaseGPUTexture(s_gpu.device, s_grafik.bloomA);
+    SDL_ReleaseGPUTexture(s_gpu.device, s_grafik.bloomB);
+    s_grafik.bloomA = CreateTexture(SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM,
+                                    SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, bloomW, bloomH,
+                                    "Jdnr Grafik bloom A");
+    s_grafik.bloomB = CreateTexture(SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM,
+                                    SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, bloomW, bloomH,
+                                    "Jdnr Grafik bloom B");
+    if ((s_grafik.bloomA != nullptr) && (s_grafik.bloomB != nullptr)) {
+      s_grafik.bloomWidth = bloomW;
+      s_grafik.bloomHeight = bloomH;
+    }
+    else {
+      SDL_ReleaseGPUTexture(s_gpu.device, s_grafik.bloomA);
+      SDL_ReleaseGPUTexture(s_gpu.device, s_grafik.bloomB);
+      s_grafik.bloomA = nullptr;
+      s_grafik.bloomB = nullptr;
+      s_grafik.bloomWidth = 0;
+      s_grafik.bloomHeight = 0;
+    }
+  }
   return true;
 }
 
-/* Draws a scene through the large targets into the frame target: (1) the frame target's scene rectangle - what the 2D
-   draw list put below the scene, its clear - into the colour texture, each pixel as factor x factor texels, (2) the
-   scene's runs into the colour and depth texture (depth cleared, scissors x factor), (3) the resolve pass into the
-   frame target, cut to the scene's rectangle: per pixel the average of its texels, with contours darkened. False when
-   the mod is off or its pipeline or targets cannot be had; the caller then draws the scene as before. commands may be
-   replaced (see RecordSceneRuns). */
 bool RecordGrafikScene(SDL_GPUCommandBuffer *&commands, const PendingScene &scene) noexcept
 {
   int factor = 1;
-  bool outlines = false;
-  if (!GrafikWanted(&factor, &outlines)) {
+  Sint32 flags = 0;
+  if (!GrafikWanted(&factor, &flags)) {
     return false;
   }
-  outlines = outlines && scene.battlefield;
-  if (((factor <= 1) && !outlines) || !EnsureGrafikPipeline()) {
+  if (!scene.battlefield) {
+    flags = 0; /* menus/room keep clean supersampling without battlefield outlines/SSAO/bloom/haze */
+  }
+  if (((factor <= 1) && (flags == 0)) || !EnsureGrafikPipeline()) {
     return false;
   }
-  bool targets = EnsureGrafikTargets(factor);
+  const bool wantBloom = ((flags & thandor::sdl3::kGrafikResolveFlagBloom) != 0) &&
+                         (s_grafik.bloomExtract != nullptr) && (s_grafik.bloomBlur != nullptr) &&
+                         (s_grafik.linearSampler != nullptr);
+  bool targets = EnsureGrafikTargets(factor, wantBloom);
+  if (!targets && (factor > 2)) {
+    factor = 2; /* 3x too large for VRAM: step down to 2x */
+    targets = EnsureGrafikTargets(factor, wantBloom);
+  }
   if (!targets && (factor > 1)) {
-    factor = 1; /* no room for the large targets: at least the contours */
-    targets = outlines && EnsureGrafikTargets(factor);
+    factor = 1; /* no room for SSAA: still run post-process effects */
+    targets = (flags != 0) && EnsureGrafikTargets(factor, wantBloom);
   }
   if (!targets) {
     return false;
@@ -2800,7 +2973,6 @@ bool RecordGrafikScene(SDL_GPUCommandBuffer *&commands, const PendingScene &scen
   if ((clip.w <= 0) || (clip.h <= 0)) {
     return true;
   }
-  /* (1) a blit is one descriptor write (kDescriptorWriteBudget) */
   if (DescriptorBudgetExceeded(1)) {
     commands = SplitCommandBuffer(commands);
     if (commands == nullptr) {
@@ -2819,17 +2991,95 @@ bool RecordGrafikScene(SDL_GPUCommandBuffer *&commands, const PendingScene &scen
   blit.destination.y = static_cast<Uint32>(clip.y * factor);
   blit.destination.w = static_cast<Uint32>(clip.w * factor);
   blit.destination.h = static_cast<Uint32>(clip.h * factor);
-  blit.load_op = SDL_GPU_LOADOP_DONT_CARE; /* only the scene's rectangle is read again */
+  blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
   blit.filter = SDL_GPU_FILTER_NEAREST;
   SDL_BlitGPUTexture(commands, &blit);
   s_gpu.descriptorWrites++;
-  /* (2) */
+  /* (2) Draw 3D scene into high-res colour + depth targets */
   RecordSceneRuns(commands, s_grafik.color, true, scene.runs, true,
                   scene.filtered ? (scene.textureFilter ? 2 : 1) : 0, scene.mapEdge, s_grafik.depth, factor);
   if (commands == nullptr) {
     return true;
   }
-  /* (3) one pipeline bind: one descriptor write */
+
+  /* (3) Quarter/half-res multi-pass Bloom (extract + 2x separable 9-tap Gaussian blur) */
+  const bool runBloom = wantBloom && (s_grafik.bloomA != nullptr) && (s_grafik.bloomB != nullptr);
+  if (runBloom) {
+    const float invSceneW = 1.0f / static_cast<float>(s_grafik.width);
+    const float invSceneH = 1.0f / static_cast<float>(s_grafik.height);
+    const float invBloomW = 1.0f / static_cast<float>(s_grafik.bloomWidth);
+    const float invBloomH = 1.0f / static_cast<float>(s_grafik.bloomHeight);
+    const float clipUvMinX = (static_cast<float>(clip.x * factor) + 1.0f) * invSceneW;
+    const float clipUvMinY = (static_cast<float>(clip.y * factor) + 1.0f) * invSceneH;
+    const float clipUvMaxX = (static_cast<float>((clip.x + clip.w) * factor) - 1.0f) * invSceneW;
+    const float clipUvMaxY = (static_cast<float>((clip.y + clip.h) * factor) - 1.0f) * invSceneH;
+    SDL_Rect bloomClip{clip.x / 2, clip.y / 2, std::max(1, (clip.w + 1) / 2), std::max(1, (clip.h + 1) / 2)};
+    if (bloomClip.x + bloomClip.w > static_cast<int>(s_grafik.bloomWidth)) {
+      bloomClip.w = static_cast<int>(s_grafik.bloomWidth) - bloomClip.x;
+    }
+    if (bloomClip.y + bloomClip.h > static_cast<int>(s_grafik.bloomHeight)) {
+      bloomClip.h = static_cast<int>(s_grafik.bloomHeight) - bloomClip.y;
+    }
+
+    auto runBloomPass = [&](SDL_GPUTexture *dstTex, SDL_GPUGraphicsPipeline *pipe,
+                            const SDL_GPUTextureSamplerBinding *binds, Uint32 bindCount, const void *uni,
+                            Uint32 uniSize) {
+      if (DescriptorBudgetExceeded(1)) {
+        commands = SplitCommandBuffer(commands);
+        if (commands == nullptr) return;
+      }
+      SDL_GPUColorTargetInfo ct;
+      SDL_zero(ct);
+      ct.texture = dstTex;
+      ct.load_op = SDL_GPU_LOADOP_CLEAR;
+      ct.clear_color = SDL_FColor{0.0f, 0.0f, 0.0f, 0.0f};
+      ct.store_op = SDL_GPU_STOREOP_STORE;
+      SDL_GPURenderPass *bp = SDL_BeginGPURenderPass(commands, &ct, 1, nullptr);
+      if (bp == nullptr) return;
+      SDL_BindGPUGraphicsPipeline(bp, pipe);
+      SDL_SetGPUScissor(bp, &bloomClip);
+      SDL_BindGPUFragmentSamplers(bp, 0, binds, bindCount);
+      SDL_PushGPUFragmentUniformData(commands, 0, uni, uniSize);
+      SDL_DrawGPUPrimitives(bp, 3, 1, 0, 0);
+      SDL_EndGPURenderPass(bp);
+      s_gpu.descriptorWrites++;
+    };
+
+    const thandor::sdl3::GrafikBloomExtractUniforms extU{
+        invBloomW, invBloomH, invSceneW, invSceneH, clipUvMinX, clipUvMinY, clipUvMaxX, clipUvMaxY};
+    const SDL_GPUTextureSamplerBinding extBinds[2] = {
+        {s_grafik.color, s_grafik.linearSampler}, {s_grafik.depth, s_gpu.sampler}};
+    runBloomPass(s_grafik.bloomA, s_grafik.bloomExtract, extBinds, 2, &extU, sizeof extU);
+
+    if (commands != nullptr) {
+      const float bloomUvMinX = (static_cast<float>(bloomClip.x) + 0.5f) * invBloomW;
+      const float bloomUvMinY = (static_cast<float>(bloomClip.y) + 0.5f) * invBloomH;
+      const float bloomUvMaxX = (static_cast<float>(bloomClip.x + bloomClip.w) - 0.5f) * invBloomW;
+      const float bloomUvMaxY = (static_cast<float>(bloomClip.y + bloomClip.h) - 0.5f) * invBloomH;
+      const thandor::sdl3::GrafikBloomBlurUniforms blurH1{
+          invBloomW * 1.15f, 0.0f, invBloomW, invBloomH, bloomUvMinX, bloomUvMinY, bloomUvMaxX, bloomUvMaxY};
+      const thandor::sdl3::GrafikBloomBlurUniforms blurV1{
+          0.0f, invBloomH * 1.15f, invBloomW, invBloomH, bloomUvMinX, bloomUvMinY, bloomUvMaxX, bloomUvMaxY};
+      const thandor::sdl3::GrafikBloomBlurUniforms blurH2{
+          invBloomW * 2.35f, 0.0f, invBloomW, invBloomH, bloomUvMinX, bloomUvMinY, bloomUvMaxX, bloomUvMaxY};
+      const thandor::sdl3::GrafikBloomBlurUniforms blurV2{
+          0.0f, invBloomH * 2.35f, invBloomW, invBloomH, bloomUvMinX, bloomUvMinY, bloomUvMaxX, bloomUvMaxY};
+      const SDL_GPUTextureSamplerBinding bindA{s_grafik.bloomA, s_grafik.linearSampler};
+      const SDL_GPUTextureSamplerBinding bindB{s_grafik.bloomB, s_grafik.linearSampler};
+      runBloomPass(s_grafik.bloomB, s_grafik.bloomBlur, &bindA, 1, &blurH1, sizeof blurH1);
+      if (commands != nullptr) runBloomPass(s_grafik.bloomA, s_grafik.bloomBlur, &bindB, 1, &blurV1, sizeof blurV1);
+      if (commands != nullptr) runBloomPass(s_grafik.bloomB, s_grafik.bloomBlur, &bindA, 1, &blurH2, sizeof blurH2);
+      if (commands != nullptr) runBloomPass(s_grafik.bloomA, s_grafik.bloomBlur, &bindB, 1, &blurV2, sizeof blurV2);
+    }
+    if (commands == nullptr) {
+      return true;
+    }
+  }
+  else {
+    flags &= ~thandor::sdl3::kGrafikResolveFlagBloom;
+  }
+
+  /* (4) Resolve pass into frameTarget: SSAA + Konturen 2.0 + SSAO + Bloom composite + Atmosphaere */
   if (DescriptorBudgetExceeded(1)) {
     commands = SplitCommandBuffer(commands);
     if (commands == nullptr) {
@@ -2847,16 +3097,34 @@ bool RecordGrafikScene(SDL_GPUCommandBuffer *&commands, const PendingScene &scen
   }
   SDL_BindGPUGraphicsPipeline(pass, s_grafik.resolve);
   SDL_SetGPUScissor(pass, &clip);
-  const SDL_GPUTextureSamplerBinding bindings[2] = {{s_grafik.color, s_gpu.sampler}, {s_grafik.depth, s_gpu.sampler}};
-  SDL_BindGPUFragmentSamplers(pass, 0, bindings, 2);
-  const thandor::sdl3::GrafikResolveUniforms uniforms{factor,
-                                                      2 * factor, /* about 2 pixels of the picture, as in Rust */
-                                                      outlines ? 1 : 0,
-                                                      0,
-                                                      clip.x * factor,
-                                                      clip.y * factor,
-                                                      (clip.x + clip.w) * factor - 1,
-                                                      (clip.y + clip.h) * factor - 1};
+  SDL_GPUSampler *bloomSampler = (s_grafik.linearSampler != nullptr) ? s_grafik.linearSampler : s_gpu.sampler;
+  const SDL_GPUTextureSamplerBinding bindings[3] = {
+      {s_grafik.color, s_gpu.sampler},
+      {s_grafik.depth, s_gpu.sampler},
+      {runBloom ? s_grafik.bloomA : s_grafik.color, bloomSampler}};
+  SDL_BindGPUFragmentSamplers(pass, 0, bindings, 3);
+  const float resScale = std::clamp(static_cast<float>(s_gpu.frameTargetHeight) / 1080.0f, 0.6f, 2.2f);
+  const thandor::sdl3::GrafikResolveUniforms uniforms{
+      factor,
+      2 * factor, /* ~2 logical pixels contour width */
+      flags,
+      0,
+      clip.x * factor,
+      clip.y * factor,
+      (clip.x + clip.w) * factor - 1,
+      (clip.y + clip.h) * factor - 1,
+      1.0f / static_cast<float>(s_grafik.width),
+      1.0f / static_cast<float>(s_grafik.height),
+      runBloom ? 0.42f : 0.0f, /* bloomStrength */
+      0.95f,                   /* shadowStrength (Contact AO + Sun Cast Shadows) */
+      0.08f,                   /* fogStrength (subtle dark dusk horizon depth) */
+      0.12f,                   /* vibrance (luminance-preserving) */
+      0.18f,                   /* rimStrength (subtle live-sun rim) */
+      resScale,
+      scene.sunDir[0],
+      scene.sunDir[1],
+      0.0f,
+      0.0f};
   SDL_PushGPUFragmentUniformData(commands, 0, &uniforms, sizeof uniforms);
   SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
   SDL_EndGPURenderPass(pass);
@@ -3019,6 +3287,9 @@ void ReleaseDevice() noexcept
   /* Jdnr Grafik */
   ReleaseGrafikTargets();
   SDL_ReleaseGPUGraphicsPipeline(s_gpu.device, s_grafik.resolve);
+  SDL_ReleaseGPUGraphicsPipeline(s_gpu.device, s_grafik.bloomExtract);
+  SDL_ReleaseGPUGraphicsPipeline(s_gpu.device, s_grafik.bloomBlur);
+  SDL_ReleaseGPUSampler(s_gpu.device, s_grafik.linearSampler);
   s_grafik = GrafikState{};
   SDL_ReleaseGPUSampler(s_gpu.device, s_gpu.sampler);
   SDL_ReleaseGPUTexture(s_gpu.device, s_gpu.atlas);

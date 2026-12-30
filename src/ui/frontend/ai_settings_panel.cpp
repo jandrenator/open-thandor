@@ -30,6 +30,7 @@ static constexpr UiActionHandlerPageIndex AI_SETTINGS_PANEL_ACTION_PAGE = 0x31;
 static constexpr UiActionId AI_SETTINGS_PANEL_ACTION_DEFAULTS = 0x3100;
 static constexpr UiActionId AI_SETTINGS_PANEL_ACTION_BACK = 0x3101;
 static constexpr UiActionId AI_SETTINGS_PANEL_ACTION_OPEN_MODS = 0x3102; /* v18h: the options page's button "Mods" */
+static constexpr UiActionId AI_SETTINGS_PANEL_ACTION_OPEN_GRAFIK = 0x3103; /* the options page's button "Grafik" */
 
 /* The box on the page as the key binding panel's: below the page title, 608 x 284. */
 static constexpr UiPixelRect AI_SETTINGS_PANEL_RECT = {-304,-132,304,152};
@@ -63,6 +64,9 @@ struct AiSettingRow {
    a mod's cell switches the mod on or off. v18k: a mod's view shows its groups; a click on a group's name opens the
    group's view with the single switches, a click on its cell switches the whole group. */
 static constexpr int AI_SETTINGS_VIEW_OVERVIEW = -2;
+/* Jan's wish of 30.12.2026: the mod "grafik" with every switch of all its groups on one page, opened by the options
+   page's own button "Grafik"; "Zurueck" returns to the options page */
+static constexpr int AI_SETTINGS_VIEW_GRAFIK = -3;
 static constexpr int AI_SETTINGS_VIEW_GROUP_BASE = 1000; /* + mod * 32 + group */
 
 static bool AiSettings_IsGroupView(int view) { return view >= AI_SETTINGS_VIEW_GROUP_BASE; }
@@ -129,6 +133,22 @@ static void AiSettings_BuildRows()
     s_AiSettingRows.push_back({AiSettingKind::Title,mod,nullptr,s_AiSettingsGroupTitle.c_str(),nullptr,-1});
     s_AiSettingRows.push_back({AiSettingKind::Switch,mod,AiSettings_GroupKey(mod,group),"Gruppe aktiv",nullptr,group});
     for (int setting = 0; setting < row.settingCount; setting++) AiSettings_PushSetting(mod,row.settings[setting]);
+    return;
+  }
+  if (s_AiSettingsView == AI_SETTINGS_VIEW_GRAFIK) {
+    const int mod = ModCatalog::MOD_GRAFIK;
+    const ModCatalog::ModEntry &entry = ModCatalog::MODS[mod];
+    s_AiSettingsGroupTitle = std::string(entry.title) + AiSettings_RestText(mod);
+    s_AiSettingRows.push_back({AiSettingKind::Title,mod,nullptr,s_AiSettingsGroupTitle.c_str(),nullptr,-1});
+    s_AiSettingRows.push_back({AiSettingKind::Switch,mod,"aktiv","Alle Grafikverbesserungen",nullptr,-1});
+    for (int group = 0; group < entry.groupCount; group++) {
+      char value[24] = {};
+      if (AiMods_Value(mod,AiSettings_GroupKey(mod,group),value,sizeof value) && !strcmp(value,"weg")) continue;
+      const ModCatalog::ModGroup &row = entry.groups[group];
+      s_AiSettingRows.push_back({AiSettingKind::Title,mod,nullptr,row.label,nullptr,-1});
+      s_AiSettingRows.push_back({AiSettingKind::Switch,mod,AiSettings_GroupKey(mod,group),"Gruppe aktiv",nullptr,group});
+      for (int setting = 0; setting < row.settingCount; setting++) AiSettings_PushSetting(mod,row.settings[setting]);
+    }
     return;
   }
   if (s_AiSettingsView >= 0 && s_AiSettingsView < ModCatalog::MOD_COUNT) {
@@ -608,10 +628,14 @@ static void AiSettingsPanelAction_Defaults(void *source)
       if (AiMods_Installed(mod)) changed += AiSettings_ModDefaults(mod,-1);
     }
   }
+  else if (s_AiSettingsView == AI_SETTINGS_VIEW_GRAFIK) {
+    changed += AiSettings_ModDefaults(ModCatalog::MOD_GRAFIK,-1);
+  }
   else {
     if (s_AiSettingsView == ModCatalog::MOD_KI && AiImproved_KiInstalled()) changed += AiSettings_KiDefaults();
     if (AiMods_Installed(s_AiSettingsView)) changed += AiSettings_ModDefaults(s_AiSettingsView,-1);
   }
+  AiSettings_BuildRows(); /* the titles say whether the mod acts */
   AiSettings_ReadValues();
   char status[120];
   snprintf(status,sizeof status,"Standardwerte gesetzt (%d ge\xe4""ndert)",changed);
@@ -629,7 +653,7 @@ static void AiSettingsPanelAction_Back(void *source)
     AiSettingsPanel_ShowView(AiSettings_GroupViewMod(s_AiSettingsView));
     return;
   }
-  if (s_AiSettingsView != AI_SETTINGS_VIEW_OVERVIEW) {
+  if (s_AiSettingsView != AI_SETTINGS_VIEW_OVERVIEW && s_AiSettingsView != AI_SETTINGS_VIEW_GRAFIK) {
     AiSettingsPanel_ShowView(AI_SETTINGS_VIEW_OVERVIEW);
     return;
   }
@@ -845,10 +869,17 @@ void FrontendAiSettingsAction_OpenPage(UiNodeBase *sourceNode)
    children, as the original template has no node for it. Opens this page as the page "Erweitert"'s button does. */
 
 static UiFramedTextButtonControl s_ModsButton;
+static UiFramedTextButtonControl s_GrafikButton; /* the mod "grafik", above "Anzeige" */
 
 static void AiSettingsPanelAction_OpenMods(void *source)
 {
   FrontendAiSettingsAction_OpenPage(static_cast<UiNodeBase *>(source));
+}
+
+static void AiSettingsPanelAction_OpenGrafik(void *source)
+{
+  FrontendAiSettingsAction_OpenPage(static_cast<UiNodeBase *>(source));
+  AiSettingsPanel_ShowView(AI_SETTINGS_VIEW_GRAFIK);
 }
 
 static void AiSettingsPanel_RegisterActions()
@@ -856,22 +887,24 @@ static void AiSettingsPanel_RegisterActions()
   s_AiSettingsActionPage.handlers[AI_SETTINGS_PANEL_ACTION_DEFAULTS & 0xFF] = &AiSettingsPanelAction_Defaults;
   s_AiSettingsActionPage.handlers[AI_SETTINGS_PANEL_ACTION_BACK & 0xFF] = &AiSettingsPanelAction_Back;
   s_AiSettingsActionPage.handlers[AI_SETTINGS_PANEL_ACTION_OPEN_MODS & 0xFF] = &AiSettingsPanelAction_OpenMods;
+  s_AiSettingsActionPage.handlers[AI_SETTINGS_PANEL_ACTION_OPEN_GRAFIK & 0xFF] = &AiSettingsPanelAction_OpenGrafik;
   UiActionHandlers_SetPage(AI_SETTINGS_PANEL_ACTION_PAGE,&s_AiSettingsActionPage);
 }
 
-void FrontendModsButton_Ensure(UiNodeBase *optionsPage,UiFramedTextButtonControl *styleSource)
+/* Puts one run-time button into the options page's left column (top: its upper edge from the page's middle), or takes
+   it out while it is not wanted. */
+static void AiSettingsPanel_EnsureOptionsButton(UiNodeBase *optionsPage,UiFramedTextButtonControl *styleSource,
+                                                UiFramedTextButtonControl *control,bool wanted,int32_t top,
+                                                UiActionId actionId,TextResourceId textId)
 {
-  AiSettingsPanel_RegisterActions();
-  UiNodeBase *button = &s_ModsButton.selectable.base;
+  UiNodeBase *button = &control->selectable.base;
   /* in the page's children? (a rebuilt frontend image starts again from the template, without it) */
   bool present = false;
   for (UiNodeBase *child = optionsPage->firstChild; child != UI_NODE_NONE && child != nullptr; child = child->nextSibling) {
     if (child == button) present = true;
   }
-  /* v18i: the button "Jdnr" only while the main mod's file is there; without it the button leaves the page (a
-     suppressed button was still drawn greyed - Testlauf 30.11.) */
-  /* v18m: the Jdnr Demo build has no tab "Jdnr" (everything is in ki.ini) */
-  if (AI_IMPROVED_DEMO || !AiMods_Installed(ModCatalog::MOD_JDNR)) {
+  /* an unwanted button leaves the page (a suppressed button was still drawn greyed - Testlauf 30.11.) */
+  if (!wanted) {
     if (present) {
       if (g_UiKeyboardFocusNode == button) UiKeyboardFocus_Set(UI_NODE_NONE);
       if (optionsPage->firstChild == button) {
@@ -892,14 +925,14 @@ void FrontendModsButton_Ensure(UiNodeBase *optionsPage,UiFramedTextButtonControl
     return;
   }
   if (!present) {
-    std::memset(static_cast<void *>(&s_ModsButton),0,sizeof s_ModsButton);
+    std::memset(static_cast<void *>(control),0,sizeof *control);
     const UiAnchorFractionQ31 half = 0x40000000;
     AiSettingsPanel_InitNode(button,&g_UiFramedTextButtonControlVtable,optionsPage,UI_NODE_NONE,UI_NODE_NONE,half,-256,half,
-                             80,half,-144,half,104,FromBits<UiNodeFlags>(0x20));
-    s_ModsButton.selectable.stateFlags = styleSource->selectable.stateFlags;
-    s_ModsButton.selectable.actionId = AI_SETTINGS_PANEL_ACTION_OPEN_MODS;
-    s_ModsButton.textResourceId = TEXT_ID_AI_SETTINGS_MODS_BUTTON;
-    s_ModsButton.activationSound = styleSource->activationSound;
+                             top,half,-144,half,top + AI_SETTINGS_BUTTON_HEIGHT,FromBits<UiNodeFlags>(0x20));
+    control->selectable.stateFlags = styleSource->selectable.stateFlags;
+    control->selectable.actionId = actionId;
+    control->textResourceId = textId;
+    control->activationSound = styleSource->activationSound;
     if (optionsPage->firstChild == UI_NODE_NONE) {
       optionsPage->firstChild = button;
     }
@@ -912,11 +945,25 @@ void FrontendModsButton_Ensure(UiNodeBase *optionsPage,UiFramedTextButtonControl
   const int32_t width = optionsPage->right - optionsPage->left;
   const int32_t height = optionsPage->bottom - optionsPage->top;
   button->left = optionsPage->left + width / 2 - 256;
-  button->top = optionsPage->top + height / 2 + 80;
+  button->top = optionsPage->top + height / 2 + top;
   button->right = optionsPage->left + width / 2 - 144;
-  button->bottom = optionsPage->top + height / 2 + 104;
+  button->bottom = optionsPage->top + height / 2 + top + AI_SETTINGS_BUTTON_HEIGHT;
   button->vtable->layout(button);
   UiNode_InvalidateRoot(optionsPage);
+}
+
+void FrontendModsButton_Ensure(UiNodeBase *optionsPage,UiFramedTextButtonControl *styleSource)
+{
+  AiSettingsPanel_RegisterActions();
+  /* v18i: the button "Jdnr" only while the main mod's file is there; v18m: the Jdnr Demo build has no tab "Jdnr"
+     (everything is in ki.ini) */
+  const bool mods = !AI_IMPROVED_DEMO && AiMods_Installed(ModCatalog::MOD_JDNR);
+  AiSettingsPanel_EnsureOptionsButton(optionsPage,styleSource,&s_ModsButton,mods,80,AI_SETTINGS_PANEL_ACTION_OPEN_MODS,
+                                      TEXT_ID_AI_SETTINGS_MODS_BUTTON);
+  /* "Grafik" above "Anzeige" only while mods\grafik.ini is there too */
+  AiSettingsPanel_EnsureOptionsButton(optionsPage,styleSource,&s_GrafikButton,
+                                      mods && AiMods_Installed(ModCatalog::MOD_GRAFIK),-112,
+                                      AI_SETTINGS_PANEL_ACTION_OPEN_GRAFIK,TEXT_ID_AI_SETTINGS_GRAFIK_BUTTON);
 }
 
 void FrontendAiSettingsPage_ReleaseHost(UiNodeBase *frontendRoot)

@@ -10,11 +10,15 @@
    order of the movement updates and of the owner list, so every peer decides the same. */
 
 #include <thandor/world/pathing/yield.h>
+#include <thandor/world/runtime/spatial_grid.h>
 #include <thandor/thandor.h>
 #include <thandor/gameplay/army/wall_gate.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/world/pathing/mode.h>
 #include <thandor/gameplay/ai/improved.h>
+
+#include <limits>
+#include <vector>
 
 namespace {
 
@@ -356,6 +360,53 @@ ModelRuntimeSlot *PathingYield_FindBlockingRuntime
   }
   currentX = (currentModelNode->worldTransform).translation.x;
   currentY = (currentModelNode->worldTransform).translation.y;
+  /* Fast O(1) spatial-grid path (returns exact same first blocker in ownerListHead order via lowest orderIndex) */
+  if (thandor::SpatialGrid_IsActiveFor(worldRuntime)) {
+    static std::vector<thandor::SpatialModelCandidate> s_yieldCandidates;
+    const Q12 reach = (Q12)clearanceRadiusQ12 + thandor::SpatialGrid_MaxFootprintRadiusQ12();
+    thandor::SpatialGrid_QueryBox(nextWorldXQ12 - reach, nextWorldXQ12 + reach, nextWorldYQ12 - reach,
+                                  nextWorldYQ12 + reach, s_yieldCandidates, false);
+    int64_t bestOrder = std::numeric_limits<int64_t>::max();
+    ModelRuntimeSlot *bestBlocker = nullptr;
+    for (const thandor::SpatialModelCandidate &cand : s_yieldCandidates) {
+      if (cand.orderIndex >= bestOrder) {
+        continue;
+      }
+      candidateModelNode = ModelView_Cast<ModelRuntimeNode>(cand.node);
+      if (currentModelNode == candidateModelNode) {
+        continue;
+      }
+      if (!DepthBinMasks_Overlap(currentModelNode->depthBinMaskFar, currentModelNode->depthBinMaskNear,
+                                 candidateModelNode->depthBinMaskFar, candidateModelNode->depthBinMaskNear)) {
+        continue;
+      }
+      candidateModelRuntime = (candidateModelNode->runtimePayload).modelRuntime;
+      if ((candidateModelRuntime == currentRuntime->linkedRuntime) ||
+          (ModelView_Cast<ModelRuntimeSlot>(currentRuntime) ==
+           (candidateModelRuntime->classState).linkedArmyRuntimeOrSavedOffset.modelRuntime)) {
+        continue;
+      }
+      if (!ArmyCollision_TestPointWithinExpandedRuntimeRadius(clearanceRadiusQ12, nextWorldYQ12, nextWorldXQ12,
+                                                              candidateModelRuntime)) {
+        continue;
+      }
+      if (WallGate_LetsThrough(candidateModelRuntime, ModelView_Cast<ModelRuntimeSlot>(currentRuntime))) {
+        continue;
+      }
+      candidateNode = candidateModelRuntime->rootModelNodeOrSavedOffset.modelNode;
+      if (ArmyCollision_TestPointWithinExpandedRuntimeRadius(clearanceRadiusQ12, currentY, currentX,
+                                                             candidateModelRuntime) &&
+          (PathingYield_DistanceSquared(nextWorldXQ12, nextWorldYQ12, (candidateNode->worldTransform).translation.x,
+                                        (candidateNode->worldTransform).translation.y) >
+           PathingYield_DistanceSquared(currentX, currentY, (candidateNode->worldTransform).translation.x,
+                                        (candidateNode->worldTransform).translation.y))) {
+        continue;
+      }
+      bestOrder = cand.orderIndex;
+      bestBlocker = candidateModelRuntime;
+    }
+    return bestBlocker;
+  }
   /* the scan of ArmyCollision_FindBlockingRuntimeForCurrentUnit, in the same order */
   for (candidateModelNode = ModelView_Cast<ModelRuntimeNode>(worldRuntime->ownerListHead); candidateModelNode != nullptr;
       candidateModelNode = ModelView_Cast<ModelRuntimeNode>((candidateModelNode->common).nextNode)) {

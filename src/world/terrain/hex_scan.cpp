@@ -14,13 +14,13 @@
 
 /* Module data. */
 
-uint32_t g_TerrainScanRowStrideBytes = 0;
+thread_local uint32_t g_TerrainScanRowStrideBytes = 0;
 
-uint32_t g_TerrainScanStepLimit = 0;
+thread_local uint32_t g_TerrainScanStepLimit = 0;
 
-TerrainScanSelectorUnion g_TerrainScanSharedSelectorValue = {0};
+thread_local TerrainScanSelectorUnion g_TerrainScanSharedSelectorValue = {0};
 
-uint32_t g_TerrainScanReferenceHeight = 0;
+thread_local uint32_t g_TerrainScanReferenceHeight = 0;
 
 /* Shared start of the three world-point scans below: sets g_TerrainScanStepLimit from the radius (one step per
    TERRAIN_SCAN_RADIUS_PER_STEP world units, at least 1, at most TERRAIN_SCAN_STEP_LIMIT_MAX). */

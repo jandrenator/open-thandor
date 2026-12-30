@@ -6,10 +6,13 @@
  */
 
 #include <thandor/gameplay/ai/combat.h>
+#include <thandor/world/runtime/spatial_grid.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/thandor.h>
 #include <thandor/gameplay/ai/map_sites.h>
 #include <thandor/gameplay/ai/improved.h>
+
+#include <vector>
 
 /* Module data. */
 
@@ -551,26 +554,23 @@ ArmyRuntimeSlot *AiCombatTarget_SelectBestCandidate
     currentBestScore = 0;
     returnedSourceClassCount = sourceClassCount;
     g_AiCombatTargetChoiceSource = AiImproved_TargetChoiceActive() ? sourceArmyRuntime : nullptr;
-    for (; ownerNodeCursor != nullptr; ownerNodeCursor = ownerNodeCursor->nextNode) {
-      if (ownerNodeCursor->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
-        continue;
+    auto evalOwnerNode = [&](WorldOwnerListNode *node) {
+      if (node->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
+        return;
       }
-      candidateEntityRuntime = WorldOwnerNode_EntityRuntime(ownerNodeCursor);
+      candidateEntityRuntime = WorldOwnerNode_EntityRuntime(node);
       candidateArmyRuntime = candidateEntityRuntime->common.ownership.linkedArmyRuntime();
-      /* a negative sum skips entities flagged 0x400 */
       if ((sourceClassCount < 0) &&
           (Any((candidateEntityRuntime->common).runtimeFlags & ARMY_MODEL_STATE_NO_REGENERATION))) {
-        continue;
+        return;
       }
       if (Any((candidateEntityRuntime->common).runtimeFlags & ARMY_RUNTIME_FLAG_DESTROYED)) {
-        continue;
+        return;
       }
       candidateFactionIndex = candidateArmyRuntime->factionIndex;
       if (candidateFactionIndex == 0) {
-        continue;
+        return;
       }
-      /* Non-positive class counts look for other armies of the own faction, positive ones for armies
-         of other factions. */
       if (sourceClassCount < 1) {
         relationFitsSearch = (candidateFactionIndex == sourceArmyRuntime->factionIndex) &&
                              (sourceArmyRuntime != candidateArmyRuntime);
@@ -579,19 +579,16 @@ ArmyRuntimeSlot *AiCombatTarget_SelectBestCandidate
         relationFitsSearch = candidateFactionIndex != sourceArmyRuntime->factionIndex;
       }
       if (!relationFitsSearch) {
-        continue;
+        return;
       }
-      /* bit 1 of the source faction's 2-bit field in the candidate's terrainOccupancyMask0 */
       if ((candidateArmyRuntime->terrainOccupancyMask0 & 2 << ((char)sourceFactionIndex * 2 & 31U)) == 0) {
-        continue;
+        return;
       }
-      /* v17i: towers take units and armed buildings, no other building, on their own (ki.ini) */
       if (AiImproved_TowerSkipsTarget(sourceArmyRuntime,candidateArmyRuntime)) {
-        continue;
+        return;
       }
-      /* v18c: the player on the opposing side does not shoot at buildings in a grace period on its own */
       if (AiImproved_GraceShieldsBuilding((FactionRuntimeIndex)sourceArmyRuntime->factionIndex,candidateArmyRuntime)) {
-        continue;
+        return;
       }
       candidateScore =
            AiCombatTarget_EvaluateCandidateScore
@@ -600,7 +597,6 @@ ArmyRuntimeSlot *AiCombatTarget_SelectBestCandidate
       if (adjustScores) {
         const uint32_t adjustedScore = AiImproved_AdjustTargetScore
                            (sourceArmyRuntime,candidateArmyRuntime,(uint32_t)candidateScore);
-        /* v17l: the target choice tiers reach 2^30, the AI's x4 must not wrap into the negative */
         candidateScore = (AiCandidateScore32)(adjustedScore > (uint32_t)INT32_MAX ? (uint32_t)INT32_MAX : adjustedScore);
       }
       if (currentBestScore < candidateScore) {
@@ -608,6 +604,21 @@ ArmyRuntimeSlot *AiCombatTarget_SelectBestCandidate
              g_AiCombatTargetCurrentCommandGenerationRightShiftBits;
         currentBestScore = candidateScore;
         bestCandidateArmyRuntime = candidateArmyRuntime;
+      }
+    };
+    if (thandor::SpatialGrid_IsActiveFor(worldRuntime)) {
+      static std::vector<thandor::SpatialModelCandidate> s_combatCandidates;
+      const Q12 sx = (sourceModelNode->worldTransform).translation.x;
+      const Q12 sy = (sourceModelNode->worldTransform).translation.y;
+      const Q12 reach = searchRadiusQ12 + thandor::SpatialGrid_MaxFootprintRadiusQ12();
+      thandor::SpatialGrid_QueryBox(sx - reach, sx + reach, sy - reach, sy + reach, s_combatCandidates, true);
+      for (const thandor::SpatialModelCandidate &cand : s_combatCandidates) {
+        evalOwnerNode(cand.node);
+      }
+    }
+    else {
+      for (; ownerNodeCursor != nullptr; ownerNodeCursor = ownerNodeCursor->nextNode) {
+        evalOwnerNode(ownerNodeCursor);
       }
     }
   }

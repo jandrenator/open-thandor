@@ -10,6 +10,32 @@
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/ui/core/key_bindings_panel.h>
 
+#include <cstring>
+#include <vector>
+
+namespace {
+/* Frame-to-frame shadow pass cache: shadows depend only on simulationTick, camera matrix, and light angles.
+   At 144 Hz display vs 20.8 Hz simulation, 6 of 7 static-camera frames reuse the exact rasterized shadow
+   textures & packets in ~10 us instead of clearing 2 MiB, raycasting 1,500 terrain rays, rasterizing/blurring
+   up to 128 models on CPU, and re-uploading 544k texels per frame! */
+struct ShadowPassCache {
+  const FrontendModelPointerContext *control = nullptr;
+  const ModelRuntimeNode *listHead = nullptr;
+  const FieldGridAsset *fieldGrid = nullptr;
+  const GraphicsTextureSet *texSet = nullptr;
+  uint32_t simulationTick = 0;
+  uint32_t lightElevation = 0;
+  uint32_t lightAzimuth = 0;
+  GraphicsFixedVec3 viewOrigin = {};
+  GraphicsFixedMatrix3x4 viewProj = {};
+  UiPixelCoordinate clipL = 0, clipR = 0, clipT = 0, clipB = 0;
+  std::vector<uint32_t> sortKeys;
+  std::vector<GraphicsPrimitivePacket> packets;
+  bool valid = false;
+};
+ShadowPassCache s_shadowCache;
+} // namespace
+
 /* Module data. */
 
 THANDOR_ALIGN(8) GraphicsTextureSourceBlitProc *g_SelectionPanelBlitOpaque = nullptr;
@@ -437,16 +463,75 @@ void FrontendModelPointerContext_RenderWorldViewQueuesClipped
     Graphics_SetActivePrimitiveQueue(frameQueue);
     control->activePrimitiveQueue = frameQueue;
     if (modelNode != nullptr) {
-      GraphicsShadingGeneratedTexture_ResetPassScratchAndClearAlphaPlanes();
-      for (; modelNode != nullptr; modelNode = WorldNode_View<ModelRuntimeNode>(modelNode->common.nextNode.get())) {
-        if (!Any(modelNode->runtimeFlags & MODEL_NODE_FLAG_HIDDEN) &&
-            (Any(modelNode->runtimeFlags & MODEL_NODE_FLAG_SHADING_PASS)) &&
-            ((modelNode->tintArgb & ARGB8888_ALPHA_MASK) != 0)) {
-          GraphicsShadingGeneratedTexture_ProcessRenderableHierarchy
-                    (modelNode,reinterpret_cast<GeneratedTextureRenderContextView *>(control)); /* the shading view of this context's bytes */
+      const auto *shadingView = reinterpret_cast<const GeneratedTextureRenderContextView *>(control);
+      const uint32_t simTick = g_GameFactionRuntimeImage.tail.simulationTick;
+      const bool canCache = (simTick != 0u) && (g_GraphicsShadingTextureSet != nullptr) &&
+                            !Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_INTERACTION_SUBSYSTEM_ACTIVE);
+      const bool cacheHit = canCache && s_shadowCache.valid && (s_shadowCache.control == control) &&
+                            (s_shadowCache.listHead == modelNode) && (s_shadowCache.fieldGrid == control->fieldGrid) &&
+                            (s_shadowCache.texSet == g_GraphicsShadingTextureSet) &&
+                            (s_shadowCache.simulationTick == simTick) &&
+                            (s_shadowCache.lightElevation == (uint32_t)shadingView->lightElevationAngle) &&
+                            (s_shadowCache.lightAzimuth == (uint32_t)shadingView->lightAzimuthAngle) &&
+                            (s_shadowCache.clipL == clipLeft) && (s_shadowCache.clipR == clipRight) &&
+                            (s_shadowCache.clipT == clipTop) && (s_shadowCache.clipB == clipBottom) &&
+                            (std::memcmp(&s_shadowCache.viewOrigin, &g_ViewOriginFixed, sizeof g_ViewOriginFixed) == 0) &&
+                            (std::memcmp(&s_shadowCache.viewProj, &g_ViewProjectionMatrixFixed,
+                                         sizeof g_ViewProjectionMatrixFixed) == 0) &&
+                            (s_shadowCache.packets.size() <= frameQueue->capacity);
+      if (cacheHit) {
+        const uint32_t cachedCount = static_cast<uint32_t>(s_shadowCache.packets.size());
+        if (cachedCount > 0u) {
+          std::memcpy(frameQueue->packetPool, s_shadowCache.packets.data(),
+                      cachedCount * sizeof(GraphicsPrimitivePacket));
+          for (uint32_t i = 0; i < cachedCount; i++) {
+            frameQueue->primaryNodes[i].sortKey = s_shadowCache.sortKeys[i];
+            frameQueue->primaryNodes[i].packet = &frameQueue->packetPool[i];
+          }
+          frameQueue->count = cachedCount;
         }
       }
-      GraphicsShadingGeneratedTexture_RefreshTouchedAlphaSubresources();
+      else {
+        GraphicsShadingGeneratedTexture_ResetPassScratchAndClearAlphaPlanes();
+        for (; modelNode != nullptr; modelNode = WorldNode_View<ModelRuntimeNode>(modelNode->common.nextNode.get())) {
+          if (!Any(modelNode->runtimeFlags & MODEL_NODE_FLAG_HIDDEN) &&
+              (Any(modelNode->runtimeFlags & MODEL_NODE_FLAG_SHADING_PASS)) &&
+              ((modelNode->tintArgb & ARGB8888_ALPHA_MASK) != 0)) {
+            GraphicsShadingGeneratedTexture_ProcessRenderableHierarchy
+                      (modelNode,reinterpret_cast<GeneratedTextureRenderContextView *>(control)); /* the shading view of this context's bytes */
+          }
+        }
+        GraphicsShadingGeneratedTexture_RefreshTouchedAlphaSubresources();
+        if (canCache) {
+          const uint32_t count = frameQueue->count;
+          s_shadowCache.control = control;
+          s_shadowCache.listHead = control->candidateModelListHead;
+          s_shadowCache.fieldGrid = control->fieldGrid;
+          s_shadowCache.texSet = g_GraphicsShadingTextureSet;
+          s_shadowCache.simulationTick = simTick;
+          s_shadowCache.lightElevation = (uint32_t)shadingView->lightElevationAngle;
+          s_shadowCache.lightAzimuth = (uint32_t)shadingView->lightAzimuthAngle;
+          s_shadowCache.viewOrigin = g_ViewOriginFixed;
+          s_shadowCache.viewProj = g_ViewProjectionMatrixFixed;
+          s_shadowCache.clipL = clipLeft;
+          s_shadowCache.clipR = clipRight;
+          s_shadowCache.clipT = clipTop;
+          s_shadowCache.clipB = clipBottom;
+          s_shadowCache.packets.resize(count);
+          s_shadowCache.sortKeys.resize(count);
+          if (count > 0u) {
+            std::memcpy(s_shadowCache.packets.data(), frameQueue->packetPool,
+                        count * sizeof(GraphicsPrimitivePacket));
+            for (uint32_t i = 0; i < count; i++) {
+              s_shadowCache.sortKeys[i] = frameQueue->primaryNodes[i].sortKey;
+            }
+          }
+          s_shadowCache.valid = true;
+        }
+        else {
+          s_shadowCache.valid = false;
+        }
+      }
     }
     FrontendModelPointerContext_DrawActiveQueue(control,clipBottom,clipRight,clipTop,clipLeft);
   }

@@ -210,6 +210,11 @@ struct AiImprovedSettings {
   bool grafikSky;       /* grafik.ini himmel (as in Open Thandor Rust): a dim evening sky beyond the map edge */
   bool grafikSlopes;    /* grafik.ini haenge (as in Open Thandor Rust): steep ground takes its texture from the side */
   bool grafikModelDetail; /* grafik.ini modelldetails (as in Open Thandor Rust): models keep their near geometry */
+  bool grafikUltraSmoothing; /* grafik.ini ultra_glaettung: 3x supersampling (9 samples/pixel) */
+  bool grafikTextureRelief;  /* grafik.ini textur_relief: procedural micro-relief + CAS + metallic sheen */
+  bool grafikContactShadows; /* grafik.ini kontaktschatten: Contact AO + live-sun cast shadows */
+  bool grafikBloom;          /* grafik.ini bloom: multi-pass half-res glow */
+  bool grafikAtmosphere;     /* grafik.ini atmosphaere: balanced contrast + subtle horizon depth */
   bool towersOnlyUnits; /* v17i: towers pick units and armed buildings on their own, no other building
                            (AiImproved_TowerSkipsTarget) */
   bool wallsOpen;       /* v17m: walls lower for allied units too; a unit whose march ends at a wall that does not
@@ -329,6 +334,11 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     false,                      /* grafikSky */
     false,                      /* grafikSlopes */
     false,                      /* grafikModelDetail */
+    false,                      /* grafikUltraSmoothing */
+    false,                      /* grafikTextureRelief */
+    false,                      /* grafikContactShadows */
+    false,                      /* grafikBloom */
+    false,                      /* grafikAtmosphere */
     true,                       /* towersOnlyUnits */
     true,                       /* wallsOpen */
     true,                       /* tritiumTempoFix */
@@ -798,6 +808,21 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"modelldetails")) {
     if (AiImproved_ParseBool(value,&flag)) settings->grafikModelDetail = flag;
+  }
+  else if (!strcmp(key,"ultra_glaettung")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->grafikUltraSmoothing = flag;
+  }
+  else if (!strcmp(key,"textur_relief")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->grafikTextureRelief = flag;
+  }
+  else if (!strcmp(key,"kontaktschatten")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->grafikContactShadows = flag;
+  }
+  else if (!strcmp(key,"bloom")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->grafikBloom = flag;
+  }
+  else if (!strcmp(key,"atmosphaere")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->grafikAtmosphere = flag;
   }
   else if (!strcmp(key,"tuerme_nur_einheiten") || !strcmp(key,"towers_only_units")) {
     if (AiImproved_ParseBool(value,&flag)) settings->towersOnlyUnits = flag;
@@ -1660,6 +1685,11 @@ void AiImproved_LoadSettings()
     settings.grafikSky = false;
     settings.grafikSlopes = false;
     settings.grafikModelDetail = false;
+    settings.grafikUltraSmoothing = false;
+    settings.grafikTextureRelief = false;
+    settings.grafikContactShadows = false;
+    settings.grafikBloom = false;
+    settings.grafikAtmosphere = false;
     settings.towersOnlyUnits = false;
     settings.targetChoice = false;
     settings.wallsOpen = false;
@@ -12830,6 +12860,31 @@ bool AiImproved_GrafikSlopesActive()
 bool AiImproved_GrafikModelDetailActive()
 {
   return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikModelDetail && !OriginalMode_IsOn();
+}
+
+bool AiImproved_GrafikUltraSmoothingActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikUltraSmoothing && !OriginalMode_IsOn();
+}
+
+bool AiImproved_GrafikTextureReliefActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikTextureRelief && !OriginalMode_IsOn();
+}
+
+bool AiImproved_GrafikContactShadowsActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikContactShadows && !OriginalMode_IsOn();
+}
+
+bool AiImproved_GrafikBloomActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikBloom && !OriginalMode_IsOn();
+}
+
+bool AiImproved_GrafikAtmosphereActive()
+{
+  return g_AiImprovedSettingsLoaded && AiImproved_Settings().grafikAtmosphere && !OriginalMode_IsOn();
 }
 
 bool AiImproved_DiplomacyPartActive(int part)

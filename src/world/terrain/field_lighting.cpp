@@ -9,6 +9,7 @@
    direction record table. */
 
 #include <thandor/world/terrain/field_lighting.h>
+#include <thandor/core/thread_pool.h>
 #include <thandor/thandor.h>
 #include <thandor/core/color_lanes.h>
 #include <thandor/platform/bootstrap/image.h>
@@ -19,6 +20,11 @@
 
 /* Q28 unit vector */
 static GraphicsFixedVec3 g_TerrainLightDirection = {};
+
+GraphicsFixedVec3 FieldGrid_GetTerrainLightDirection() noexcept
+{
+  return g_TerrainLightDirection;
+}
 
 TerrainDirectionRecord g_TerrainDirectionRecordTable256[256] = {};
 
@@ -45,22 +51,18 @@ void FieldGrid_RecomputeInteriorTriangleNormalAngles(FieldGridAsset *fieldGrid)
   if (fieldGrid != nullptr) {
     fieldGrid->runtimeStateFlags = fieldGrid->runtimeStateFlags | FIELD_GRID_RUNTIME_SURFACE_DIRTY;
     rowLength = fieldGrid->gridWidth;
-    rowsLeft = fieldGrid->gridHeight - 2;
-    columnsLeft = rowLength - 2;
-    /* cell (row 1, column 1) */
-    cellCursor = &fieldGrid->cells[rowLength + 1];
-    /* counts >= 2: the grid passed FieldGrid_ValidateLoadedImage (sides >= FIELD_GRID_MIN_SIDE_CELLS) on load */
-    do {
-      do {
-        cell = cellCursor;
-        FieldGridCell_RecomputeTriangleNormalAngles(rowLength * sizeof(FieldGridCell),cell); /* row stride in bytes */
-        columnsLeft--;
-        cellCursor = cell + 1;
-      } while (columnsLeft != 0);
-      columnsLeft = rowLength - 2;
-      rowsLeft--;
-      cellCursor = cell + 3; /* skip the right border cell of this row and the left one of the next */
-    } while (rowsLeft != 0);
+    const uint32_t interiorRows = (fieldGrid->gridHeight > 2) ? (fieldGrid->gridHeight - 2) : 0;
+    const uint32_t interiorCols = (rowLength > 2) ? (rowLength - 2) : 0;
+    const FieldGridRowStrideBytes strideBytes = rowLength * sizeof(FieldGridCell);
+    FieldGridCell *const cells = fieldGrid->cells;
+    thandor::ParallelFor(interiorRows, 8u, [cells, rowLength, interiorCols, strideBytes](uint32_t begin, uint32_t end) {
+      for (uint32_t r = begin; r < end; r++) {
+        FieldGridCell *rowPtr = &cells[(r + 1u) * rowLength + 1u];
+        for (uint32_t c = 0; c < interiorCols; c++) {
+          FieldGridCell_RecomputeTriangleNormalAngles(strideBytes, &rowPtr[c]);
+        }
+      }
+    });
   }
 }
 
@@ -82,22 +84,17 @@ void FieldGrid_RecomputeInteriorDirectionalLighting
   if (fieldGrid != nullptr) {
     fieldGrid->runtimeStateFlags = fieldGrid->runtimeStateFlags | FIELD_GRID_RUNTIME_SURFACE_DIRTY;
     rowLength = fieldGrid->gridWidth;
-    rowsLeft = fieldGrid->gridHeight - 2;
-    columnsLeft = rowLength - 2;
-    /* cell (row 1, column 1), see FieldGrid_RecomputeInteriorTriangleNormalAngles */
-    cellCursor = &fieldGrid->cells[rowLength + 1];
-    /* counts >= 2: the world field grid passed FieldGrid_ValidateLoadedImage (sides >= FIELD_GRID_MIN_SIDE_CELLS) */
-    do {
-      do {
-        cell = cellCursor;
-        FieldGridCell_ComputeDirectionalLightColor(cell);
-        columnsLeft--;
-        cellCursor = cell + 1;
-      } while (columnsLeft != 0);
-      columnsLeft = rowLength - 2;
-      rowsLeft--;
-      cellCursor = cell + 3;
-    } while (rowsLeft != 0);
+    const uint32_t interiorRows = (fieldGrid->gridHeight > 2) ? (fieldGrid->gridHeight - 2) : 0;
+    const uint32_t interiorCols = (rowLength > 2) ? (rowLength - 2) : 0;
+    FieldGridCell *const cells = fieldGrid->cells;
+    thandor::ParallelFor(interiorRows, 8u, [cells, rowLength, interiorCols](uint32_t begin, uint32_t end) {
+      for (uint32_t r = begin; r < end; r++) {
+        FieldGridCell *rowPtr = &cells[(r + 1u) * rowLength + 1u];
+        for (uint32_t c = 0; c < interiorCols; c++) {
+          FieldGridCell_ComputeDirectionalLightColor(&rowPtr[c]);
+        }
+      }
+    });
   }
 }
 

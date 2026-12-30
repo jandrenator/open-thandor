@@ -37,6 +37,20 @@ struct Memory {
 
 std::vector<Unit> s_units;
 std::vector<Memory> s_memory;
+/* 32x32 spatial hash (cell = 8 world units = 0x8000 Q12) eliminates O(N_walls * N_units) scan */
+constexpr int kWallCellShift = 15;
+constexpr uint32_t kWallGridDim = 32u;
+constexpr uint32_t kWallGridMask = kWallGridDim - 1u;
+constexpr uint32_t kWallBuckets = kWallGridDim * kWallGridDim;
+std::vector<uint32_t> s_unitNext;
+uint32_t s_bucketHead[kWallBuckets];
+int s_maxUnitRadius = 0;
+
+inline uint32_t WallBucketOf(Q12 x, Q12 y) noexcept
+{
+  return ((static_cast<uint32_t>(y >> kWallCellShift) & kWallGridMask) << 5) |
+         (static_cast<uint32_t>(x >> kWallCellShift) & kWallGridMask);
+}
 
 bool GroundClass(int classId)
 {
@@ -61,6 +75,9 @@ void WallGate_OnSessionStart()
 void WallGate_OnSimulationStep(uint32_t stepTicks)
 {
   s_units.clear();
+  s_unitNext.clear();
+  s_maxUnitRadius = 0;
+  std::fill_n(s_bucketHead, kWallBuckets, 0xFFFFFFFFu);
   if (!AiImproved_WallPassageActive() || g_ArmyRuntimeSlots == nullptr) {
     s_memory.clear();
     return;
@@ -85,6 +102,9 @@ void WallGate_OnSimulationStep(uint32_t stepTicks)
     unit.x = (army->modelNodeRuntime->worldTransform).translation.x;
     unit.y = (army->modelNodeRuntime->worldTransform).translation.y;
     unit.radius = (int)definition->footprintRadius;
+    if (unit.radius > s_maxUnitRadius) {
+      s_maxUnitRadius = unit.radius;
+    }
     if (memory.model == model && Any(army->movementStateFlags & ARMY_MOVEMENT_ACTIVE)) {
       const ArmyMovementRuntime *movement = reinterpret_cast<const ArmyMovementRuntime *>(army);
       unit.vx = (unit.x - memory.x) / ticks;
@@ -95,7 +115,11 @@ void WallGate_OnSimulationStep(uint32_t stepTicks)
     memory.model = model;
     memory.x = unit.x;
     memory.y = unit.y;
+    const uint32_t uIdx = static_cast<uint32_t>(s_units.size());
+    const uint32_t b = WallBucketOf(unit.x, unit.y);
     s_units.push_back(unit);
+    s_unitNext.push_back(s_bucketHead[b]);
+    s_bucketHead[b] = uIdx;
   }
 }
 
@@ -116,28 +140,40 @@ bool WallGate_Wanted(ModelRuntimeSlot *wallModel)
   const bool raised = (wall->deploymentState).deploymentTravelQ12 == 0;
   const int step = std::max(1,abs((int)definition->verticalDeploymentStepQ12PerTick));
   const int leadTicks = abs((int)definition->deploymentTravelLimitQ12) / step + LEAD_SPARE_TICKS;
-  for (const Unit &unit : s_units) {
-    const int reach = wallRadius + unit.radius;
-    const int deltaX = wallX - unit.x;
-    const int deltaY = wallY - unit.y;
-    if (abs(deltaX) > reach + LEAD_MAX_Q12 || abs(deltaY) > reach + LEAD_MAX_Q12 ||
-        AiImproved_WallClosedFor((int)wallArmy->factionIndex,unit.faction)) {
-      continue;
-    }
-    /* on it: it must not rise under the unit, driving or not */
-    if (!raised && Touches(deltaX,deltaY,reach)) {
-      return true;
-    }
-    const int speed = std::max(abs(unit.vx),abs(unit.vy));
-    if (speed == 0) {
-      continue;
-    }
-    const int aheadTicks = std::min(leadTicks,std::min(LEAD_MAX_Q12,unit.targetRange) / speed);
-    for (int sample = 1; sample <= LEAD_SAMPLES; sample++) {
-      const int64_t aheadX = (int64_t)unit.vx * aheadTicks * sample / LEAD_SAMPLES;
-      const int64_t aheadY = (int64_t)unit.vy * aheadTicks * sample / LEAD_SAMPLES;
-      if (Touches(deltaX - aheadX,deltaY - aheadY,reach)) {
-        return true;
+  const int queryReach = wallRadius + s_maxUnitRadius + LEAD_MAX_Q12;
+  const int cxMin = (wallX - queryReach) >> kWallCellShift;
+  const int cxMax = (wallX + queryReach) >> kWallCellShift;
+  const int cyMin = (wallY - queryReach) >> kWallCellShift;
+  const int cyMax = (wallY + queryReach) >> kWallCellShift;
+  for (int cy = cyMin; cy <= cyMax; cy++) {
+    const uint32_t rowShift = (static_cast<uint32_t>(cy) & kWallGridMask) << 5;
+    for (int cx = cxMin; cx <= cxMax; cx++) {
+      for (uint32_t uIdx = s_bucketHead[rowShift | (static_cast<uint32_t>(cx) & kWallGridMask)];
+           uIdx != 0xFFFFFFFFu; uIdx = s_unitNext[uIdx]) {
+        const Unit &unit = s_units[uIdx];
+        const int reach = wallRadius + unit.radius;
+        const int deltaX = wallX - unit.x;
+        const int deltaY = wallY - unit.y;
+        if (abs(deltaX) > reach + LEAD_MAX_Q12 || abs(deltaY) > reach + LEAD_MAX_Q12 ||
+            AiImproved_WallClosedFor((int)wallArmy->factionIndex,unit.faction)) {
+          continue;
+        }
+        /* on it: it must not rise under the unit, driving or not */
+        if (!raised && Touches(deltaX,deltaY,reach)) {
+          return true;
+        }
+        const int speed = std::max(abs(unit.vx),abs(unit.vy));
+        if (speed == 0) {
+          continue;
+        }
+        const int aheadTicks = std::min(leadTicks,std::min(LEAD_MAX_Q12,unit.targetRange) / speed);
+        for (int sample = 1; sample <= LEAD_SAMPLES; sample++) {
+          const int64_t aheadX = (int64_t)unit.vx * aheadTicks * sample / LEAD_SAMPLES;
+          const int64_t aheadY = (int64_t)unit.vy * aheadTicks * sample / LEAD_SAMPLES;
+          if (Touches(deltaX - aheadX,deltaY - aheadY,reach)) {
+            return true;
+          }
+        }
       }
     }
   }

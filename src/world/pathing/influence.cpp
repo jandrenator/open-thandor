@@ -6,7 +6,11 @@
  */
 
 #include <thandor/world/pathing/influence.h>
+#include <thandor/core/thread_pool.h>
 #include <thandor/thandor.h>
+
+#include <atomic>
+#include <vector>
 
 /* Module data. */
 
@@ -139,37 +143,196 @@ void GridInfluence_RemoveNoOp(GameEntityRuntime *entityRuntime)
 }
 
 
+/* Thread-safe parallel band walker for Phase 4 influence rebuild: uses stack-local ring thresholds and
+   atomic_ref::fetch_or on stateMask so all entities stamp simultaneously across cores with bit-exact results. */
+static inline uint32_t GridInfluence_RingBandMaskLocal(uint32_t squaredDistance, const uint32_t thresholds[8]) noexcept
+{
+  return (uint32_t)(squaredDistance <= thresholds[0]) |
+         (uint32_t)(squaredDistance <= thresholds[1]) << 1 |
+         (uint32_t)(squaredDistance <= thresholds[2]) << 2 |
+         (uint32_t)(squaredDistance <= thresholds[3]) << 3 |
+         (uint32_t)(squaredDistance <= thresholds[4]) << 4 |
+         (uint32_t)(squaredDistance <= thresholds[5]) << 5 |
+         (uint32_t)(squaredDistance <= thresholds[6]) << 6 |
+         (uint32_t)(squaredDistance <= thresholds[7]) << 7;
+}
+
+template <uint32_t BandBase, int DirSign>
+static int GridInfluence_SetBandsDiagonalAtomic(FieldGridCellCoordinate centerWorldYQ12,
+                                                FieldGridCellCoordinate centerWorldXQ12,
+                                                FieldGridCellCoordinate cellWorldYQ12,
+                                                FieldGridCellCoordinate cellWorldXQ12,
+                                                uint32_t *scratchCell, const uint32_t thresholds[8]) noexcept
+{
+  const int squaredXDistance = (cellWorldXQ12 - centerWorldXQ12) * (cellWorldXQ12 - centerWorldXQ12);
+  int squaredYDistance = (cellWorldYQ12 - centerWorldYQ12) * (cellWorldYQ12 - centerWorldYQ12);
+  int cellsWritten = 0;
+  uint32_t bandMask = GridInfluence_RingBandMaskLocal(squaredYDistance + squaredXDistance, thresholds);
+  const int32_t stepOffset = (DirSign > 0) ? (int32_t)(g_GridScratchWidth * -4) + 2
+                                           : (int32_t)(g_GridScratchWidth * 4) - 2;
+  const int32_t worldYStep = (DirSign > 0) ? GRID_SCRATCH_ROW_PAIR_WORLD_Y : -GRID_SCRATCH_ROW_PAIR_WORLD_Y;
+  while (bandMask != 0) {
+    cellWorldYQ12 += worldYStep;
+    std::atomic_ref<uint32_t>(*scratchCell).fetch_or(bandMask * BandBase, std::memory_order_relaxed);
+    squaredYDistance = (cellWorldYQ12 - centerWorldYQ12) * (cellWorldYQ12 - centerWorldYQ12);
+    scratchCell += stepOffset;
+    if ((std::atomic_ref<uint32_t>(*scratchCell).load(std::memory_order_relaxed) & GRID_SCRATCH_BLOCKED) != 0) {
+      return cellsWritten;
+    }
+    cellsWritten++;
+    bandMask = GridInfluence_RingBandMaskLocal(squaredYDistance + squaredXDistance, thresholds);
+  }
+  return cellsWritten;
+}
+
+template <uint32_t BandBase>
+static void GridInfluence_SetDistanceBandsAtomic(FieldGridRadiusUnits radiusMetric, Q12 worldYQ12,
+                                                 Q12 worldXQ12) noexcept
+{
+  const int radiusWithMargin = radiusMetric + GRID_FOOTPRINT_RADIUS_MARGIN;
+  uint32_t thresholds[8];
+  for (int i = 0; i < 8; i++) {
+    const uint32_t r = g_GridInfluenceRadiusOffset[i] + radiusWithMargin;
+    thresholds[i] = r * r;
+  }
+  const uint32_t rowTerm = (int)((uint64_t)((int64_t)worldYQ12 * FIELD_GRID_WORLD_Y_TO_ROW_Q20) >> 32) << 11 |
+                           (uint32_t)((int64_t)worldYQ12 * FIELD_GRID_WORLD_Y_TO_ROW_Q20) >> 21;
+  const int column = (int)((((int)((uint64_t)((int64_t)worldXQ12 * FIELD_GRID_WORLD_X_TO_COLUMN_Q20) >> 32) << 12 |
+                            (uint32_t)((int64_t)worldXQ12 * FIELD_GRID_WORLD_X_TO_COLUMN_Q20) >> 20) - rowTerm) +
+                            GRID_SCRATCH_INDEX_BIAS_Q12) >> GRID_SCRATCH_CELL_SHIFT;
+  const int row = (int)(rowTerm * 2 + GRID_SCRATCH_INDEX_BIAS_Q12) >> GRID_SCRATCH_CELL_SHIFT;
+  if (column < 0 || row < 0 || column >= (int)g_GridScratchWidth || row >= (int)g_GridScratchHeight) {
+    return;
+  }
+  GridScratchCell *const centerCell = g_GridScratchPrimary + (int32_t)(g_GridScratchWidth * row) + column;
+  const int rowCenterQ12 = row * GRID_SCRATCH_CELL_Q12 - GRID_SCRATCH_CELL_CENTER_Q12;
+  int64_t wideProduct = (int64_t)(rowCenterQ12 + (column * GRID_SCRATCH_CELL_Q12 - GRID_SCRATCH_CELL_CENTER_Q12) * 2) *
+                        FIELD_GRID_WORLD_COLUMN_STEP_X;
+  const uint32_t centerCellWorldX = (int)((uint64_t)wideProduct >> 32) << 19 | (uint32_t)wideProduct >> 13;
+  wideProduct = (int64_t)rowCenterQ12 * FIELD_GRID_WORLD_ROW_STEP_Y;
+  const uint32_t centerCellWorldY = (int)((uint64_t)wideProduct >> 32) << 20 | (uint32_t)wideProduct >> 12;
+  if ((centerCell->stateMask & GRID_SCRATCH_BLOCKED) != 0) {
+    return;
+  }
+  GridScratchCell *leftCell = centerCell;
+  uint32_t leftCellWorldX = centerCellWorldX;
+  while (GridInfluence_SetBandsDiagonalAtomic<BandBase, +1>(worldYQ12, worldXQ12, centerCellWorldY, leftCellWorldX,
+                                                            GridScratchCell_StateMaskBits(leftCell), thresholds) != 0 &&
+         GridInfluence_SetBandsDiagonalAtomic<BandBase, -1>(worldYQ12, worldXQ12, centerCellWorldY, leftCellWorldX,
+                                                            GridScratchCell_StateMaskBits(leftCell), thresholds) != 0) {
+    leftCell--;
+    leftCellWorldX -= GRID_SCRATCH_COLUMN_WORLD_X;
+  }
+  GridScratchCell *rightCell = centerCell;
+  uint32_t rightCellWorldX = centerCellWorldX;
+  while (GridInfluence_SetBandsDiagonalAtomic<BandBase, +1>(worldYQ12, worldXQ12, centerCellWorldY, rightCellWorldX,
+                                                            GridScratchCell_StateMaskBits(rightCell), thresholds) != 0 &&
+         GridInfluence_SetBandsDiagonalAtomic<BandBase, -1>(worldYQ12, worldXQ12, centerCellWorldY, rightCellWorldX,
+                                                            GridScratchCell_StateMaskBits(rightCell), thresholds) != 0) {
+    rightCell++;
+    rightCellWorldX += GRID_SCRATCH_COLUMN_WORLD_X;
+  }
+  GridScratchCell *const aboveRowCell = centerCell - g_GridScratchWidth;
+  int aboveLeftWorldX = centerCellWorldX - GRID_SCRATCH_HALF_COLUMN_WORLD_X;
+  int aboveRightWorldX = centerCellWorldX + GRID_SCRATCH_HALF_COLUMN_WORLD_X;
+  leftCell = aboveRowCell;
+  while (GridInfluence_SetBandsDiagonalAtomic<BandBase, +1>(worldYQ12, worldXQ12,
+                                                            centerCellWorldY + GRID_SCRATCH_ROW_ABOVE_WORLD_Y,
+                                                            aboveLeftWorldX, GridScratchCell_StateMaskBits(leftCell),
+                                                            thresholds) != 0) {
+    leftCell--;
+    aboveLeftWorldX -= GRID_SCRATCH_COLUMN_WORLD_X;
+  }
+  rightCell = aboveRowCell + 1;
+  while (GridInfluence_SetBandsDiagonalAtomic<BandBase, +1>(worldYQ12, worldXQ12,
+                                                            centerCellWorldY + GRID_SCRATCH_ROW_ABOVE_WORLD_Y,
+                                                            aboveRightWorldX, GridScratchCell_StateMaskBits(rightCell),
+                                                            thresholds) != 0) {
+    rightCell++;
+    aboveRightWorldX += GRID_SCRATCH_COLUMN_WORLD_X;
+  }
+  GridScratchCell *const belowRowCell = centerCell + g_GridScratchWidth;
+  int belowRightWorldX = centerCellWorldX + GRID_SCRATCH_HALF_COLUMN_WORLD_X;
+  int belowLeftWorldX = centerCellWorldX - GRID_SCRATCH_HALF_COLUMN_WORLD_X;
+  rightCell = belowRowCell;
+  while (GridInfluence_SetBandsDiagonalAtomic<BandBase, -1>(worldYQ12, worldXQ12,
+                                                            centerCellWorldY - GRID_SCRATCH_ROW_BELOW_WORLD_Y,
+                                                            belowRightWorldX, GridScratchCell_StateMaskBits(rightCell),
+                                                            thresholds) != 0) {
+    rightCell++;
+    belowRightWorldX += GRID_SCRATCH_COLUMN_WORLD_X;
+  }
+  leftCell = belowRowCell - 1;
+  while (GridInfluence_SetBandsDiagonalAtomic<BandBase, -1>(worldYQ12, worldXQ12,
+                                                            centerCellWorldY - GRID_SCRATCH_ROW_BELOW_WORLD_Y,
+                                                            belowLeftWorldX, GridScratchCell_StateMaskBits(leftCell),
+                                                            thresholds) != 0) {
+    leftCell--;
+    belowLeftWorldX -= GRID_SCRATCH_COLUMN_WORLD_X;
+  }
+}
+
 /* Clears the low and high distance bands (scratch bits 8..23) of every scratch cell, then lets every runtime
    model re-add its influence through the gridInfluenceAdd handler of its runtime class. Runs on tick-wheel
    case 4 and, on the other simulation-tick path, every 16th tick.
+   Both the clear and the bitwise-OR entity band stamps are parallelized across CPU cores (bit-exact).
 */
 void GridInfluence_ClearDistanceBandsAndRefreshEntities(WorldOwnerListNode *entityListHead)
 
 {
-  int cellsRemaining;
-  int cellInBlock;
-  uint32_t *stateMaskCursor; /* dword view of the 8-byte scratch cells: [2n] = stateMask of cell n */
-  WorldOwnerListNode *entityNode;
-  ModelDefinition *entityDefinition;
-
-  /* Original quirk: the cells are cleared in whole blocks of 16 (at least one block), so a cell count that is not
-     a multiple of 16 clears up to 15 cells past the end of the grid. */
-  cellsRemaining = g_GridScratchWidth * g_GridScratchHeight;
-  stateMaskCursor = GridScratchCell_StateMaskBits(g_GridScratchPrimary);
-  do {
-    for (cellInBlock = 0; cellInBlock < 16; cellInBlock++) {
-      stateMaskCursor[cellInBlock * 2] = stateMaskCursor[cellInBlock * 2] & ~GRID_SCRATCH_DISTANCE_BANDS;
+  const uint32_t totalCells = g_GridScratchWidth * g_GridScratchHeight;
+  GridScratchCell *const grid = g_GridScratchPrimary;
+  thandor::ParallelFor(totalCells, 16384u, [grid](uint32_t begin, uint32_t end) {
+    for (uint32_t i = begin; i < end; i++) {
+      grid[i].stateMask &= ~GRID_SCRATCH_DISTANCE_BANDS;
     }
-    stateMaskCursor = stateMaskCursor + 32;
-    cellsRemaining = cellsRemaining - 16;
-  } while (cellsRemaining > 0);
-  for (entityNode = entityListHead; entityNode != nullptr; entityNode = entityNode->nextNode) {
-    if (entityNode->ownerClassId == WORLD_OWNER_RUNTIME_MODEL) {
-      entityDefinition = WorldOwnerNode_EntityRuntime(entityNode)->common.ownership.modelDefinition();
-      (*g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.gridInfluenceAdd[entityDefinition->runtimeClassId])
-        (WorldOwnerNode_EntityRuntime(entityNode));
+  });
+  struct InfluenceStamp {
+    Q12 x;
+    Q12 y;
+    FieldGridRadiusUnits radius;
+    bool isLow;
+  };
+  static std::vector<InfluenceStamp> s_stamps;
+  s_stamps.clear();
+  for (WorldOwnerListNode *entityNode = entityListHead; entityNode != nullptr; entityNode = entityNode->nextNode) {
+    if (entityNode->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
+      continue;
+    }
+    GameEntityRuntime *entity = WorldOwnerNode_EntityRuntime(entityNode);
+    ModelDefinition *def = entity->common.ownership.modelDefinition();
+    if (def->footprintRadius == 0) {
+      continue;
+    }
+    auto handler = g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.gridInfluenceAdd[def->runtimeClassId];
+    if (handler == &GridInfluence_AddLowDistanceBands || handler == &GridInfluence_AddHighDistanceBands) {
+      ModelRuntimeNode *node = (entity->common).ownership.modelNode;
+      if (handler == &GridInfluence_AddHighDistanceBands) {
+        /* GridInfluence_RemoveHighDistanceBands clears the disc around this remembered position */
+        ModelRuntimeSlot *linkedRuntime = entity->common.ownership.linkedModelRuntime();
+        linkedRuntime->classLinkState.classState68 = (node->worldTransform).translation.x;
+        linkedRuntime->classLinkState.armyLinkOrState.classState = (node->worldTransform).translation.y;
+      }
+      s_stamps.push_back(InfluenceStamp{(node->worldTransform).translation.x, (node->worldTransform).translation.y,
+                                        def->footprintRadius, handler == &GridInfluence_AddLowDistanceBands});
+    }
+    else if (handler != &GridInfluence_AddNoOp) {
+      (*handler)(entity);
     }
   }
+  const uint32_t stampCount = static_cast<uint32_t>(s_stamps.size());
+  const InfluenceStamp *const stamps = s_stamps.data();
+  thandor::ParallelFor(stampCount, 16u, [stamps](uint32_t begin, uint32_t end) {
+    for (uint32_t i = begin; i < end; i++) {
+      const InfluenceStamp &st = stamps[i];
+      if (st.isLow) {
+        GridInfluence_SetDistanceBandsAtomic<GRID_SCRATCH_LOW_BAND0>(st.radius, st.y, st.x);
+      }
+      else {
+        GridInfluence_SetDistanceBandsAtomic<GRID_SCRATCH_HIGH_BAND0>(st.radius, st.y, st.x);
+      }
+    }
+  });
 }
 
 

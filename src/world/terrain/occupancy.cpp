@@ -6,8 +6,11 @@
  */
 
 #include <thandor/world/terrain/occupancy.h>
+#include <thandor/core/thread_pool.h>
 #include <thandor/thandor.h>
 #include <thandor/gameplay/ai/improved.h>
+
+#include <atomic>
 
 /* Module data. */
 
@@ -69,14 +72,16 @@ void TerrainOccupancyBit2_MarkAroundWorldPoint(FieldGridRadiusUnits radiusWorldU
   if (Any(fieldGrid->cells[cellIndex].flagsAndMaterial & FIELD_CELL_GRID_EDGE_MASK)) {
     return;
   }
-  centerMaskByte = &FieldGridCell_OccupancyByte(&fieldGrid->cells[cellIndex],occupancyByteOffset);
-  *centerMaskByte = *centerMaskByte | FIELD_CELL_OCCUPANCY_BIT1;
+  const uint64_t markMask64 = static_cast<uint64_t>(FIELD_CELL_OCCUPANCY_BIT1) << ((occupancyByteOffset & 7u) * 8u);
+  std::atomic_ref<uint64_t>(fieldGrid->cells[cellIndex].occupancyMask).fetch_or(markMask64,std::memory_order_relaxed);
   /* Original quirk: each of the former walkers copied the byte index once from the shared selector union at its
      entry instead of taking it as an argument; it is read back from there once here. */
   markByteIndex = g_TerrainScanSharedSelectorValue.occupancyMaskByteIndex;
+  const uint64_t sectorMask64 = static_cast<uint64_t>(FIELD_CELL_OCCUPANCY_BIT1) << ((markByteIndex & 7u) * 8u);
   TerrainHexScan_AllSectors(&fieldGrid->cells[cellIndex],
-                            TerrainHexScan_MarkPolicy([markByteIndex](FieldGridCell *fieldCell) {
-                              FieldGridCell_OccupancyByte(fieldCell,markByteIndex) |= FIELD_CELL_OCCUPANCY_BIT1;
+                            TerrainHexScan_MarkPolicy([sectorMask64](FieldGridCell *fieldCell) {
+                              std::atomic_ref<uint64_t>(fieldCell->occupancyMask)
+                                  .fetch_or(sectorMask64,std::memory_order_relaxed);
                             }));
 }
 
@@ -265,11 +270,13 @@ void FieldGrid_ClearOccupancyMaskBits0To6AllCells(FieldGridAsset *fieldGrid)
 
   /* FIELD_CELL_OCCUPANCY_PERSISTENT_BIT in all eight bytes (0x8080808080808080) */
   occupancyHighBitMask = g_FieldGridOccupancyMmxHighBitMask;
-  currentCell = fieldGrid->cells;
-  for (cellsRemaining = fieldGrid->gridWidth * fieldGrid->gridHeight; cellsRemaining != 0; cellsRemaining--) {
-    currentCell->occupancyMask = currentCell->occupancyMask & occupancyHighBitMask;
-    currentCell++;
-  }
+  const uint32_t totalCells = fieldGrid->gridWidth * fieldGrid->gridHeight;
+  FieldGridCell *const cells = fieldGrid->cells;
+  thandor::ParallelFor(totalCells, 4096u, [cells, occupancyHighBitMask](uint32_t begin, uint32_t end) {
+    for (uint32_t i = begin; i < end; i++) {
+      cells[i].occupancyMask &= occupancyHighBitMask;
+    }
+  });
 }
 
 /* Sets FIELD_CELL_OCCUPANCY_BIT0 in one faction's occupancy byte of every cell. Tick-wheel case 7 calls it
@@ -285,18 +292,13 @@ void FieldGrid_SetOccupancyMaskByteBit0AllCells
   FieldGridCell *currentCell;
   FieldGridDimension gridWidth;
 
-  /* The original's do-while loops run 2^32 times for a 0 width or height; for loops here (the same cells
-     otherwise). */
-  gridWidth = fieldGrid->gridWidth;
-  currentCell = fieldGrid->cells;
-  for (rowsRemaining = fieldGrid->gridHeight; rowsRemaining != 0; rowsRemaining--) {
-    for (columnsRemaining = gridWidth; columnsRemaining != 0; columnsRemaining--) {
-      FieldGridCell_OccupancyByte(currentCell,occupancyMaskByteIndex) =
-           FieldGridCell_OccupancyByte(currentCell,occupancyMaskByteIndex) |
-           FIELD_CELL_OCCUPANCY_BIT0;
-      currentCell++;
+  const uint32_t totalCells = fieldGrid->gridWidth * fieldGrid->gridHeight;
+  FieldGridCell *const cells = fieldGrid->cells;
+  thandor::ParallelFor(totalCells, 4096u, [cells, occupancyMaskByteIndex](uint32_t begin, uint32_t end) {
+    for (uint32_t i = begin; i < end; i++) {
+      FieldGridCell_OccupancyByte(&cells[i],occupancyMaskByteIndex) |= FIELD_CELL_OCCUPANCY_BIT0;
     }
-  }
+  });
 }
 
 /* Counterpart of FieldGrid_SetOccupancyMaskByteBit0AllCells: clears FIELD_CELL_OCCUPANCY_BIT0 in one

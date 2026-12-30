@@ -9,6 +9,7 @@
    effect nodes and the owner-list callbacks that clear references when an object goes away. */
 
 #include <thandor/world/runtime/entity_registry.h>
+#include <thandor/world/runtime/spatial_grid.h>
 #include <thandor/thandor.h>
 
 /* Attaches the pool of 0x100-byte object records that WorldObjectArray_AllocateFreeRecord hands out (callers
@@ -68,6 +69,7 @@ void WorldRuntime_LinkOwnerListNode(WorldOwnerListNode *node)
   if (previousHeadNode != nullptr) {
     previousHeadNode->previousNode = node;
   }
+  thandor::SpatialGrid_OnLink(node);
 }
 
 /* Takes a linked node out of its world's owner list (fixing the neighbours or the list head) and clears all
@@ -83,6 +85,7 @@ void WorldRuntime_UnlinkOwnerListNode(WorldOwnerListNode *node)
   WorldOwnerListNode *nextNode;
 
   if (Any(node->runtimeFlags & WORLD_OWNER_NODE_LINKED)) {
+    thandor::SpatialGrid_OnUnlink(node);
     previousNode = node->previousNode;
     nextNode = node->nextNode;
     if (previousNode == nullptr) {

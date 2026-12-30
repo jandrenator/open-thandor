@@ -173,6 +173,15 @@ bool AiImproved_GrafikSlopesActive();
 /* "modelldetails": models are drawn with their near geometry at every distance (model_draw.cpp); display only, with
    every renderer */
 bool AiImproved_GrafikModelDetailActive();
+/* Grafik Ultra (mod "grafik", mods\grafik.ini; Vulkan and DirectX 12 only, never with "Original Thandor"):
+   ultra_glaettung = 3x SSAA, textur_relief = procedural micro-relief + CAS + subtle metallic sheen,
+   kontaktschatten = Contact AO + live-sun directional cast shadows, bloom = half-res multi-pass bloom,
+   atmosphaere = original-brightness-preserving contrast + subtle dusk horizon depth */
+bool AiImproved_GrafikUltraSmoothingActive();
+bool AiImproved_GrafikTextureReliefActive();
+bool AiImproved_GrafikContactShadowsActive();
+bool AiImproved_GrafikBloomActive();
+bool AiImproved_GrafikAtmosphereActive();
 /* v17u: the own core of driving (gameplay/army/drive_own.h), ki.ini "kurven", "warten", "ankommen", "gleiter";
    single player only, never with "Original Thandor", every level */
 bool AiImproved_CurvesActive();

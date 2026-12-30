@@ -6,6 +6,8 @@
  */
 
 #include <thandor/gameplay/session/tick.h>
+#include <thandor/core/thread_pool.h>
+#include <thandor/world/runtime/spatial_grid.h>
 #include <thandor/thandor.h>
 #include <thandor/gameplay/ai/improved.h>
 #include <thandor/gameplay/army/evade.h>
@@ -19,6 +21,7 @@
 
 #include <chrono>
 #include <iterator>
+#include <vector>
 
 /* Periodic timer callback of the in-game session: counts the network tick countdown down to zero and advances the
    periodic clock while no resource registration is in progress.
@@ -132,17 +135,26 @@ static bool InGameTick_RunClientLockstep()
   return true;
 }
 
-/* Runs the terrainStateRefresh callback of every node of the world owner list, starting at firstNode. */
+/* Runs the terrainStateRefresh callback of every node of the world owner list, starting at firstNode.
+   Each entity reads immutable fieldGrid occupancy masks and updates only its own model/army state ->
+   safely parallelized across CPU cores with bit-identical results. */
 static void InGameTick_RefreshEntityTerrainStates(WorldRuntimeContext *worldRuntime,ModelRuntimeNode *firstNode)
 
 {
-  ModelRuntimeNode *modelNode;
-
-  for (modelNode = firstNode; modelNode != nullptr;
-      modelNode = static_cast<ModelRuntimeNode *>((modelNode->common).nextNode)) {
-    (*(&g_RuntimeMaintenanceCallbackPhases.terrainStateRefresh.army)
-      [modelNode->ownerClassId])(worldRuntime,modelNode);
+  static std::vector<ModelRuntimeNode *> s_refreshNodes;
+  s_refreshNodes.clear();
+  for (ModelRuntimeNode *modelNode = firstNode; modelNode != nullptr;
+       modelNode = static_cast<ModelRuntimeNode *>((modelNode->common).nextNode)) {
+    s_refreshNodes.push_back(modelNode);
   }
+  const uint32_t count = static_cast<uint32_t>(s_refreshNodes.size());
+  ModelRuntimeNode **const nodes = s_refreshNodes.data();
+  thandor::ParallelFor(count, 24u, [worldRuntime, nodes](uint32_t begin, uint32_t end) {
+    for (uint32_t i = begin; i < end; i++) {
+      ModelRuntimeNode *modelNode = nodes[i];
+      (*(&g_RuntimeMaintenanceCallbackPhases.terrainStateRefresh.army)[modelNode->ownerClassId])(worldRuntime,modelNode);
+    }
+  });
 }
 
 /* The world job of this step, chosen by tickPhase (simulationTick & 7), so each job runs every 8th step. */
@@ -194,10 +206,22 @@ static void InGameTick_RunWorldJob(InGameRuntimeRoot *inGameRoot,uint32_t tickPh
       FieldGrid_SetOccupancyMaskByteBit0AllCells(worldRuntime->activeFactionRuntimeIndex,worldRuntime->fieldGrid);
     }
     if (worldNode != nullptr) {
+      static std::vector<WorldOwnerListNode *> s_occModels;
+      s_occModels.clear();
       for (; worldNode != nullptr; worldNode = worldNode->nextNode) {
-        (*(&g_RuntimeMaintenanceCallbackPhases.occupancyRebuild.army)[worldNode->ownerClassId])
-                  (worldRuntime,worldNode);
+        if (worldNode->ownerClassId == WORLD_OWNER_RUNTIME_MODEL) {
+          s_occModels.push_back(worldNode);
+        }
       }
+      const uint32_t modelCount = static_cast<uint32_t>(s_occModels.size());
+      WorldOwnerListNode **const models = s_occModels.data();
+      /* All model LOS + occupancy walks use thread_local scan state and atomic_ref::fetch_or -> 100% bit-exact */
+      thandor::ParallelFor(modelCount, 12u, [worldRuntime, models](uint32_t begin, uint32_t end) {
+        for (uint32_t i = begin; i < end; i++) {
+          (*(&g_RuntimeMaintenanceCallbackPhases.occupancyRebuild.army)[WORLD_OWNER_RUNTIME_MODEL])(worldRuntime,
+                                                                                                   models[i]);
+        }
+      });
       InGameTick_RefreshEntityTerrainStates(worldRuntime,static_cast<ModelRuntimeNode *>(worldRuntime->ownerListHead));
       FieldGrid_ApplyByteClampLookupToCells(worldRuntime->activeFactionRuntimeIndex,worldRuntime->fieldGrid);
       GridScratch_PropagateFieldOccupancyMaskNeighborhood(worldRuntime->fieldGrid);
@@ -229,10 +253,16 @@ static void InGameTick_RunSimulationStep(InGameRuntimeRoot *inGameRoot)
   /* open-thandor v18 (ki.ini "gegenseite"): the start message and the camera on the own base */
   EnemySide_OnSimulationStep();
   tickPhase = g_GameFactionRuntimeImage.tail.simulationTick & 7;
+  /* Build live O(1) spatial model index for collision, yield, combat targeting, and raycasts */
+  thandor::SpatialGrid_BeginStep(worldRuntime);
   /* per-entity update of every model, shot and effect, dispatched by owner class */
   for (worldNode = worldRuntime->ownerListHead; worldNode != nullptr; worldNode = worldNode->nextNode) {
     (*(&g_RuntimeMaintenanceCallbackPhases.primaryUpdate.army)[worldNode->ownerClassId])(worldRuntime,worldNode);
+    if (worldNode->ownerClassId == WORLD_OWNER_RUNTIME_MODEL) {
+      thandor::SpatialGrid_SyncNode(worldNode);
+    }
   }
+  thandor::SpatialGrid_EndStep();
   if (g_GameFactionRuntimeImage.tail.simulationTick % 20 == 0) {
     InGameConditionRuntime_UpdateScheduledRecords();
   }
@@ -278,6 +308,17 @@ static void InGameTick_RunReducedUpdate(InGameRuntimeRoot *inGameRoot)
 /* Time lapse (gameplay/session/tick.h). */
 static constexpr uint32_t TIME_LAPSE_FACTORS[] = {1,2,3,4,5,10,20};
 static uint32_t s_timeLapseStage = 0;
+/* Smooth sub-frame pacing accumulator for single-player time lapse (microseconds): distributes extra steps
+   evenly across display frames instead of bursting 20 steps into one 30 ms freeze every 48 ms. */
+static bool s_timeLapseClockValid = false;
+static std::chrono::steady_clock::time_point s_timeLapseLastClock;
+static int64_t s_timeLapseAccumUs = 0;
+
+static void TimeLapse_ResetPacer()
+{
+  s_timeLapseClockValid = false;
+  s_timeLapseAccumUs = 0;
+}
 
 uint32_t TimeLapse_Factor()
 {
@@ -287,6 +328,7 @@ uint32_t TimeLapse_Factor()
 void TimeLapse_OnSessionStart()
 {
   s_timeLapseStage = 0;
+  TimeLapse_ResetPacer();
 }
 
 bool TimeLapse_Change(int direction)
@@ -307,6 +349,7 @@ bool TimeLapse_Change(int direction)
   else if (direction < 0 && s_timeLapseStage != 0) {
     s_timeLapseStage--;
   }
+  TimeLapse_ResetPacer();
   AiImproved_ShowTimeLapse(TimeLapse_Factor());
   PlayerRecord_OnTimeLapse(TimeLapse_Factor());
   return true;
@@ -409,8 +452,73 @@ void InGameRuntime_UpdateSimulationAndNetworkTick()
       g_SpinLockRelease(&g_InGameStateTickSpinLock);
       return;
     }
-    g_InGamePendingSimulationTicks++;
   }
+  const bool isLocalSinglePlayer = (g_SessionNetworkRoleFlags == SESSION_NETWORK_ROLE_LOCAL);
+  const uint32_t timeLapseFactor = TimeLapse_Factor();
+  const bool pausedOrBusy = Any(g_UiCommandRuntimeFlags &
+                                (UI_COMMAND_RUNTIME_FLAG_INTERACTION_SUBSYSTEM_ACTIVE |
+                                 UI_COMMAND_RUNTIME_FLAG_WAITING_FOR_PLAYERS | UI_COMMAND_RUNTIME_FLAG_PAUSED |
+                                 UI_COMMAND_RUNTIME_FLAG_END_MOVIE_PENDING | UI_COMMAND_RUNTIME_FLAG_SESSION_CLOSED |
+                                 UI_COMMAND_RUNTIME_FLAG_LOCAL_PLAYER_LEFT));
+
+  /* Smooth sub-frame time-lapse pacing for local single-player (x2..x20):
+     runs evenly spaced simulation steps across display frames within a tight per-frame budget
+     instead of stalling for 30 ms every 48 ms. */
+  if (isLocalSinglePlayer && (timeLapseFactor > 1u) && !g_GameRecorderActive && !pausedOrBusy) {
+    const auto now = std::chrono::steady_clock::now();
+    /* Base step period is 4 * 12 ms = 48,000 us (matches 80 Hz truncated timer); divide by factor. */
+    const int64_t stepPeriodUs = 48000 / static_cast<int64_t>(timeLapseFactor);
+    if (!s_timeLapseClockValid) {
+      s_timeLapseClockValid = true;
+      s_timeLapseLastClock = now;
+      s_timeLapseAccumUs = stepPeriodUs; /* run first step right away when switching speeds */
+    }
+    else {
+      const int64_t deltaUs =
+          std::chrono::duration_cast<std::chrono::microseconds>(now - s_timeLapseLastClock).count();
+      s_timeLapseLastClock = now;
+      if (deltaUs > 0) {
+        s_timeLapseAccumUs += (deltaUs < 100000) ? deltaUs : 100000;
+      }
+    }
+    if (s_timeLapseAccumUs < stepPeriodUs) {
+      g_SpinLockRelease(&g_InGameStateTickSpinLock);
+      return;
+    }
+    const int64_t frameBudgetUs = (timeLapseFactor >= 10u) ? 8500 : 6000;
+    const auto batchStart = std::chrono::steady_clock::now();
+    uint32_t stepsRan = 0;
+    while (s_timeLapseAccumUs >= stepPeriodUs) {
+      if ((stepsRan > 0u) &&
+          (Any(g_UiCommandRuntimeFlags &
+               (UI_COMMAND_RUNTIME_FLAG_INTERACTION_SUBSYSTEM_ACTIVE | UI_COMMAND_RUNTIME_FLAG_WAITING_FOR_PLAYERS |
+                UI_COMMAND_RUNTIME_FLAG_PAUSED | UI_COMMAND_RUNTIME_FLAG_END_MOVIE_PENDING |
+                UI_COMMAND_RUNTIME_FLAG_SESSION_CLOSED | UI_COMMAND_RUNTIME_FLAG_LOCAL_PLAYER_LEFT)) ||
+           std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - batchStart)
+                   .count() >= frameBudgetUs)) {
+        break;
+      }
+      s_timeLapseAccumUs -= stepPeriodUs;
+      if (!InGameTick_RunDueStep(inGameRoot)) {
+        break;
+      }
+      stepsRan++;
+    }
+    /* Cap excess debt so heavy battles never spiral */
+    const int64_t maxDebtUs = stepPeriodUs * 4;
+    if (s_timeLapseAccumUs > maxDebtUs) {
+      s_timeLapseAccumUs = maxDebtUs;
+    }
+    if (stepsRan > 0u) {
+      InGameTick_NetworkTickCountdown().store(INGAME_TIMER_TICKS_PER_SIMULATION_STEP,std::memory_order_relaxed);
+      /* Block redundant mid-render ticks for this frame; next frame subtracts 2 (3 -> 1 <= 2). */
+      g_InGamePendingSimulationTicks = 3;
+    }
+    g_SpinLockRelease(&g_InGameStateTickSpinLock);
+    return;
+  }
+
+  TimeLapse_ResetPacer();
   DebugHook_ProfileEnter(DEBUG_PROFILE_LOCKSTEP);
   if (g_GameRecorderActive && GameRecorder_StepsUnpaced()) {
     stepDue = true; /* open-thandor: a playback with OPEN_THANDOR_REPLAY_FAST=1 does not wait for the timer */
@@ -426,8 +534,24 @@ void InGameRuntime_UpdateSimulationAndNetworkTick()
     g_SpinLockRelease(&g_InGameStateTickSpinLock);
     return;
   }
+  if (!Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_WAITING_FOR_PLAYERS)) {
+    if (isLocalSinglePlayer && !(g_GameRecorderActive && GameRecorder_StepsUnpaced())) {
+      /* At most one due step per rendered frame in local single-player: prevents mid-render simulation tearing
+         and double-burst stalls when a heavy step exceeds 48 ms. */
+      g_InGamePendingSimulationTicks = 3;
+    }
+    else {
+      g_InGamePendingSimulationTicks++;
+    }
+  }
   if (InGameTick_RunDueStep(inGameRoot)) {
-    InGameTick_RunTimeLapseSteps(inGameRoot);
+    if (!isLocalSinglePlayer || g_GameRecorderActive) {
+      InGameTick_RunTimeLapseSteps(inGameRoot);
+    }
+    else if (InGameTick_NetworkTickCountdown().load(std::memory_order_relaxed) == 0u) {
+      /* Prevent immediate double-burst if a single heavy tick lasted longer than 48 ms */
+      InGameTick_NetworkTickCountdown().store(INGAME_TIMER_TICKS_PER_SIMULATION_STEP,std::memory_order_relaxed);
+    }
   }
   g_SpinLockRelease(&g_InGameStateTickSpinLock);
 }

@@ -685,12 +685,12 @@ Datei mods\sandkasten.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk aus.
 ---------
 Datei mods\grafik.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
 
-  Grafik (aus Open Thandor Rust): wie die Schlacht gezeichnet wird. Nur eine Anzeige, am Spiel aendert sie
+  Grafik (aus Open Thandor Rust + Grafik Ultra): wie die Schlacht gezeichnet wird. Nur eine Anzeige, am Spiel aendert sie
   nichts; sie gilt darum auch im Netzwerkspiel. Nur mit dem Renderer Vulkan oder DirectX 12, nie mit
   "Original Thandor".
 
   Gruppe "Bild der Schlacht"   [gruppe_bild, ab Werk an]
-    Wie fein die Schlacht gezeichnet wird.
+    Wie fein und plastisch die Schlacht gezeichnet wird.
 
     Glaettung (doppelt so fein gezeichnet)   [glaettung, ab Werk an]
       Glaettung (aus Open Thandor Rust): an = die Schlacht wird in doppelter Breite und Hoehe gezeichnet und dann
@@ -698,10 +698,13 @@ Datei mods\grafik.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       und flimmern kaum noch. Braucht etwa viermal so viel Grafikleistung fuer die Schlacht. Nur mit Vulkan oder
       DirectX 12, nicht mit dem Software-Renderer. aus = wie im Original.
 
-    Konturen an Kanten   [konturen, ab Werk an]
-      Konturen (aus Open Thandor Rust): an = wo etwas vor etwas Entfernterem steht (Einheiten, Gebaeude, Baeume,
-      Huegelkanten), bekommt die vordere Seite einen dunklen Rand von etwa 2 Bildpunkten. So heben sich
-      Einheiten besser vom Boden ab. Nur auf dem Schlachtfeld (nicht im Menue-Raum) und nur mit Vulkan
+    Ultra-Glaettung (3-fach, starke GPU)   [ultra_glaettung, ab Werk aus]
+      Ultra-Glaettung: an = zeichnet die Schlacht in dreifacher Breite und Hoehe (9 Abtastungen je Bildpunkt statt 4),
+      wenn "Glaettung" aktiv ist. Maximale Kantenruhe, braucht eine schnelle Grafikkarte. Nur mit Vulkan oder DirectX 12.
+
+    Konturen 2.0 an Kanten & Spitzlicht   [konturen, ab Werk an]
+      Konturen 2.0: an = saubere 8-Richtungs-Tiefenkanten um Einheiten, Gebaeude, Baeume und Huegelgrate plus
+      dezentes Sonnen-Spitzlicht (Rim-Light) auf den zugewandten Kanten. Nur auf dem Schlachtfeld und nur mit Vulkan
       oder DirectX 12. aus = wie im Original.
 
     Glatte Texturen   [texturfilter, ab Werk an]
@@ -709,6 +712,11 @@ Datei mods\grafik.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       zwischen ihren Bildpunkten ueberblendet und in der Ferne in kleineren Stufen gezeichnet (bis 16-fach anisotrop).
       Der Boden flimmert und griesselt beim Fahren der Kamera nicht mehr, nahe Flaechen zeigen keine Kloetzchen.
       Nur mit Vulkan oder DirectX 12. aus = wie im Original (jeder Bildpunkt einzeln, hart).
+
+    Textur-Relief, Schaerfe & Metallglanz   [textur_relief, ab Werk an]
+      Textur-Relief & Schaerfe: an = feine prozedurale Mikro-Koernung und Relief-Beleuchtung fuer Boden und Haenge
+      sowie kontrast-adaptive Texturschaerfung (CAS) und subtiler Metallglanz fuer Panzer, Tuerme und Gebaeude.
+      Ohne PCK-Aenderung, nur mit Vulkan oder DirectX 12. aus = glatt ohne Relief.
 
     Volle Modelldetails in der Ferne   [modelldetails, ab Werk an]
       Modelldetails (wie in Open Thandor Rust): Das Original zeichnet Einheiten und Gebaeude ab einer Entfernung
@@ -731,15 +739,29 @@ Datei mods\grafik.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
       die Koernung bleibt ueberall gleich fein. Wirkt nur zusammen mit "Boden ohne Spiegelmuster". Nur mit
       Vulkan oder DirectX 12. aus = verzogen wie im Original.
 
-    Wasser bewegt sich   [wasser, ab Werk an]
-      Wasser (wie in Open Thandor Rust): an = zwei Lagen des Wasserbildes treiben langsam gegeneinander, wo beide
-      hell sind, glitzert es leicht. Nur das Bild, die Schlacht rechnet gleich. Nur mit Vulkan oder DirectX 12.
-      aus = stehendes Wasser wie im Original.
+    Wasser 2.0 (Wellen & Reflexion)   [wasser, ab Werk an]
+      Wasser 2.0: an = zwei driftende Wasserlagen plus feine Wellen-Normalen fuer lebendige Sonnen-Reflexionen,
+      kraeftigere Tiefenwirkung und leichten Himmels-Schimmer. Nur mit Vulkan oder DirectX 12. aus = wie im Original.
 
     Himmel am Kartenrand   [himmel, ab Werk an]
       Himmel (wie in Open Thandor Rust): an = hinter dem Kartenrand liegt ein dunkles Abendblau statt Schwarz,
       und der Boden laeuft am Rand weich in diese Farbe aus. Unerforschtes Gebiet bleibt schwarz. Nur mit
       Vulkan oder DirectX 12. aus = Schwarz wie im Original.
+
+  Gruppe "Licht, Schatten und Atmosphaere"   [gruppe_licht, ab Werk an]
+    Kontaktschatten, Waffen-Bloom und Kontrast.
+
+    Kontaktschatten (SSAO)   [kontaktschatten, ab Werk an]
+      Kontaktschatten (SSAO): an = berechnet echte, weiche Umgebungsverdeckung aus der Tiefenkarte unter Panzern,
+      Tuermen, Mauern, Gebaeuden und Klippen (ohne Hang-Artefakte). Nur auf dem Schlachtfeld mit Vulkan oder DirectX 12.
+
+    Lichtschein (Bloom fuer Waffen & Feuer)   [bloom, ab Werk an]
+      Lichtschein (Bloom): an = helle Laser, Ionenstrahlen, Explosionen, Raketen, Kraftwerke und funkelnde Rohstoffe
+      bekommen einen weichen Lichtschein ueber einen eigenen Bloom-Pass. Nur auf dem Schlachtfeld mit Vulkan oder DirectX 12.
+
+    Atmosphaere & Filmic-Kontrast   [atmosphaere, ab Werk an]
+      Atmosphaere & Kontrast: an = sehr dezenter Tiefennebel am fernen Horizont (schwarzer Kriegsnebel bleibt schwarz)
+      sowie modernes Filmic-Tone-Mapping und sanfte Farbsaettigung. Nur auf dem Schlachtfeld mit Vulkan oder DirectX 12.
 
 
 8. Diplomatie

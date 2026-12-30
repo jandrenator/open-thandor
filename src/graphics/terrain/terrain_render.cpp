@@ -6,10 +6,13 @@
  */
 
 #include <thandor/graphics/terrain/terrain_render.h>
+#include <thandor/core/thread_pool.h>
 #include <thandor/thandor.h>
 #include <thandor/core/color_lanes.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/assets/record_bytes.h>
+
+#include <cstring>
 
 /* The projection work record of a field grid cell: the terrain pass reuses the 0x80-byte cells of the field grid
    as its vertex records. */
@@ -99,20 +102,37 @@ void TerrainProjectedGrid_TransformShadeAndQueue
     TerrainProjectedGrid_ClipRowSpansAgainstPlane(fieldGrid,g_FrustumPlaneNormalFixed_0 + 3);
     gridWidth = fieldGrid->gridWidth;
     rowCount = fieldGrid->gridHeight;
-    rowCells = fieldGrid->cells;
-    rowsRemaining = rowCount;
-    columnsRemaining = gridWidth;
-    /* counts = gridHeight >= 2 and gridWidth >= 1 (the grid check above) */
-    do {
-      do {
-        rowCells->flagsAndMaterial =
-             rowCells->flagsAndMaterial | (FIELD_CELL_VERTEX_POINT_A_NOT_PROJECTED | FIELD_CELL_VERTEX_POINT_B_NOT_PROJECTED);
-        rowCells = rowCells + 1;
-        columnsRemaining--;
-      } while (columnsRemaining != 0);
-      rowsRemaining--;
-      columnsRemaining = gridWidth;
-    } while (rowsRemaining != 0);
+    /* Track previously visible row spans so camera panning only clears ~2k cells (256 KiB) instead of
+       thrashing all 29 MiB of the entire field grid on every 1-pixel scroll! */
+    static const FieldGridAsset *s_lastClearedGrid = nullptr;
+    static uint32_t s_lastClearedW = 0;
+    static uint32_t s_lastClearedH = 0;
+    static TerrainProjectedRowSpan s_prevSpans[TERRAIN_PROJECTED_ROW_SPAN_COUNT];
+    const auto notProjMask = (FIELD_CELL_VERTEX_POINT_A_NOT_PROJECTED | FIELD_CELL_VERTEX_POINT_B_NOT_PROJECTED);
+    FieldGridCell *const allCells = fieldGrid->cells;
+    if ((s_lastClearedGrid == fieldGrid) && (s_lastClearedW == gridWidth) && (s_lastClearedH == rowCount)) {
+      for (uint32_t r = 0; r < rowCount; r++) {
+        const uint32_t c0 = s_prevSpans[r].firstColumn;
+        const uint32_t c1 = s_prevSpans[r].endColumnExclusive;
+        if (c0 < c1 && c1 <= gridWidth) {
+          FieldGridCell *rowPtr = allCells + (size_t)r * gridWidth;
+          for (uint32_t c = c0; c < c1; c++) {
+            rowPtr[c].flagsAndMaterial |= notProjMask;
+          }
+        }
+      }
+    }
+    else {
+      const uint32_t totalCells = gridWidth * rowCount;
+      thandor::ParallelFor(totalCells, 4096u, [allCells, notProjMask](uint32_t begin, uint32_t end) {
+        for (uint32_t i = begin; i < end; i++) {
+          allCells[i].flagsAndMaterial |= notProjMask;
+        }
+      });
+      s_lastClearedGrid = fieldGrid;
+      s_lastClearedW = gridWidth;
+      s_lastClearedH = rowCount;
+    }
     /* widen each span to its neighbour row's, so every quad between two rows has all four vertices */
     rowSpan = g_TerrainProjectedRowSpans;
     spanPairsLeft = rowCount - 1;
@@ -150,48 +170,45 @@ void TerrainProjectedGrid_TransformShadeAndQueue
       previousFirstColumn = spanFirstColumn;
       previousEndColumn = spanEndColumn;
     } while (spanPairsLeft != 0);
+    std::memcpy(s_prevSpans, g_TerrainProjectedRowSpans, rowCount * sizeof(TerrainProjectedRowSpan));
   }
   rowSpan = g_TerrainProjectedRowSpans;
   gridWidth = fieldGrid->gridWidth;
   rowCount = fieldGrid->gridHeight;
   if (!Any(fieldGrid->runtimeStateFlags & FIELD_GRID_RUNTIME_SURFACE_DIRTY) &&
      (Any(renderContext->contextFlags & TERRAIN_RENDER_REUSE_PROJECTION))) {
-    rowCells = fieldGrid->cells;
-    /* count = gridHeight >= 2 (the grid check above) */
-    do {
-      spanFirstColumn = rowSpan->firstColumn;
-      vertexCount = rowSpan->endColumnExclusive - spanFirstColumn;
-      if (vertexCount != 0 && spanFirstColumn <= rowSpan->endColumnExclusive) {
-        vertexCursor = TerrainVertex_OfCell(rowCells + spanFirstColumn);
-        for (; vertexCount != 0; vertexCount = vertexCount - 1) {
-          TerrainProjectedVertex_ReshadeKeepingProjection(vertexCursor);
-          vertexCursor = vertexCursor + 1;
+    FieldGridCell *const baseCells = fieldGrid->cells;
+    const TerrainProjectedRowSpan *const spans = g_TerrainProjectedRowSpans;
+    thandor::ParallelFor(rowCount, 8u, [baseCells, spans, gridWidth](uint32_t rBegin, uint32_t rEnd) {
+      for (uint32_t r = rBegin; r < rEnd; r++) {
+        const uint32_t c0 = spans[r].firstColumn;
+        const uint32_t c1 = spans[r].endColumnExclusive;
+        if (c0 < c1 && c1 <= gridWidth) {
+          TerrainProjectedVertexWorkRecord *vc = TerrainVertex_OfCell(baseCells + (size_t)r * gridWidth + c0);
+          for (uint32_t n = c1 - c0; n != 0; n--, vc++) {
+            TerrainProjectedVertex_ReshadeKeepingProjection(vc);
+          }
         }
       }
-      rowSpan = rowSpan + 1;
-      rowCells = rowCells + gridWidth;
-      rowCount--;
-    } while (rowCount != 0);
+    });
   }
   else {
     fieldGrid->runtimeStateFlags = fieldGrid->runtimeStateFlags & ~FIELD_GRID_RUNTIME_SURFACE_DIRTY;
     renderContext->contextFlags = renderContext->contextFlags & ~TERRAIN_RENDER_REUSE_PROJECTION;
-    rowCells = fieldGrid->cells;
-    /* count = gridHeight >= 2 (the grid check above) */
-    do {
-      spanFirstColumn = rowSpan->firstColumn;
-      vertexCount = rowSpan->endColumnExclusive - spanFirstColumn;
-      if (vertexCount != 0 && spanFirstColumn <= rowSpan->endColumnExclusive) {
-        vertexCursor = TerrainVertex_OfCell(rowCells + spanFirstColumn);
-        for (; vertexCount != 0; vertexCount = vertexCount - 1) {
-          TerrainProjectedVertex_TransformProjectAndShade(vertexCursor);
-          vertexCursor = vertexCursor + 1;
+    FieldGridCell *const baseCells = fieldGrid->cells;
+    const TerrainProjectedRowSpan *const spans = g_TerrainProjectedRowSpans;
+    thandor::ParallelFor(rowCount, 8u, [baseCells, spans, gridWidth](uint32_t rBegin, uint32_t rEnd) {
+      for (uint32_t r = rBegin; r < rEnd; r++) {
+        const uint32_t c0 = spans[r].firstColumn;
+        const uint32_t c1 = spans[r].endColumnExclusive;
+        if (c0 < c1 && c1 <= gridWidth) {
+          TerrainProjectedVertexWorkRecord *vc = TerrainVertex_OfCell(baseCells + (size_t)r * gridWidth + c0);
+          for (uint32_t n = c1 - c0; n != 0; n--, vc++) {
+            TerrainProjectedVertex_TransformProjectAndShade(vc);
+          }
         }
       }
-      rowSpan = rowSpan + 1;
-      rowCells = rowCells + gridWidth;
-      rowCount--;
-    } while (rowCount != 0);
+    });
   }
   gridWidth = fieldGrid->gridWidth;
   rowCells = fieldGrid->cells;

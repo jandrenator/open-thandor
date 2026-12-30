@@ -36,6 +36,9 @@ inline constexpr int TERRAIN_LIGHT_ELEVATION_MIN_TILT_ANGLE16 = 0x1000;
 
 extern TerrainDirectionRecord g_TerrainDirectionRecordTable256[256];
 
+/* Jdnr Grafik Ultra: live world-space terrain light ray direction (Q28 unit vector, points from sun toward ground). */
+GraphicsFixedVec3 FieldGrid_GetTerrainLightDirection() noexcept;
+
 void FieldGrid_RecomputeInteriorTriangleNormalAngles(FieldGridAsset *fieldGrid);
 
 void FieldGrid_RecomputeInteriorDirectionalLighting

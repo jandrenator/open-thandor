@@ -6,12 +6,16 @@
  */
 
 #include <thandor/gameplay/army/collision.h>
+#include <thandor/world/runtime/spatial_grid.h>
 #include <thandor/thandor.h>
 #include <thandor/gameplay/army/wall_gate.h>
 #include <thandor/gameplay/army/jam_pass.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/gameplay/ai/improved.h>
+
+#include <limits>
+#include <vector>
 
 /* Tests whether a model of this definition, with its placement radius (footprintRadius), would overlap any
    army in the world's owner list: a cheap depth-bin mask overlap first, then the exact circle test
@@ -77,6 +81,46 @@ ModelRuntimeSlot *ArmyCollision_FindBlockingRuntimeForCurrentUnit
   clearanceRadiusQ12 = currentRuntime->modelDefinition->footprintRadius;
   if (clearanceRadiusQ12 == 0) {
     return nullptr;
+  }
+  /* Fast O(1) spatial-grid path during simulation steps (note: parameter worldYQ12 is world X, worldXQ12 is world Y).
+     Returns the exact same first blocker in ownerListHead order via lowest orderIndex! */
+  if (thandor::SpatialGrid_IsActiveFor(worldRuntime)) {
+    static std::vector<thandor::SpatialModelCandidate> s_candidates;
+    const Q12 reach = (Q12)clearanceRadiusQ12 + thandor::SpatialGrid_MaxFootprintRadiusQ12();
+    const Q12 queryX = worldYQ12;
+    const Q12 queryY = worldXQ12;
+    thandor::SpatialGrid_QueryBox(queryX - reach, queryX + reach, queryY - reach, queryY + reach, s_candidates, false);
+    int64_t bestOrder = std::numeric_limits<int64_t>::max();
+    ModelRuntimeSlot *bestBlocker = nullptr;
+    for (const thandor::SpatialModelCandidate &cand : s_candidates) {
+      if (cand.orderIndex >= bestOrder) {
+        continue;
+      }
+      candidateModelNode = ModelView_Cast<ModelRuntimeNode>(cand.node);
+      if (currentModelNode == candidateModelNode) {
+        continue;
+      }
+      if (!DepthBinMasks_Overlap(currentModelNode->depthBinMaskFar, currentModelNode->depthBinMaskNear,
+                                 candidateModelNode->depthBinMaskFar, candidateModelNode->depthBinMaskNear)) {
+        continue;
+      }
+      candidateModelRuntime = (candidateModelNode->runtimePayload).modelRuntime;
+      if ((candidateModelRuntime == currentRuntime->linkedRuntime) ||
+          (ModelView_Cast<ModelRuntimeSlot>(currentRuntime) ==
+           (candidateModelRuntime->classState).linkedArmyRuntimeOrSavedOffset.modelRuntime)) {
+        continue;
+      }
+      if (ArmyCollision_TestPointWithinExpandedRuntimeRadius(clearanceRadiusQ12, worldXQ12, worldYQ12,
+                                                             candidateModelRuntime)) {
+        if (WallGate_LetsThrough(candidateModelRuntime, ModelView_Cast<ModelRuntimeSlot>(currentRuntime)) ||
+            JamPass_LetsThrough(candidateModelRuntime, ModelView_Cast<ModelRuntimeSlot>(currentRuntime))) {
+          continue;
+        }
+        bestOrder = cand.orderIndex;
+        bestBlocker = candidateModelRuntime;
+      }
+    }
+    return bestBlocker;
   }
   for (candidateModelNode = ModelView_Cast<ModelRuntimeNode>(worldRuntime->ownerListHead); candidateModelNode != nullptr;
       candidateModelNode = ModelView_Cast<ModelRuntimeNode>((candidateModelNode->common).nextNode)) {

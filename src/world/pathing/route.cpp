@@ -259,7 +259,6 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
     /* improved pathing (P2): after a used-up wait the blocker is an obstacle for this plan */
     PathingYield_BeginReplan(armyRuntime,startRow,startColumn);
   }
-  OwnSearch_PrepareClosedWalls(worldRuntime,(int)armyRuntime->factionIndex,(Q12)modelDefinition->footprintRadius);
   /* a unit driving through a jam (gameplay/army/jam_pass.h): the own units are no obstacle for its plan, and nobody is
      planned aside for it */
   const bool jamPass = JamPass_Active(ModelView_Cast<ModelRuntimeSlot>(armyRuntime->modelRuntimeOrSavedOffset.modelRuntime)) &&
@@ -320,6 +319,7 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
                        (g_GridPathHighCostMask,startRow,startColumn,routeScratchCell,
                         g_GridScratchPrimary + targetRow * g_GridScratchWidth + targetColumn);
     if (segmentBlocked) {
+      OwnSearch_PrepareClosedWalls(worldRuntime,(int)armyRuntime->factionIndex,(Q12)modelDefinition->footprintRadius);
       GridScratch_ResetTraversalFlagsAndCosts();
       if (OwnSearch_AStarActive()) {
         /* v17v (ki.ini "astar"): the same cost field, found with A* towards the mover */
@@ -492,8 +492,6 @@ EntityPathing_RebuildOverlappingGroupRoutes
   if (Pathing_Improved()) {
     PathingYield_NoteGroupPlan(routeEntityRuntime,(Q12)targetWorldY,(Q12)targetWorldX,worldRuntime);
   }
-  GridScratch_CopyPrimaryToSecondary();
-  GridScratch_SwapPrimarySecondary();
   entityModelNode = (routeEntityRuntime->common).ownership.modelNode;
   ownerNode = worldRuntime->ownerListHead;
   entityWorldX = (entityModelNode->worldTransform).translation.x;
@@ -537,6 +535,9 @@ EntityPathing_RebuildOverlappingGroupRoutes
     ownerNode = ownerNode->nextNode;
   } while (ownerNode != nullptr);
   if (1 < g_EntityPathingPriorityPairCount) {
+    /* Only copy the full scratch grid when >1 unit actually overlaps the route corridor! */
+    GridScratch_CopyPrimaryToSecondary();
+    GridScratch_SwapPrimarySecondary();
     /* priority: 0 when bit 1 of the runtime record's movementStateFlags is set, 1 for another faction
        (factionIndex), 2 for the own faction, plus the definition's movementSpeed weight when flag bit 0 is clear */
     routeFactionIndex = (routeEntityRuntime->common).ownership.linkedArmyRuntime()->factionIndex;
@@ -616,10 +617,10 @@ EntityPathing_RebuildOverlappingGroupRoutes
       routesRemaining--;
       pairCursor++;
     } while (routesRemaining != 0);
+    GridScratch_SwapPrimarySecondary();
   }
   targetWorldY = routeTarget.worldYQ12;
   targetWorldX = routeTarget.worldXQ12;
-  GridScratch_SwapPrimarySecondary();
   resolvedTarget.worldYQ12 = targetWorldY;
   resolvedTarget.worldXQ12 = targetWorldX;
   return resolvedTarget;

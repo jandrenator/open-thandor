@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+echo "compile_shaders.sh: ueberholt seit Grafik Ultra (30.12.2026), siehe compile_shaders_dxc.ps1 (Quelle: grafik_*.hlsl)" >&2; exit 1
 # Open Thandor Jdnr, mod "grafik": compiles the GLSL shaders of the scene resolve pass (glaettung, konturen) and of the
 # filtered scene pipelines (texturfilter) to SPIR-V for Vulkan and writes them as byte arrays into
 # src/platform/sdl3/shaders/compiled/gpu_shader_grafik_resolve_spirv.h and gpu_shader_grafik_scene_spirv.h.
