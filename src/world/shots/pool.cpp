@@ -279,10 +279,12 @@ void ShotRuntimePool_CreateProjectileFromDefinition
   if (shotModelNode == nullptr) {
     return;
   }
+  /* open-thandor: the class goes in before the link. The record is a reused one and may still say MODEL; the
+     spatial grid (SpatialGrid_OnLink) would then keep this shot as a vehicle and the collision test read it as one */
+  shotModelNode->ownerClassId = WORLD_OWNER_RUNTIME_SHOT;
   WorldRuntime_LinkOwnerListNode(WorldNode_View<WorldOwnerListNode>(shotModelNode));
   shotRuntimeCursor->modelNodeOrSavedOffset.modelNode = WorldNode_View<ModelRuntimeNode>(shotModelNode);
   shotRuntimeCursor->definitionOrSavedId.definition = shotDefinition;
-  shotModelNode->ownerClassId = WORLD_OWNER_RUNTIME_SHOT;
   shotModelNode->shotRuntime = shotRuntimeCursor;
   shotModelNode->worldTransform.translation.x = launchWorldXQ12;
   shotModelNode->worldTransform.translation.y = launchWorldYQ12;

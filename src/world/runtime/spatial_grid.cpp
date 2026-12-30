@@ -203,8 +203,8 @@ void SpatialGrid_OnLink(WorldOwnerListNode *node) noexcept
 
 void SpatialGrid_OnUnlink(WorldOwnerListNode *node) noexcept
 {
-  if (s_world == nullptr || node == nullptr || node->ownerWorld != s_world ||
-      node->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
+  /* whatever the class says by now: a freed record must never stay in the grid */
+  if (s_world == nullptr || node == nullptr || node->ownerWorld != s_world) {
     return;
   }
   const uint32_t idx = RecordIndexOf(node);

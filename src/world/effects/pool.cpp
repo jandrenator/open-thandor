@@ -319,10 +319,12 @@ EffectRuntimeSlot *EffectRuntimePool_CreateInstanceFromDefinition
   if (effectModelNode == nullptr) {
     return nullptr;
   }
+  /* open-thandor: the class goes in before the link. The record is a reused one and may still say MODEL; the
+     spatial grid (SpatialGrid_OnLink) would then keep this effect as a vehicle and the collision test read it as one */
+  effectModelNode->ownerClassId = WORLD_OWNER_RUNTIME_EFFECT;
   WorldRuntime_LinkOwnerListNode(WorldNode_View<WorldOwnerListNode>(effectModelNode));
   effectSlot->modelNodeOrSavedOffset.modelNode = WorldNode_View<ModelRuntimeNode>(effectModelNode);
   effectSlot->definitionOrSavedId.definition = effectDefinition;
-  effectModelNode->ownerClassId = WORLD_OWNER_RUNTIME_EFFECT;
   effectModelNode->effectRuntime = effectSlot;
   effectModelNode->renderDepthBiasOrState = 0;
   /* worldYQ12 goes to translation.x and worldXQ12 to translation.y, as in the original: the parameter
