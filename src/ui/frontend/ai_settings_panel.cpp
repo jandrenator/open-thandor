@@ -42,6 +42,7 @@ static constexpr int32_t AI_SETTINGS_STATUS_HEIGHT = 20;
 static constexpr int32_t AI_SETTINGS_BUTTON_HEIGHT = 24;
 static constexpr int32_t AI_SETTINGS_BUTTON_WIDTH = 112;
 static constexpr int32_t AI_SETTINGS_GAP = 6;
+static constexpr PackedArgb32 AI_SETTINGS_BUTTON_FIELD_ARGB = 0x50000000; /* behind a name that opens a page */
 static constexpr uint32_t AI_SETTINGS_STATUS_UNITS = 192;
 static constexpr UiAnchorFractionQ31 AI_SETTINGS_ANCHOR_FULL = 0x80000000;
 
@@ -447,6 +448,14 @@ static void AiSettingsPanelList_Draw
       continue;
     }
     const UiPackedTextStyle style = locked ? g_UiTextStyleDisabled : g_UiListTextStyle;
+    if (row.kind == AiSettingKind::Open || row.kind == AiSettingKind::Mod || row.kind == AiSettingKind::Group) {
+      /* Jan's wish of 31.12.2026: a name that opens its own page looks like a button (raised frame, darker field) */
+      const UiPixelRect button = {node->left + AI_SETTINGS_TEXT_INSET,rowTop + 1,cellLeft - AI_SETTINGS_CELL_GAP,
+                                  rowTop + rowHeight - 1};
+      g_GraphicsFramebufferFillRectArgb(clipBottom,clipRight,clipTop,clipLeft,button.bottom - 1,button.right - 1,
+                                        button.top + 1,button.left + 1,AI_SETTINGS_BUTTON_FIELD_ARGB,g_FramebufferAccess);
+      UiFramedFrame_Draw(button,UI_WINDOW_SUBRESOURCE_BUTTON_FRAME,UiPixelRect{clipLeft,clipTop,clipRight,clipBottom});
+    }
     RichTextCommandStream_DrawSingleLine(clipBottom,std::min(clipRight,cellLeft - AI_SETTINGS_CELL_GAP),clipTop,clipLeft,
                                          style,text,rowTop + textOffsetY,node->left + AI_SETTINGS_TEXT_INSET + 8);
     const UiPixelRect cell = {cellLeft,rowTop + 1,cellRight,rowTop + rowHeight - 1};
