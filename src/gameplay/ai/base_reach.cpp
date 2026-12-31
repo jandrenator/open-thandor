@@ -32,7 +32,10 @@ constexpr size_t AI_BASE_REACH_LARGE_CELLS = 3000;
 constexpr int64_t AI_BASE_REACH_MARGIN_Q12 = 6 * (int64_t)Q12_ONE;
 /* ... at least and at most this far */
 constexpr int64_t AI_BASE_REACH_MIN_RADIUS_Q12 = 12 * (int64_t)Q12_ONE;
-constexpr int64_t AI_BASE_REACH_MAX_RADIUS_Q12 = 20 * (int64_t)Q12_ONE;
+constexpr int64_t AI_BASE_REACH_MAX_RADIUS_Q12 = 32 * (int64_t)Q12_ONE;
+/* a building placed closer to the rim than this gets a wider window: beyond the rim nothing is known, so a building in a
+   pass 24 fields from the headquarters shut in the whole base unseen (Massiver Angriff, level 10, faction 2; 31.12.2026) */
+constexpr int64_t AI_BASE_REACH_CANDIDATE_MARGIN_Q12 = 5 * (int64_t)Q12_ONE;
 /* the rim (the way out) is the outermost field of the window */
 constexpr int64_t AI_BASE_REACH_RIM_Q12 = (int64_t)Q12_ONE;
 /* fewer cells than this with the way out: no way out over land (an island), the ground around the headquarters
@@ -75,6 +78,11 @@ struct ReachState {
   Q12 candidateX = 0;
   Q12 candidateY = 0;
   int64_t candidateRadiusSquared = 0;
+  bool hasCompanion = false;     /* the pioneer base that comes with an extractor (AiBaseReach_SetCompanion) */
+  Q12 companionX = 0;
+  Q12 companionY = 0;
+  int64_t companionRadiusSquared = 0;
+  int64_t wantedRadius = 0;      /* the window must reach this far for the candidates of this tick */
   uint32_t beforeCount = 0;
 };
 
@@ -178,18 +186,23 @@ bool InCandidate(const ReachState &s,int index)
   return s.open[index] == 2;
 }
 
-/* marks (open 1 -> 2) or clears (2 -> 1) the open cells under the candidate's disc */
-void StampCandidate(ReachState &s,bool on)
+/* the building that appears together with the next candidates, radius 0 for none */
+Q12 s_companionX = 0;
+Q12 s_companionY = 0;
+uint32_t s_companionFootprintRadius = 0;
+
+/* marks (open 1 -> 2) or clears (2 -> 1) the open cells under the disc */
+void StampDisc(ReachState &s,Q12 discX,Q12 discY,int64_t discRadiusSquared,bool on)
 {
   int row;
   int column;
-  WorldToScratch(s.candidateX,s.candidateY,&row,&column);
+  WorldToScratch(discX,discY,&row,&column);
   row -= s.row0;
   column -= s.col0;
   /* the disc is at most a few fields wide: 1 field is about 8 scratch rows and 7 columns, the skew adds half a
      column per row */
   int reach = 1;
-  while ((int64_t)reach * reach * (int64_t)Q12_ONE * Q12_ONE / 64 <= s.candidateRadiusSquared) reach++;
+  while ((int64_t)reach * reach * (int64_t)Q12_ONE * Q12_ONE / 64 <= discRadiusSquared) reach++;
   const int rowReach = reach + 2;
   const int columnReach = reach * 2 + 4;
   for (int r = row - rowReach; r <= row + rowReach; r++) {
@@ -199,13 +212,22 @@ void StampCandidate(ReachState &s,bool on)
       const int index = r * s.cols + c;
       if (on) {
         if (s.open[index] == 1 &&
-            DistanceSquared(s.wx[index],s.wy[index],s.candidateX,s.candidateY) <= s.candidateRadiusSquared) {
+            DistanceSquared(s.wx[index],s.wy[index],discX,discY) <= discRadiusSquared) {
           s.open[index] = 2;
         }
       } else if (s.open[index] == 2) {
         s.open[index] = 1;
       }
     }
+  }
+}
+
+/* the candidate's disc and its companion's */
+void StampCandidate(ReachState &s,bool on)
+{
+  StampDisc(s,s.candidateX,s.candidateY,s.candidateRadiusSquared,on);
+  if (s.hasCompanion) {
+    StampDisc(s,s.companionX,s.companionY,s.companionRadiusSquared,on);
   }
 }
 
@@ -450,6 +472,8 @@ bool Build(ReachState &s,FactionRuntimeIndex factionIndex,int radiusClass,int tr
 {
   s.usable = false;
   s.hasCandidate = false;
+  s.hasCompanion = false;
+  if (s.faction != factionIndex || s.tick != AiImproved_GameTicks()) s.wantedRadius = 0;
   s.faction = factionIndex;
   s.tick = AiImproved_GameTicks();
   s.radiusClass = radiusClass;
@@ -495,6 +519,7 @@ bool Build(ReachState &s,FactionRuntimeIndex factionIndex,int radiusClass,int tr
   while ((radius + Q12_ONE) * (radius + Q12_ONE) <= farthest) radius += Q12_ONE;
   radius += AI_BASE_REACH_MARGIN_Q12;
   if (radius < AI_BASE_REACH_MIN_RADIUS_Q12) radius = AI_BASE_REACH_MIN_RADIUS_Q12;
+  if (radius < s.wantedRadius) radius = s.wantedRadius;
   if (radius > AI_BASE_REACH_MAX_RADIUS_Q12) radius = AI_BASE_REACH_MAX_RADIUS_Q12;
   if (around != nullptr) {
     s.centreX = around->x;
@@ -551,6 +576,37 @@ bool Build(ReachState &s,FactionRuntimeIndex factionIndex,int radiusClass,int tr
                               GRID_FOOTPRINT_RADIUS_MARGIN;
     placedCount++;
   }
+  /* The faction's own walls lower for its vehicles, so ground that only they close is open. Counted as closed, a wall row
+     across the base's way out made the whole base look shut in already: the way-out rule then had nothing left to protect,
+     and the next pump or tower really closed the pass behind the wall (Massiver Angriff, level 10, faction 5: walls at
+     48/-5, then the pump at 46/-4; 31.12.2026). */
+  struct Ring {
+    Q12 x;
+    Q12 y;
+    int64_t squared;
+  };
+  static std::vector<Ring> wallRings;
+  static std::vector<Ring> buildingRings;
+  wallRings.clear();
+  buildingRings.clear();
+  for (uint32_t i = 0; i < g_AiWorkspace00Count; i++) {
+    ModelRuntimeSlot *structure = g_AiWorkspace00Structures[i].runtimeSlotAddressOrZero;
+    if (structure == nullptr || structure->rootModelNodeOrSavedOffset.modelNode == nullptr) continue;
+    const ModelDefinition *definition = structure->definitionOrSavedId.runtimeDefinition;
+    if (definition->footprintRadius == 0) continue;
+    const auto &place = structure->rootModelNodeOrSavedOffset.modelNode->worldTransform.translation;
+    const int64_t ring = (int64_t)definition->footprintRadius + g_GridInfluenceRadiusOffset[radiusClass] +
+                         GRID_FOOTPRINT_RADIUS_MARGIN;
+    (definition->runtimeClassId == MODEL_RUNTIME_CLASS_23 ? wallRings : buildingRings).push_back(
+        Ring{place.x,place.y,ring * ring});
+  }
+  const uint32_t terrainMask = GRID_SCRATCH_BLOCKED | ((uint32_t)GRID_SCRATCH_TERRAIN_CLASS_BIT24 << traversalClass);
+  auto inRing = [](const std::vector<Ring> &rings,int64_t x,int64_t y) {
+    for (const Ring &ring : rings) {
+      if (DistanceSquared(x,y,ring.x,ring.y) <= ring.squared) return true;
+    }
+    return false;
+  };
   for (int r = 0; r < s.rows; r++) {
     for (int c = 0; c < s.cols; c++) {
       const int index = r * s.cols + c;
@@ -559,7 +615,9 @@ bool Build(ReachState &s,FactionRuntimeIndex factionIndex,int radiusClass,int tr
       const int64_t distance = DistanceSquared(s.wx[index],s.wy[index],s.centreX,s.centreY);
       if (distance > radiusSquared) continue;
       const uint32_t state = (uint32_t)g_GridScratchPrimary[(s.row0 + r) * (int)g_GridScratchWidth + s.col0 + c].stateMask;
-      if ((state & blockingMask) != 0) continue;
+      if ((state & blockingMask) != 0 &&
+          ((state & terrainMask) != 0 || !inRing(wallRings,s.wx[index],s.wy[index]) ||
+           inRing(buildingRings,s.wx[index],s.wy[index]))) continue;
       bool underPlaced = false;
       for (int n = 0; n < placedCount && !underPlaced; n++) {
         underPlaced = DistanceSquared(s.wx[index],s.wy[index],placed[n]->x,placed[n]->y) <= placedRing[n] * placedRing[n];
@@ -653,6 +711,13 @@ void AiBaseReach_NotePlaced(FactionRuntimeIndex factionIndex,Q12 worldX,Q12 worl
   AiBaseReach_Invalidate();
 }
 
+void AiBaseReach_SetCompanion(Q12 worldX,Q12 worldY,uint32_t footprintRadius)
+{
+  s_companionX = worldX;
+  s_companionY = worldY;
+  s_companionFootprintRadius = footprintRadius;
+}
+
 bool AiBaseReach_Prepare(FactionRuntimeIndex factionIndex,int radiusClass)
 {
   ReachState *s = StateFor(radiusClass);
@@ -685,12 +750,33 @@ bool AiBaseReach_CandidateKeepsGround(Q12 worldX,Q12 worldY,uint32_t footprintRa
   }
   if (s.hasCandidate) {
     StampCandidate(s,false);
+    s.hasCandidate = false;
+  }
+  const int64_t innerRadius = s.radius - AI_BASE_REACH_CANDIDATE_MARGIN_Q12;
+  if (s.radius < AI_BASE_REACH_MAX_RADIUS_Q12 &&
+      DistanceSquared(worldX,worldY,s.centreX,s.centreY) > innerRadius * innerRadius) {
+    int64_t wanted = s.radius;
+    while (wanted < AI_BASE_REACH_MAX_RADIUS_Q12 &&
+           DistanceSquared(worldX,worldY,s.centreX,s.centreY) >
+               (wanted - AI_BASE_REACH_CANDIDATE_MARGIN_Q12) * (wanted - AI_BASE_REACH_CANDIDATE_MARGIN_Q12)) {
+      wanted += 4 * (int64_t)Q12_ONE; /* in steps, so a row of candidates outward does not build it each time */
+    }
+    s.wantedRadius = wanted;
+    if (!Build(s,s.faction,s.radiusClass,s.traversalClass)) return true;
   }
   const int64_t reach = (int64_t)footprintRadius + g_GridInfluenceRadiusOffset[s.radiusClass] + GRID_FOOTPRINT_RADIUS_MARGIN;
   s.hasCandidate = true;
   s.candidateX = worldX;
   s.candidateY = worldY;
   s.candidateRadiusSquared = reach * reach;
+  s.hasCompanion = s_companionFootprintRadius != 0;
+  if (s.hasCompanion) {
+    const int64_t companionReach = (int64_t)s_companionFootprintRadius + g_GridInfluenceRadiusOffset[s.radiusClass] +
+                                   GRID_FOOTPRINT_RADIUS_MARGIN;
+    s.companionX = s_companionX;
+    s.companionY = s_companionY;
+    s.companionRadiusSquared = companionReach * companionReach;
+  }
   StampCandidate(s,true);
   FillOutside(s,s.after);
   uint32_t cut = 0;

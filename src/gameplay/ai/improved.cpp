@@ -1908,6 +1908,15 @@ bool AiImproved_RepairsActive()
   return AiImproved_SinglePlayer() && AiImproved_Settings().repairs;
 }
 
+/* The repairs the faction founds its base with (mine and pump on any free cell of a deposit in reach, the pioneer,
+   the first headquarters). The levels 1 and up rely on them: with "reparaturen = aus" and level 7 the storage chain
+   stopped as soon as the mine had a place, but nobody proposed the mine, and the faction stood still with 1150 Xenit
+   to the end of the game (Jan, 31.12.2026, Massiver Angriff). So the improved AI has them whatever the switch says. */
+bool AiImproved_BaseRepairsActive()
+{
+  return AiImproved_RepairsActive() || AiImproved_IsActive();
+}
+
 bool AiImproved_EvasionActive()
 {
   return AiImproved_SinglePlayer() && AiImproved_Settings().evade;
@@ -8995,7 +9004,7 @@ static int32_t AiImproved_ScoreOfWeight(uint32_t weight)
 void AiImproved_AddPioneerExtractorCandidate(uint32_t baseWeight,PckArmyAssetIdCatalog armyAssetId,
                                              FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime)
 {
-  if (!AiImproved_RepairsActive() || !AiImproved_IsAiFaction(factionIndex) ||
+  if (!AiImproved_BaseRepairsActive() || !AiImproved_IsAiFaction(factionIndex) ||
       AiPrimaryWorkspace_HasUnassignedEntryById(armyAssetId)) {
     return;
   }
@@ -13497,9 +13506,25 @@ bool AiImproved_PlayerPlacementInEnemyBase(FactionRuntimeIndex ownerFactionIndex
   return nearestOpponent < nearestOwn;
 }
 
+/* Set while a faction's planning turn runs (AiRuntime_DispatchFactionPlanningPhase). */
+static bool g_AiImprovedPlanningTurn = false;
+
+AiImprovedPlanningTurn::AiImprovedPlanningTurn()
+{
+  g_AiImprovedPlanningTurn = true;
+}
+
+AiImprovedPlanningTurn::~AiImprovedPlanningTurn()
+{
+  g_AiImprovedPlanningTurn = false;
+}
+
 bool AiImproved_WallChainFor(uint32_t ownerFactionIndex)
 {
-  return AiImproved_SinglePlayer() && !AiImproved_Settings().spectate &&
+  /* Under "zuschauen" the computer builds for the local faction with the original's spacing, but what the user places
+     by hand meanwhile follows his own rules (Jan, 31.12.2026: "grosse Mauern nah an nah bauen auch nicht mehr obwohl
+     Wert 60 ist" - "zuschauen" was on). */
+  return AiImproved_SinglePlayer() && !(AiImproved_Settings().spectate && g_AiImprovedPlanningTurn) &&
          AiImproved_IsPlayerFaction((int)ownerFactionIndex);
 }
 

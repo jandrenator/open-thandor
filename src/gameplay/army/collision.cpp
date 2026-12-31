@@ -14,6 +14,8 @@
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/gameplay/ai/improved.h>
 
+#include <stdlib.h>
+
 #include <limits>
 #include <vector>
 
@@ -222,14 +224,38 @@ bool ArmyPlacementCollision_TestPointAgainstRuntimeList
     static std::vector<thandor::SpatialModelCandidate> s_placeCandidates;
     /* Extra +0x3000 pad covers class-13 factory (1,5) gate anchor offset as well as any footprint radius. */
     const Q12 reach = queryRadiusQ12 + thandor::SpatialGrid_MaxFootprintRadiusQ12() + 0x3000;
-    thandor::SpatialGrid_QueryBox(worldXQ12 - reach, worldXQ12 + reach, worldYQ12 - reach, worldYQ12 + reach,
+    /* As in ArmyCollision_FindBlockingRuntimeForCurrentUnit: parameter worldYQ12 is world X (translation.x),
+       worldXQ12 is world Y. Queried the other way round the box lies mirrored somewhere else on the map, nothing is
+       found, and the computer players put their buildings on top of each other (Jan, 31.12.2026). */
+    const Q12 queryX = worldYQ12;
+    const Q12 queryY = worldXQ12;
+    thandor::SpatialGrid_QueryBox(queryX - reach, queryX + reach, queryY - reach, queryY + reach,
                                   s_placeCandidates, false);
+    bool gridHit = false;
     for (const thandor::SpatialModelCandidate &cand : s_placeCandidates) {
       if (testNode(cand.node)) {
-        return true;
+        gridHit = true;
+        break;
       }
     }
-    return false;
+#ifdef THANDOR_DEV_TOOLS
+    /* Test aid OPEN_THANDOR_GRID_CHECK (developer tools): the whole list must give the same answer as the grid. */
+    static const bool s_check = getenv("OPEN_THANDOR_GRID_CHECK") != nullptr;
+    if (s_check) {
+      static uint32_t s_tests = 0;
+      static uint32_t s_wrong = 0;
+      bool listHit = false;
+      for (WorldOwnerListNode *node = ownerNode; node != nullptr && !listHit; node = node->nextNode) {
+        listHit = testNode(node);
+      }
+      s_tests++;
+      if (listHit != gridHit) s_wrong++;
+      if (s_tests % 100000 == 0) {
+        AiImproved_Log("Rasterpruefung: %u Bauplatzpruefungen, %u falsch",s_tests,s_wrong);
+      }
+    }
+#endif
+    return gridHit;
   }
   for (; ownerNode != nullptr; ownerNode = ownerNode->nextNode) {
     if (testNode(ownerNode)) {

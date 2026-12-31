@@ -145,6 +145,8 @@ void AiImproved_SetLevel(int level);
 bool AiImproved_IsActive();
 /* The AI repairs run (single player). */
 bool AiImproved_RepairsActive();
+/* the part of the repairs the base stands on; also with the improved AI alone */
+bool AiImproved_BaseRepairsActive();
 /* Making way in narrow places runs (ki.ini "ausweichen", single player): a standing vehicle of the own or an
    allied faction steps aside for a unit that runs into it. See gameplay/army/evade.h. */
 bool AiImproved_EvasionActive();
@@ -837,11 +839,19 @@ void AiImproved_OnPurchase(FactionRuntimeIndex factionIndex,uint32_t entityId,ui
    AiImproved_WallChainFor: a wall (class 23) of the player next to a wall counts both with at most
    ARMY_PLACEMENT_WALL_CHAIN_RADIUS_Q12, so the high wall (radius 0.49) can be built piece to piece like the wall
    and the tank trap; independent of "dicht_bauen".
-   AiImproved_TightBuildingFor: ki.ini "dicht_bauen = an" (default) and a building of the player (not under
-   "zuschauen", where the computer builds for the local faction): building next to building (walls and towers included, wall next to wall excepted)
+   AiImproved_TightBuildingFor: ki.ini "dicht_bauen = an" (default) and a building of the player (under
+   "zuschauen" only what the user places by hand, not what the computer builds for the local faction): building next to building (walls and towers included, wall next to wall excepted)
    with 3/4 of both radii, so they can touch. The AI's own buildings keep the original's spacing; driving and the
    path grids keep the full radius either way. */
 bool AiImproved_WallChainFor(uint32_t ownerFactionIndex);
+
+/* Marks a faction's planning turn for its lifetime: what is placed then is the computer's, not the user's. */
+struct AiImprovedPlanningTurn {
+  AiImprovedPlanningTurn();
+  ~AiImprovedPlanningTurn();
+  AiImprovedPlanningTurn(const AiImprovedPlanningTurn &) = delete;
+  AiImprovedPlanningTurn &operator=(const AiImprovedPlanningTurn &) = delete;
+};
 bool AiImproved_TightBuildingFor(uint32_t ownerFactionIndex);
 
 /* v17i, ki.ini "tuerme_nur_einheiten = an" (default; single player, never with "Original Thandor"): a tower's own

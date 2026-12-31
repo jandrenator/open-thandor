@@ -837,6 +837,27 @@ static void AiUnitBehavior_UpdatePioneerVehicleRepaired
         memory->waitSinceTick = now | 1;
         AiImproved_Log("Partei %d: Pionier wartet an der Quelle auf das Bergwerk",factionIndex);
       }
+      /* it turns into a pioneer base where it stands: not in the base's only pass (Massiver Angriff, level 10, faction 5:
+         sixteen units shut in; 31.12.2026). Looked at right after the arrival and every five seconds, moved at most
+         three times. */
+      if (AiImproved_IsActive() && memory->reparked < 4 && now % 100u < 20u) {
+        const PckArmyAssetIdCatalog baseAsset = (PckArmyAssetIdCatalog)
+            armyRuntime->modelRuntimeOrSavedOffset.modelRuntime->definitionOrSavedId.runtimeDefinition->classParameterC0;
+        Q12 placeX;
+        Q12 placeY;
+        if (!AiConstruction_PioneerPlaceKeepsWayOut(baseAsset,factionIndex,unitX,unitY)) {
+          memory->reparked++;
+          if (AiConstruction_FindPioneerPlace(baseAsset,factionIndex,memory->siteX,memory->siteY,unitX,unitY,
+                                              worldRuntime->fieldGrid,&placeX,&placeY)) {
+            AiImproved_Log("Partei %d: Pionier steht bei %d/%d in der einzigen Ausfahrt, wartet lieber bei %d/%d",
+                           factionIndex,unitX / Q12_ONE,unitY / Q12_ONE,placeX / Q12_ONE,placeY / Q12_ONE);
+            armyRuntime->aiUnitState = AI_UNIT_COMMANDED_STATE;
+            ArmyRuntime_StartRoutedMoveCommand(placeY,placeX,AiUnit_MovementView(armyRuntime));
+            AiImproved_RestartMovementClock(armyRuntime);
+            return;
+          }
+        }
+      }
       if ((int32_t)(now - memory->waitSinceTick) < (int32_t)AI_IMPROVED_PIONEER_WAIT_TICKS) {
         return;
       }
@@ -1084,7 +1105,7 @@ void AiUnitBehavior_UpdatePioneerVehicle
   ModelRuntimeNode *modelNode;
 
   /* Repairs: the pioneer of an AI faction without the original's dead ends. */
-  if (AiImproved_RepairsActive() && AiImproved_IsAiFaction(factionIndex)) {
+  if (AiImproved_BaseRepairsActive() && AiImproved_IsAiFaction(factionIndex)) {
     AiUnitBehavior_UpdatePioneerVehicleRepaired(modelDefinition,armyRuntime,factionIndex,worldRuntime);
     return;
   }

@@ -48,6 +48,10 @@ bool AiBaseReach_Prepare(FactionRuntimeIndex factionIndex,int radiusClass);
    class. */
 bool AiBaseReach_CandidateKeepsGround(Q12 worldX,Q12 worldY,uint32_t footprintRadius,int radiusClass,bool countSize);
 
+/* A second building that appears together with the next candidates (the pioneer next to a new extractor turns into a
+   pioneer base where it stands); footprintRadius 0 ends it. */
+void AiBaseReach_SetCompanion(Q12 worldX,Q12 worldY,uint32_t footprintRadius);
+
 /* With the candidate of the last AiBaseReach_CandidateKeepsGround: the open cell nearest to this point (a door,
    within 2 fields; units coming out of a blocked cell drive to the nearest open one) has the way out. */
 bool AiBaseReach_PointHasWayOut(Q12 worldX,Q12 worldY);

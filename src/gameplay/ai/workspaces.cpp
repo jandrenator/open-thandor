@@ -110,6 +110,10 @@ void AiWorkspaceAssetCandidate_AddWeightedEntry(AiCandidateScore32 baseWeight,Pc
     if (AiPlacement_TestMode4AtWorkspaceRecord(armyAssetId,terrainFeatureEntry->cell,factionIndex,worldRuntime)) {
       continue;
     }
+    if (AiImproved_IsAiFaction(factionIndex) &&
+        !AiConstructionPlanner_ExtractorSiteUsable(armyAssetId,terrainFeatureEntry->cell,factionIndex)) {
+      continue; /* open-thandor: it would stay unplaced; AiImproved_AddPioneerExtractorCandidate knows the other cells */
+    }
     assignedCount = AiPrimaryWorkspace_CountAssignedEntriesById(armyAssetId);
     weightRange = (uint32_t)(baseWeight * 3) / (assignedCount + 3U);
     if (armyAssetId != ARM_0330_BUILDING_MDL0303) {

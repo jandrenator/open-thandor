@@ -1586,6 +1586,14 @@ static bool AiConstruction_PlaceOnVitalSite(PckArmyAssetIdCatalog armyAssetId,Fa
 /* A first factory that waited four minutes and finds no place at all: the walls, towers, stores or laboratories that
    are the cheapest to give up make room for it (dismantled, Xenite refunded), and the place is kept for the factory.
    At most every two minutes and three times. */
+/* A heavy factory is not worth the way out of the factory that stands: with the light one shut in, the faction had one
+   working factory as before and its vehicles in a pocket (Massiver Angriff, level 10, faction 5; 31.12.2026). */
+static bool AiConstruction_MayShutInOthers(PckArmyAssetIdCatalog armyAssetId)
+{
+  return !(armyAssetId >= ARM_0302_BUILDING_MDL0300 && armyAssetId <= ARM_0304_BUILDING_MDL0324 &&
+           AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0301_BUILDING_MDL0318) != 0);
+}
+
 static void AiConstruction_MakeRoomForVital(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,
                                             WorldRuntimeContext *worldRuntime)
 {
@@ -1619,6 +1627,11 @@ static void AiConstruction_MakeRoomForVital(PckArmyAssetIdCatalog armyAssetId,Fa
     /* one point per field from the headquarters, eight per point of cost */
     /* 0: nothing of its own stands there, and still the search above did not take it */
     if (cost <= 0 || cost > 12 || distance + 8 * cost >= bestScore) continue;
+    if (!AiConstruction_MayShutInOthers(armyAssetId)) {
+      AiBaseReach_Prepare(factionIndex,AI_BASE_REACH_CLASS_CORE);
+      if (!AiBaseReach_CandidateKeepsGround(cell->worldX,cell->worldY,(uint32_t)definition->footprintRadius,
+                                            AI_BASE_REACH_CLASS_CORE,false)) continue;
+    }
     best = cell;
     bestScore = distance + 8 * cost;
   }
@@ -1819,10 +1832,88 @@ static bool AiConstruction_DepositCellTaken(const FieldGridCell *cell,WorldRunti
 /* The deposit cell for a resource extractor (ARM 330 / 332) next to one of the faction's pioneer vehicles that
    stands still: the cell nearest to the pioneer, within its support radius, where the ordinary placement test
    passes. nullptr when there is none. */
+/* A mine or pump must not close the base's way out either. Nothing asked that until 31.12.2026: on Massiver Angriff,
+   level 10, the first pump of faction 5 went onto the deposit in the only pass out of its base (46/-4), and 15 vehicles
+   and the factory's door were shut in for the rest of the game (Jan: "schachtelt der sich zu ... blockieren grosse
+   Fahrzeuge"). */
+static bool AiConstruction_ExtractorKeepsWayOut(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,
+                                                const FieldGridCell *cell)
+{
+  uint32_t doorMask = 0;
+  /* a pioneer that waits beside the deposit turns into a pioneer base where it stands, which then closes ground too */
+  for (uint32_t u = 0; u < g_AiWorkspace01Count; u++) {
+    ModelRuntimeSlot *unitModel = g_AiWorkspace01Units[u].modelRuntime;
+    if (unitModel == nullptr) continue;
+    ModelDefinition *unitDefinition = unitModel->definitionOrSavedId.runtimeDefinition;
+    if (unitDefinition->runtimeClassId != MODEL_RUNTIME_CLASS_18 || unitDefinition->supportRadius <= 0) continue;
+    ArmyRuntimeSlot *pioneer = unitModel->ownerArmyRuntimeOrSavedOffset.armyRuntime;
+    ModelDefinition *baseDefinition = AiConstruction_AssetDefinition((PckArmyAssetIdCatalog)unitDefinition->classParameterC0);
+    if (pioneer == nullptr || pioneer->modelNodeRuntime == nullptr || baseDefinition == nullptr) continue;
+    const auto &place = pioneer->modelNodeRuntime->worldTransform.translation;
+    const int64_t dx = (int64_t)cell->worldX - place.x;
+    const int64_t dy = (int64_t)cell->worldY - place.y;
+    const int64_t reach = (int64_t)unitDefinition->supportRadius + Q12_ONE;
+    if (dx * dx + dy * dy > reach * reach) continue;
+    AiBaseReach_SetCompanion(place.x,place.y,(uint32_t)baseDefinition->footprintRadius);
+    break;
+  }
+  const bool keeps = AiConstruction_KeepsWayOut(armyAssetId,factionIndex,cell->worldX,cell->worldY,false,&doorMask,false);
+  AiBaseReach_SetCompanion(0,0,0);
+  return keeps;
+}
+
+bool AiConstruction_PioneerPlaceKeepsWayOut(PckArmyAssetIdCatalog pioneerBaseAssetId,FactionRuntimeIndex factionIndex,
+                                            Q12 worldX,Q12 worldY)
+{
+  uint32_t doorMask = 0;
+  return !AiImproved_IsActive() ||
+         AiConstruction_KeepsWayOut(pioneerBaseAssetId,factionIndex,worldX,worldY,false,&doorMask,false);
+}
+
+bool AiConstruction_FindPioneerPlace(PckArmyAssetIdCatalog pioneerBaseAssetId,FactionRuntimeIndex factionIndex,
+                                     Q12 siteX,Q12 siteY,Q12 unitX,Q12 unitY,const FieldGridAsset *grid,Q12 *outX,Q12 *outY)
+{
+  if (grid == nullptr) return false;
+  const int64_t nearSquared = (int64_t)AI_IMPROVED_PIONEER_TOO_CLOSE_Q12 * AI_IMPROVED_PIONEER_TOO_CLOSE_Q12;
+  const int64_t farSquared = 3 * (int64_t)Q12_ONE * 3 * (int64_t)Q12_ONE;
+  std::vector<std::pair<int64_t,uint32_t>> cells;
+  const uint32_t count = grid->gridWidth * grid->gridHeight;
+  for (uint32_t c = 0; c < count; c++) {
+    const FieldGridCell &cell = grid->cells[c];
+    const int64_t dx = (int64_t)cell.worldX - siteX;
+    const int64_t dy = (int64_t)cell.worldY - siteY;
+    const int64_t distance = dx * dx + dy * dy;
+    if (distance < nearSquared || distance > farSquared) continue;
+    const int64_t ux = (int64_t)cell.worldX - unitX;
+    const int64_t uy = (int64_t)cell.worldY - unitY;
+    cells.emplace_back(ux * ux + uy * uy,c);
+  }
+  std::sort(cells.begin(),cells.end());
+  for (const auto &entry : cells) {
+    const FieldGridCell &cell = grid->cells[entry.second];
+    if (!AiConstruction_PioneerPlaceKeepsWayOut(pioneerBaseAssetId,factionIndex,cell.worldX,cell.worldY)) continue;
+    /* the pioneer must get there: the point itself is open ground with the way out (without the candidate) */
+    if (!AiBaseReach_Prepare(factionIndex,AI_BASE_REACH_CLASS_CORE) ||
+        !AiBaseReach_PointIsOpen(cell.worldX,cell.worldY)) continue;
+    *outX = cell.worldX;
+    *outY = cell.worldY;
+    return true;
+  }
+  return false;
+}
+
+/* The faction's first source is worth a narrow base, any further one is not; with endless resources (level 10) no pump
+   is worth it. */
+static bool AiConstruction_ExtractorMayCloseWayOut(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex)
+{
+  return AiPrimaryWorkspace_CountAssignedEntriesById(armyAssetId) == 0 &&
+         !(armyAssetId == ARM_0332_BUILDING_MDL0302 && AiImproved_EndlessResources((int)factionIndex));
+}
+
 static FieldGridCell *AiConstructionPlanner_FindExtractorCellNextToPioneer
           (PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime)
 {
-  if (!AiImproved_RepairsActive() || !AiImproved_IsAiFaction(factionIndex) || worldRuntime->fieldGrid == nullptr) {
+  if (!AiImproved_BaseRepairsActive() || !AiImproved_IsAiFaction(factionIndex) || worldRuntime->fieldGrid == nullptr) {
     return nullptr;
   }
   FieldGridAsset *grid = worldRuntime->fieldGrid;
@@ -1853,6 +1944,7 @@ static FieldGridCell *AiConstructionPlanner_FindExtractorCellNextToPioneer
       if (distance > reach * reach || distance >= bestDistance) continue;
       if (!ArmyPlacement_CanPlaceAssetAtFieldPoint(0,0,(uint32_t)(uint16_t)cell->triangle0NormalAngles,cell->worldY,
                                                    cell->worldX,armyAssetId,factionIndex,worldRuntime,nullptr)) continue;
+      if (!AiConstruction_ExtractorKeepsWayOut(armyAssetId,factionIndex,cell)) continue;
       bestDistance = distance;
       bestCell = cell;
     }
@@ -2005,6 +2097,8 @@ static FieldGridCell *AiConstructionPlanner_FindExtractorCellInZone
   if (oneExtractorPerDeposit) AiConstruction_RebuildDepositTaken(worldRuntime);
   FieldGridCell *bestCell = nullptr;
   int64_t bestDistance = INT64_MAX;
+  FieldGridCell *closingCell = nullptr; /* the nearest one that would close the base's way out */
+  int64_t closingDistance = INT64_MAX;
   FieldGridCell *cell = grid->cells;
   uint32_t cellCount = grid->gridWidth * grid->gridHeight;
   for (uint32_t c = 0; c < cellCount; c++, cell++) {
@@ -2052,8 +2146,19 @@ static FieldGridCell *AiConstructionPlanner_FindExtractorCellInZone
       g_AiConstructionExtractorReasons[5]++;
       continue;
     }
+    if (!AiConstruction_ExtractorKeepsWayOut(armyAssetId,factionIndex,cell)) {
+      if (nearest < closingDistance) {
+        closingDistance = nearest;
+        closingCell = cell;
+      }
+      continue;
+    }
     bestDistance = nearest;
     bestCell = cell;
+  }
+  if (bestCell == nullptr && closingCell != nullptr &&
+      AiConstruction_ExtractorMayCloseWayOut(armyAssetId,factionIndex)) {
+    bestCell = closingCell;
   }
   return bestCell;
 }
@@ -2110,6 +2215,12 @@ bool AiConstructionPlanner_ExtractorFitsInZone(PckArmyAssetIdCatalog armyAssetId
   return AiConstructionPlanner_FindExtractorCellInZone(armyAssetId,factionIndex,worldRuntime) != nullptr;
 }
 
+bool AiConstructionPlanner_ExtractorSiteUsable(PckArmyAssetIdCatalog armyAssetId,const FieldGridCell *cell,
+                                               FactionRuntimeIndex factionIndex)
+{
+  return !AiImproved_IsActive() || AiConstruction_ExtractorKeepsWayOut(armyAssetId,factionIndex,cell);
+}
+
 static bool AiConstructionPlanner_PlaceExtractorInZone
           (PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime)
 {
@@ -2131,7 +2242,7 @@ static bool AiConstructionPlanner_PlaceExtractorInZone
    Kontakt faction 1 on 14.11.2026). */
 static bool AiConstruction_PumpWouldFoundBaseTooEarly(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex)
 {
-  return armyAssetId == ARM_0332_BUILDING_MDL0302 && AiImproved_RepairsActive() && AiImproved_IsAiFaction(factionIndex) &&
+  return armyAssetId == ARM_0332_BUILDING_MDL0302 && AiImproved_BaseRepairsActive() && AiImproved_IsAiFaction(factionIndex) &&
          g_AiWorkspace00Count == g_AiWorkspace04Count &&
          AiPrimaryWorkspace_HasUnassignedEntryById(ARM_0330_BUILDING_MDL0303) &&
          !AiImproved_ExploreExhausted(factionIndex);
@@ -2170,6 +2281,9 @@ void AiConstructionPlanner_PlaceSpecialAssetFromWorkspace
     if (AiImproved_IsActive() && AiConstructionPlanner_DepositTaken(workspaceRecord,worldRuntime)) {
       continue; /* v17h: this deposit has its extractor */
     }
+    if (AiImproved_IsActive() && !AiConstruction_ExtractorKeepsWayOut(armyAssetId,factionIndex,workspaceRecord)) {
+      continue; /* the searches below find the deposit's other cells and decide about the last resort */
+    }
     createdArmy = ArmyRuntime_CreateInstanceFromAsset
                       (ARMY_CREATE_UNLOCK_TECHNOLOGY,(uint32_t)(uint16_t)workspaceRecord->triangle0NormalAngles,
                        workspaceRecord->worldY,workspaceRecord->worldX,factionIndex,armyAssetId,
@@ -2194,6 +2308,8 @@ void AiConstructionPlanner_PlaceSpecialAssetFromWorkspace
                createdModelDefinition->removalEffectDefinitionReference.definition,
                worldRuntime);
     AiConstructionPlanner_ConsumeFactionPendingArmyAsset(armyAssetId,factionIndex);
+    AiBaseReach_NotePlaced(factionIndex,workspaceRecord->worldX,workspaceRecord->worldY,
+                           (uint32_t)createdModelDefinition->footprintRadius);
     return;
   }
   /* Repairs: no workspace site took it */
@@ -2258,7 +2374,7 @@ bool AiConstructionPlanner_ProcessPendingAssetRequests
       /* Repairs: a faction without a headquarters (Paradis) places it as soon as it can; only the headquarters
          builds, so waiting for a mine that has no deposit in reach left it without one for the whole game */
       if (!AiPrimaryWorkspace_HasUnassignedEntryById(ARM_0330_BUILDING_MDL0303) ||
-          ((g_AiWorkspaceOwnedAsset300Runtime == nullptr) && AiImproved_RepairsActive() &&
+          ((g_AiWorkspaceOwnedAsset300Runtime == nullptr) && AiImproved_BaseRepairsActive() &&
            AiImproved_IsAiFaction(factionIndex))) {
         AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
                   (armyAssetId,factionIndex,worldRuntime);
@@ -2629,7 +2745,12 @@ static void AiConstructionPlanner_CreatePlacedAsset
   AiConstructionPlanner_ConsumeFactionPendingArmyAsset(armyAssetId,factionIndex);
   /* v17d: the ground has changed. v17s: the scratch grid holds the new building only after its next refresh, the
      window closes its ring until then (AiBaseReach_NotePlaced) */
-  AiBaseReach_NotePlaced(factionIndex,cell->worldX,cell->worldY,(uint32_t)createdModelDefinition->footprintRadius);
+  if (createdModelDefinition->runtimeClassId == MODEL_RUNTIME_CLASS_23) {
+    AiBaseReach_Invalidate(); /* the own walls lower for the own vehicles */
+  }
+  else {
+    AiBaseReach_NotePlaced(factionIndex,cell->worldX,cell->worldY,(uint32_t)createdModelDefinition->footprintRadius);
+  }
   const uint32_t wayOutRejects = g_AiConstructionWayOutRejects;
   g_AiConstructionWayOutRejects = 0;
   /* v17: the tower that replaces an outdated one stands, the old one goes */
@@ -2994,7 +3115,7 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
   radiusMetric = reinterpret_cast<ModelDefinition *>(modelDefinition)->footprintRadius; /* prefix view -> full definition */
   /* Repairs: a faction without a headquarters places it with the pioneer base counting as support */
   if ((armyAssetId == ARM_0300_BUILDING_MDL0301) && (g_AiWorkspaceOwnedAsset300Runtime == nullptr) &&
-      AiImproved_RepairsActive() && AiImproved_IsAiFaction(factionIndex) &&
+      AiImproved_BaseRepairsActive() && AiImproved_IsAiFaction(factionIndex) &&
       AiConstructionPlanner_PlaceFirstHeadquarters(armyAssetId,factionIndex,worldRuntime,radiusMetric)) {
     return;
   }
@@ -3229,6 +3350,7 @@ void AiConstructionPlanner_PlaceArmyAssetAtReachableCandidate
       const uint32_t resortMask = AiConstruction_LastResortDoorMask(armyAssetId,factionIndex,wideCell->worldX,
                                                                     wideCell->worldY,&keepsGround,true,&breadth);
       if (resortMask == 0 || (resortMask == UINT32_MAX && !keepsGround)) continue;
+      if (!keepsGround && !AiConstruction_MayShutInOthers(armyAssetId)) continue;
       const bool narrows = !keepsGround ||
           AiConstruction_RingFallsApart((uint32_t)radiusMetric,wideCell->worldX,wideCell->worldY);
       if (narrows && !vital && !(mayNarrow && keepsGround)) continue;

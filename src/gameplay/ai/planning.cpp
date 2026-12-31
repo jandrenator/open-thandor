@@ -230,6 +230,7 @@ void AiRuntime_DispatchFactionPlanningPhase(FactionRuntimeIndex factionIndex,InG
       planningPhaseDispatchIndex = 1;
     }
     if (turn == factionIndex || extraTurn) {
+      const AiImprovedPlanningTurn planningTurn;
       /* Repairs: the foreign buildings for the territory test of the site scan */
       AiImproved_BeginFactionPlanning(factionIndex,worldRuntime);
       AiPlanning_RebuildFactionWorkspaces

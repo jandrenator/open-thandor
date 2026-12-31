@@ -70,6 +70,15 @@ bool AiConstructionPlanner_ExtractorFitsNextToPioneer(PckArmyAssetIdCatalog army
    nearest building - right beside the storage building that was put up to reach the deposit, where the extractor
    no longer fits (Massiver Angriff, 14.11.2026: "Bruecke erreicht sie nicht" although one tank was enough). The
    purchase and the placement both ask here. */
+/* The pioneer waiting beside a deposit turns into a pioneer base where it stands. PlaceKeepsWayOut: that base there does
+   not close the faction's way out; FindPioneerPlace: the nearest place beside the deposit where it does not. */
+bool AiConstruction_PioneerPlaceKeepsWayOut(PckArmyAssetIdCatalog pioneerBaseAssetId,FactionRuntimeIndex factionIndex,
+                                            Q12 worldX,Q12 worldY);
+bool AiConstruction_FindPioneerPlace(PckArmyAssetIdCatalog pioneerBaseAssetId,FactionRuntimeIndex factionIndex,
+                                     Q12 siteX,Q12 siteY,Q12 unitX,Q12 unitY,const FieldGridAsset *grid,Q12 *outX,Q12 *outY);
+/* the site takes a mine or pump without closing the base's way out (improved AI; always true without it) */
+bool AiConstructionPlanner_ExtractorSiteUsable(PckArmyAssetIdCatalog armyAssetId,const FieldGridCell *cell,
+                                               FactionRuntimeIndex factionIndex);
 bool AiConstructionPlanner_ExtractorFitsInZone(PckArmyAssetIdCatalog armyAssetId,FactionRuntimeIndex factionIndex,
                                                WorldRuntimeContext *worldRuntime);
 
