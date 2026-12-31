@@ -388,6 +388,16 @@ static void ModelDefinition_CopyTerrainClassValues(ModelDefinitionResolveView *d
     definition->footprintRadius = footprintRadius;
     definition->footprintRadiusCopy = footprintRadius;
   }
+  /* ThJaNDoR: Laserspule (MDL 315 / 1315 / 2315) ships with footprintRadius = 960 (the full diameter of its
+     hexagonal foot: flat radius 480, corner radius 554, nearest face from origin 437). Set it to 420 so the
+     collision radius sits slightly inside the foot on all sides (matching the ~85-87% ratio of other turrets). */
+  {
+    const uint32_t modelId = static_cast<uint32_t>(definition->definitionId);
+    if (modelId == 315u || modelId == 1315u || modelId == 2315u) {
+      definition->footprintRadius = 420u;
+      definition->footprintRadiusCopy = 420u;
+    }
+  }
   if ((int)terrainClass < 0) return;
   /* All lookups index one threshold table from different entries; the class is not bounded, so a class
      outside the run of its entry reads the neighbouring entries (as in the original). */
