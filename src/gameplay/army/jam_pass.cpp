@@ -70,9 +70,9 @@ bool InsideAnother(int slot)
   return false;
 }
 
-bool Active() /* the AI level is 0 in a network game */
+bool Active() /* single-player only (AiImproved_JamPassActive checks single-player & !OriginalMode) */
 {
-  return AiImproved_JamPassActive() && AiImproved_IsActive() && g_ArmyRuntimeSlots != nullptr;
+  return AiImproved_JamPassActive() && g_ArmyRuntimeSlots != nullptr;
 }
 
 } // namespace
@@ -104,15 +104,12 @@ void JamPass_OnSimulationStep(uint32_t stepTicks)
     ArmyRuntimeSlot *army = &g_ArmyRuntimeSlots[slot];
     Unit &unit = s_units[(size_t)slot];
     ModelRuntimeSlot *model = army->modelNodeRuntime != nullptr ? (army->modelRuntimeOrSavedOffset).modelRuntime : nullptr;
-    if (MobileDefinition(model) == nullptr || !AiImproved_IsAiFaction(army->factionIndex) ||
+    if (MobileDefinition(model) == nullptr || army->factionIndex < 1 || army->factionIndex > 7 ||
         !Any(army->movementStateFlags & ARMY_MOVEMENT_ACTIVE)) {
       unit = Unit();
       continue;
     }
-    if (unit.passUntil == 0 && Lines_IsQueued(army)) {
-      unit = Unit(); /* it waits its turn before a narrow section, no jam */
-      continue;
-    }
+    const bool queued = (unit.passUntil == 0 && Lines_IsQueued(army));
     const Q12 x = (army->modelNodeRuntime->worldTransform).translation.x;
     const Q12 y = (army->modelNodeRuntime->worldTransform).translation.y;
     const int64_t dx = (int64_t)x - unit.x;
@@ -137,7 +134,8 @@ void JamPass_OnSimulationStep(uint32_t stepTicks)
       continue;
     }
     const bool again = unit.passedAt != 0 && unit.since - unit.passedAt < AGAIN_TICKS;
-    if (s_ticks - unit.since >= (again ? STAND_AGAIN_TICKS : STAND_TICKS)) {
+    const uint32_t waitThreshold = queued ? (25u * 20u) : (again ? STAND_AGAIN_TICKS : STAND_TICKS);
+    if (s_ticks - unit.since >= waitThreshold) {
       unit.passUntil = s_ticks + PASS_TICKS;
       unit.x = x;
       unit.y = y;
@@ -182,7 +180,7 @@ bool JamPass_LetsThrough(ModelRuntimeSlot *blockingModelRuntime,ModelRuntimeSlot
   ArmyRuntimeSlot *mover = moverModelRuntime->ownerArmyRuntimeOrSavedOffset.armyRuntime;
   ArmyRuntimeSlot *blocker = blockingModelRuntime->ownerArmyRuntimeOrSavedOffset.armyRuntime;
   if (mover == nullptr || blocker == nullptr || mover->modelNodeRuntime == nullptr || blocker->modelNodeRuntime == nullptr ||
-      mover->factionIndex != blocker->factionIndex || !AiImproved_IsAiFaction(mover->factionIndex)) {
+      mover->factionIndex != blocker->factionIndex || mover->factionIndex < 1 || mover->factionIndex > 7) {
     return false;
   }
   if (JamPass_Active(moverModelRuntime)) {

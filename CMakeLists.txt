@@ -117,6 +117,7 @@ add_executable(thandor WIN32
     src/gameplay/army/wall_gate.cpp
     src/gameplay/army/jam_pass.cpp
     src/world/pathing/own_search.cpp
+    src/world/pathing/flow_field.cpp
     src/gameplay/army/factory.cpp
     src/gameplay/army/model_rules.cpp
     src/gameplay/army/model_slots.cpp
@@ -287,6 +288,7 @@ add_executable(thandor WIN32
     src/ui/ingame/hotkeys.cpp
     src/ui/ingame/hud.cpp
     src/ui/ingame/key_bindings_overlay.cpp
+    src/ui/ingame/cheats_overlay.cpp
     src/ui/ingame/key_commands.cpp
     src/ui/ingame/layout.cpp
     src/ui/ingame/minimap_texture.cpp

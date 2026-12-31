@@ -37,6 +37,8 @@ Starten
 Startmenue -> ThJaNDoR, das Desktop-Symbol oder ThJaNDoR.exe im Spielordner.
 Alle Schalter: im Spiel Optionen > Jdnr, erklaert in Jdnr-Erklaerungen.txt.
 Grafik: Optionen > Grafik, alle Grafikverbesserungen einzeln an oder aus (ab dem naechsten Spiel).
+Cheats: im Einzelspiel mit ESC das Menue oeffnen, Knopf Cheats (Rohstoffe, Energie, Schnellbau,
+Forschung, Karte aufdecken, Schonfrist beenden). Speichern geht weiter.
 Liegen ThJaNDoR.exe und thandor.exe im selben Ordner, teilen sie sich
 thandor.ini und die Spielstaende.
 

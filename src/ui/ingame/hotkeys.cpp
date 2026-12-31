@@ -13,6 +13,7 @@
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/ui/ingame/key_bindings_overlay.h>
+#include <thandor/ui/ingame/cheats_overlay.h>
 #include <thandor/ui/ingame/objective_overlay.h>
 
 /* Module data. */
@@ -94,8 +95,8 @@ bool InGameHotkeys_DispatchCommandByFlags(UiKeyboardStateMask modifierFlags,UiAc
   InGameUiImage *image = InGameUi_Image(inGameRoot);
   bool localSession = !Any(g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK);
 
-  /* project change: no hotkey while the key binding overlay is open (keys the panel passes on end here) */
-  if (InGameKeyBindingsOverlay_IsOpen()) {
+  /* project change: no hotkey while the key binding or cheats overlay is open */
+  if (InGameKeyBindingsOverlay_IsOpen() || InGameCheatsOverlay_IsOpen()) {
     return false;
   }
 

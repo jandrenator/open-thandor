@@ -266,9 +266,11 @@ bool Avoid_Steer(ModelRuntimeSlot *modelRuntime,int currentAdvanceQ12,uint32_t t
   const double topSpeed = (double)definition->movementSpeed;
   const int radius = (int)definition->footprintRadius;
 
-  /* the units near it */
+  /* the nearest units around it (keep the closest AVOID_MAX_NEIGHBOURS even in 40+ unit crowds!) */
   AvoidCore::Near nearUnits[AVOID_MAX_NEIGHBOURS];
+  double nearDistSq[AVOID_MAX_NEIGHBOURS];
   int nearCount = 0;
+  int farthestIndex = 0;
   double senseRange = radius + 2.0 * 0x1000 + (double)AVOID_HORIZON_TICKS * 3.0 * topSpeed;
   if (senseRange > AVOID_SENSE_MAX_Q12) {
     senseRange = AVOID_SENSE_MAX_Q12;
@@ -277,11 +279,9 @@ bool Avoid_Steer(ModelRuntimeSlot *modelRuntime,int currentAdvanceQ12,uint32_t t
   const int ownBucketX = x >> BUCKET_SHIFT;
   const int ownBucketY = y >> BUCKET_SHIFT;
   ModelRuntimeSlot *ownLink = (modelRuntime->classState).linkedArmyRuntimeOrSavedOffset.modelRuntime;
-  for (int bucketY = ownBucketY - bucketRadius; bucketY <= ownBucketY + bucketRadius && nearCount < AVOID_MAX_NEIGHBOURS;
-       bucketY++) {
-    for (int bucketX = ownBucketX - bucketRadius;
-         bucketX <= ownBucketX + bucketRadius && nearCount < AVOID_MAX_NEIGHBOURS; bucketX++) {
-      for (int index = s_bucketHead[BucketIndex(bucketX,bucketY)]; index >= 0 && nearCount < AVOID_MAX_NEIGHBOURS;
+  for (int bucketY = ownBucketY - bucketRadius; bucketY <= ownBucketY + bucketRadius; bucketY++) {
+    for (int bucketX = ownBucketX - bucketRadius; bucketX <= ownBucketX + bucketRadius; bucketX++) {
+      for (int index = s_bucketHead[BucketIndex(bucketX,bucketY)]; index >= 0;
            index = s_entries[(size_t)index].next) {
         const Entry &entry = s_entries[(size_t)index];
         if (entry.bucketX != bucketX || entry.bucketY != bucketY || entry.army == army || entry.model == ownLink ||
@@ -292,13 +292,35 @@ bool Avoid_Steer(ModelRuntimeSlot *modelRuntime,int currentAdvanceQ12,uint32_t t
         /* where it stands now (it may have moved already this step), how it moved last step */
         const double dx = (double)((entry.army->modelNodeRuntime->worldTransform).translation.x - x);
         const double dy = (double)((entry.army->modelNodeRuntime->worldTransform).translation.y - y);
+        const double distSq = dx * dx + dy * dy;
         const double reach = (double)(radius + entry.radius + AVOID_MARGIN_Q12);
         const double otherSpeed = sqrt(entry.vx * entry.vx + entry.vy * entry.vy);
         const double relevant = reach + (double)AVOID_HORIZON_TICKS * (topSpeed + otherSpeed);
-        if (dx * dx + dy * dy > relevant * relevant) {
+        if (distSq > relevant * relevant) {
           continue;
         }
-        AvoidCore::Near &other = nearUnits[nearCount++];
+        int dstIndex;
+        if (nearCount < AVOID_MAX_NEIGHBOURS) {
+          dstIndex = nearCount++;
+          if (dstIndex == 0 || distSq > nearDistSq[farthestIndex]) {
+            farthestIndex = dstIndex;
+          }
+        }
+        else if (distSq < nearDistSq[farthestIndex]) {
+          dstIndex = farthestIndex;
+          nearDistSq[dstIndex] = distSq;
+          farthestIndex = 0;
+          for (int k = 1; k < AVOID_MAX_NEIGHBOURS; k++) {
+            if (nearDistSq[k] > nearDistSq[farthestIndex]) {
+              farthestIndex = k;
+            }
+          }
+        }
+        else {
+          continue;
+        }
+        nearDistSq[dstIndex] = distSq;
+        AvoidCore::Near &other = nearUnits[dstIndex];
         other.dx = dx;
         other.dy = dy;
         other.vx = entry.vx;

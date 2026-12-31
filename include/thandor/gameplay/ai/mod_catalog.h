@@ -91,8 +91,8 @@ inline const char KI_BASE_TEXT[] =
     "#   Ab Stufe 2 je Stufe ein Flugzeug und eine Laserspule mehr (Stufe 7: je 8, Stufe 8: je 16), und die KI\r\n"
     "#   baut zuerst eine Grundarmee (5, 6, 8, 10, 10, 14, 18, 22 Einheiten auf Stufe 2 bis 9), bevor\r\n"
     "#   Tuerme, weitere Fabriken, Flughafen und Forschung an die Reihe kommen.\r\n"
-    "#   Seit 18n foerdern Minen und Pumpen der KI ab Stufe 1 mehr (Schalter foerderung): Stufe 1 x1,25,\r\n"
-    "#   2 x1,5, 3 x2, 4 x2,5, 5 x3, 6 x4, 7 x6, 8 x9, 9 x12.\r\n"
+    "#   Seit 18n foerdern Minen und Pumpen der KI ab Stufe 1 mehr (Schalter foerderung): Stufe 1 x1,1,\r\n"
+    "#   2 x1,25, 3 x1,5, 4 x1,75, 5 x2, 6 x2,5, 7 x3, 8 x4, 9 x5, 10 x6.\r\n"
     "#   2 = Troll (stark, aber plump): verbesserte KI (1 Stunde Schonfrist, 5 Tuerme schon im Frieden)\r\n"
     "#   3 = Berserker (wuetend und gefaehrlich): verbesserte KI (1 Stunde Schonfrist, 7 Tuerme)\r\n"
     "#   4 = Einherjer (geuebter Krieger aus Walhalla): verbesserte KI (1 Stunde Schonfrist, 9 Tuerme, zweites Hauptquartier\r\n"
@@ -103,7 +103,7 @@ inline const char KI_BASE_TEXT[] =
     "#       Kraftwerke frei, benutzt jede Runde alle Fabriken und baut an jeder erreichbaren Quelle)\r\n"
     "#   6 = Joetunn (maechtiger Eisriese) (wie 5, dazu 13 Tuerme, groesserer Alarmradius und 30 %\r\n"
     "#       mehr Panzerung gegen deine Waffen)\r\n"
-    "#   7 = Fenrir (der entfesselte Hoellenwolf) (10 Minuten Schonfrist, 15 Tuerme, doppelte Panzerung\r\n"
+    "#   7 = Fenrir (der entfesselte Hoellenwolf) (10 Minuten Schonfrist, 15 Tuerme, Gebaeude und Tuerme doppelt gepanzert\r\n"
     "#       gegen deine Waffen, Angriffsgruppen ab 12 Einheiten, fast keine Einheitengrenze)\r\n"
     "#   8 = Joermungandr (die alles umschlingende Weltenschlange) (5 Minuten Schonfrist; die Grenzen von Stufe 7 doppelt: 30 Tuerme, bis 128 Einheiten,\r\n"
     "#       16 Flugzeuge; die KI hat zu Beginn alles bis zur ersten Verbesserung erforscht, breitet sich\r\n"
@@ -111,9 +111,9 @@ inline const char KI_BASE_TEXT[] =
     "#       Ausgleich beim Foerdern; doppeltes Bautempo)\r\n"
     "#   9 = Surtur (der Feuerriese, der alles niederbrennt) (nie eine Schonfrist, auch nicht mit schonfrist_minuten; die KI hat alles erforscht\r\n"
     "#       und braucht kein Labor, hat immer genug Energie und keine Grenze bei Tuermen und\r\n"
-    "#       Flugzeugen, dreifache Panzerung, dreifaches Bautempo, dazu bis zu vier Fabriken je Art; kein Ausgleich fuer dich)\r\n"
+    "#       Flugzeugen, Panzerung 2,5- bis 4-fach, dreifaches Bautempo, dazu bis zu vier Fabriken je Art; kein Ausgleich fuer dich)\r\n"
     "#  10 = Ragnaroek (die vereinigte Macht des Untergangs) (wie 9, dazu unendlich Xenit und Tritium, beliebig viele Fabriken, vierfaches Bautempo,\r\n"
-    "#       bis 256 Einheiten, vierfache Panzerung, Angriffsgruppen ab 18 Einheiten; ihre Einheiten und Tuerme\r\n"
+    "#       bis 256 Einheiten, Panzerung 5- bis 8-fach, Angriffsgruppen ab 18 Einheiten; ihre Einheiten und Tuerme\r\n"
     "#       sehen so weit wie ein verbessertes Radar (44), ihr Radar dreimal so weit; dein Radar sieht\r\n"
     "#       hoechstens 40 und deine Fahrzeuge ein Viertel weniger)\r\n"
     "#   Ab Stufe 8 besetzt die KI jedes freie Vorkommen, das sie kennt, mit Fahrzeugen, baut dort Minen\r\n"
@@ -188,7 +188,7 @@ inline const ModSetting s_ki_angriff[] = {
     {"nur_gesehenes","Nur auf Gesehenes reagieren",ModKind::Switch,nullptr,"an","aus",
      "Nur Gesehenes: die KI benutzt keine Gegner, die sie nie gesehen hat. Im Original (und bis 17r) nahm sie\nsolche als Ziel der Angriffsgruppe, wenn sie noch nichts gesehen hatte, zog einzelne Einheiten zu ihnen,\nstellte Tuerme in ihre Richtung und hielt Pionier, Minen und Pumpen von ihnen fern. Mit an bleibt eine\nGruppe ohne gesehenen Gegner als Verteidigung zu Hause, bis die Einheiten der KI den Gegner gefunden\nhaben. Ab Stufe 1."},
     {"panzerbonus","Panzerbonus (ab Stufe 6)",ModKind::Switch,nullptr,"an","aus",
-     "Ab Stufe 6: mehr Panzerung gegen deine Waffen (Stufe 6: 130 %, Stufe 7: 200 %, Stufe 8: 250 %, Stufe 9:\n300 %, Stufe 10: 400 %)"},
+     "Ab Stufe 6: mehr Panzerung der KI gegen deine Waffen. Stufe 6: alles 1,3x; Stufe 7: Gebaeude & Tuerme 2x,\nFahrgestelle 1x; Stufe 8: Fahrgestelle 1,5x, Gebaeude 2,5x, Tuerme 3x; Stufe 9 (+1): 2,5x / 3,5x / 4x;\nStufe 10 (x2): Fahrgestelle 5x, Gebaeude 7x, Tuerme 8x."},
     {"geleitschutz","Geleitschutz f\xfc""r den Pionier",ModKind::Switch,nullptr,"an","aus",
      "Geleitschutz (seit 18n): faehrt der Pionier der KI los, begleiten ihn Stufe + 2 Einheiten (Stufe 2: 4,\nab Stufe 7: 9), freie bewaffnete Einheiten aus der Naehe; fehlen welche, kauft die KI sie: Stufe 2 und 3\nDachs oder Wolf, Stufe 4 und 5 Panther, Hornisse oder Orang, Stufe 6 und 7 Gorilla, Hummel oder\nGoliath, jeweils wenn erforscht, sonst die naechst schwaecheren. Sie fahren 2 Felder vor ihm Richtung\nZiel, nie mehr als 5 Felder von ihm weg, und schiessen auf gesehene Gegner. Am neuen Platz bleiben sie\nals Wache, bis dort ein Turm steht (hoechstens 5 Minuten). Solange die KI noch keine\nXenitmine hat, faehrt der Pionier ohne Geleit (seit 28.12.2026). Ab Stufe 2."},
     {"beschuss","Beschuss bekannter Stellungen",ModKind::Switch,nullptr,"an","aus",
@@ -215,7 +215,34 @@ inline const ModSetting s_ki_technik[] = {
     {"eine_hauptfabrik","Eine Hauptfabrik",ModKind::Switch,nullptr,"an","aus",
      "Eine Hauptfabrik (seit 18n): die KI baut nur eine Art schwerer Fabrik (Panzer-, Walker- oder\nGleiterfabrik), passend zu dem, was sie beim Gegner gesehen hat: Panzer schlagen Walker, Walker schlagen\nGleiter, Gleiter schlagen Panzer; nichts gesehen = Panzerfabrik. Eine zweite schwere Fabrik (dieselbe\noder eine andere Art) nur, wenn die Energie dafuer reicht. Gewechselt wird erst, wenn die Fabrik 20 Minuten steht, 10 Einheiten\ngebaut hat und die KI in den letzten 10 Minuten weniger zerstoert hat, als ihre Einheiten gekostet haben.\nDie alte Fabrik reisst sie ab, wenn die neue steht und 1500 Xenit da sind. Leichte Waffenfabrik, Hafen\nund Flughafen bleiben wie bisher. Ab Stufe 2. Stufe 8 baut nach der Hauptfabrik je zwei Fabriken jeder\nArt, Stufe 9 je bis zu vier, Stufe 10 beliebig viele; dort wird keine abgerissen."},
     {"foerderung","F\xf6""rderung der KI",ModKind::Choice,"stufe|1|1,25|1,5|2|2,5|3|4|5|6|8|10","stufe","1",
-     "Foerderung der KI (seit 18n): wie viel Xenit und Tritium die Minen und Pumpen der KI foerdern, mal\ndieser Zahl. stufe = je nach KI-Stufe: Stufe 1 x1,25, Stufe 2 x1,5, Stufe 3 x2, Stufe 4 x2,5,\nStufe 5 x3, Stufe 6 x4, Stufe 7 x6, Stufe 8 x9, Stufe 9 x12, Stufe 10 x16. Eine Zahl (z. B. 1,5 oder 3) gilt fuer jede Stufe ab 1; 1 = wie\nim Original. Deine Foerderung aendert sich dadurch nicht. Nur im Einzelspiel, Stufe 0 bleibt Original."},
+     "Foerderung der KI: wie viel Xenit und Tritium die Minen und Pumpen der KI foerdern, mal dieser Zahl.\nstufe = je nach KI-Stufe: Stufe 1 x1,1, Stufe 2 x1,25, Stufe 3 x1,5, Stufe 4 x1,75, Stufe 5 x2,\nStufe 6 x2,5, Stufe 7 x3, Stufe 8 x4, Stufe 9 x5, Stufe 10 x6 (plus unendliche Rohstoffe).\nEine Zahl (z. B. 1,5 oder 3) gilt fuer jede Stufe ab 1; 1 = wie im Original."},
+    {"max_fahrzeuge","Max. Fahrzeuge pro KI",ModKind::Choice,"stufe|15|25|40|60|80|100|128|160|200|256","stufe","stufe",
+     "Max. Fahrzeuge pro KI: wie viele mobile Einheiten eine KI gleichzeitig haben darf (stufe = nach KI-Stufe:\nStufe 7 = 64, Stufe 8/9 = 128, Stufe 10 = 256). Feste Zahl gilt direkt fuer alle Stufen ab 1."},
+};
+
+inline const ModSetting s_ki_angriffspause[] = {
+    {"angriffspause","Pause nach kompletter Angriffswelle",ModKind::Switch,nullptr,"an","aus",
+     "Angriffspause: an = nachdem ALLE Wellen einer Angriffsgruppe gestartet sind, wartet die KI die\neingestellte Pausenzeit dieser Stufe, bevor die naechste Angriffsgruppe losgeschickt wird. Verhindert\nueberlappende Dauerwellen."},
+    {"angriffspause_1","Stufe 1 (Warg): Pause in Sek.",ModKind::Choice,"0|15|20|25|30|45|60|75|90|120|180|240|300","120","0",
+     "Wartezeit in Sekunden nach dem Start der letzten Welle auf Stufe 1."},
+    {"angriffspause_2","Stufe 2 (Troll): Pause in Sek.",ModKind::Choice,"0|15|20|25|30|45|60|75|90|120|180|240|300","90","0",
+     "Wartezeit in Sekunden nach dem Start der letzten Welle auf Stufe 2."},
+    {"angriffspause_3","Stufe 3 (Berserker): Pause in Sek.",ModKind::Choice,"0|15|20|25|30|45|60|75|90|120|180|240|300","75","0",
+     "Wartezeit in Sekunden nach dem Start der letzten Welle auf Stufe 3."},
+    {"angriffspause_4","Stufe 4 (Einherjer): Pause in Sek.",ModKind::Choice,"0|15|20|25|30|45|60|75|90|120|180|240|300","60","0",
+     "Wartezeit in Sekunden nach dem Start der letzten Welle auf Stufe 4."},
+    {"angriffspause_5","Stufe 5 (Walk\xfc""re): Pause in Sek.",ModKind::Choice,"0|15|20|25|30|45|60|75|90|120|180|240|300","45","0",
+     "Wartezeit in Sekunden nach dem Start der letzten Welle auf Stufe 5."},
+    {"angriffspause_6","Stufe 6 (J\xf6""tunn): Pause in Sek.",ModKind::Choice,"0|15|20|25|30|45|60|75|90|120|180|240|300","45","0",
+     "Wartezeit in Sekunden nach dem Start der letzten Welle auf Stufe 6."},
+    {"angriffspause_7","Stufe 7 (Fenrir): Pause in Sek.",ModKind::Choice,"0|15|20|25|30|45|60|75|90|120|180|240|300","30","0",
+     "Wartezeit in Sekunden nach dem Start der letzten Welle auf Stufe 7."},
+    {"angriffspause_8","Stufe 8 (J\xf6""rmungandr): Pause in Sek.",ModKind::Choice,"0|15|20|25|30|45|60|75|90|120|180|240|300","25","0",
+     "Wartezeit in Sekunden nach dem Start der letzten Welle auf Stufe 8."},
+    {"angriffspause_9","Stufe 9 (Surtur): Pause in Sek.",ModKind::Choice,"0|15|20|25|30|45|60|75|90|120|180|240|300","20","0",
+     "Wartezeit in Sekunden nach dem Start der letzten Welle auf Stufe 9."},
+    {"angriffspause_10","Stufe 10 (Ragnar\xf6""k): Pause in Sek.",ModKind::Choice,"0|15|20|25|30|45|60|75|90|120|180|240|300","15","0",
+     "Wartezeit in Sekunden nach dem Start der letzten Welle auf Stufe 10."},
 };
 
 inline const ModSetting s_ki_basisbau[] = {
@@ -267,6 +294,8 @@ inline const ModSetting s_wegfindung_wegsuche[] = {
      "Vorausschau: an = aus einer Planung werden bis zu 4 weitere Wegpunkte gemerkt. Die Einheit nimmt den\nnaechsten Punkt schon kurz vor dem jetzigen, ohne anzuhalten und ohne neu zu planen, solange die\nStrecke dorthin frei ist. Ist sie zu, wird der Weg wie bisher neu geplant. Die letzten 4 Felder vor\ndem Ziel plant das Spiel immer neu. an oder aus."},
     {"linien","Linien: weite Fahrten \xfc""ber Eds Wegenetz",ModKind::Switch,nullptr,"an","aus",
      "Linien: an = weite Fahrten laufen ueber Eds Wegenetz der Karte (Ordner ki-plaetze: Wege, Umwege und\nQuellwege). Schickst du eine Gruppe los, wird sie einmal auf mehrere Linien verteilt, jede Einheit\nbehaelt ihre Linie bis zum Ziel. Ohne Kartendatei fahren die Einheiten wie bisher. an oder aus."},
+    {"stroemungsfeld","Str\xf6""mungsfeld f\xfc""r gro\xdf""e Armeen (>6 Einheiten)",ModKind::Switch,nullptr,"an","aus",
+     "Stroemungsfeld (Flow Field): an = fahren viele Einheiten (auch 40+) gemeinsam zu einem Ziel oder aus der\nBasis, berechnet das Spiel ein gemeinsames statisches Stroemungsfeld ohne gegenseitige Fahrzeug-Blockaden,\nmit automatischem Wandabstand und Reissverschluss-Vorfahrt an der Basisausfahrt. an oder aus."},
 };
 
 inline const ModSetting s_wegfindung_fahren[] = {
@@ -363,6 +392,8 @@ inline const ModSetting s_spielhilfen_anzeigen[] = {
      "Maus im Fenster halten (aus Open Thandor Rust): an = spielst du im Fenster, bleibt der Mauszeiger in der\nSchlacht im Spielfenster, solange es vorn ist. So schiebt der Rand die Karte an allen vier Seiten, auch\nmit einem zweiten Monitor daneben. Frei im Spielmenue, in Pause, am Spielende und nach Alt+Tab. Im\nVollbild faengt das Spiel die Maus ohnehin. aus = wie im Original."},
     {"golrathen","Golrathen w\xe4hlbar",ModKind::Switch,nullptr,"an","aus",
      "Golrathen: an = die achte Partei laesst sich auf der Parteienseite immer auswaehlen. Im Original muss\nman dafuer jedes Mal Strg+F1 druecken. Nur im Einzelspiel. an oder aus."},
+    {"flugzeug_alarm","Flugzeug-Alarm: Abstand in Sekunden",ModKind::Choice,"7|20|45|60|90|120|aus","60","7",
+     "Flugzeug-Alarm: begrenzt Fliegeralarm-Sirene und Sprachmeldungen bei Flugzeugangriffen auf hoechstens\neine Meldung pro gewaehlter Sekundenanzahl (Standard 60 s statt alle 6,8 s wie im Original; aus = stumm\nfuer Luftangriffe). Bodenangriffe melden wie gewohnt."},
 };
 
 inline const ModSetting s_spielhilfen_gegenseite[] = {
@@ -382,14 +413,15 @@ inline const ModGroup s_jdnr_groups[] = {
 
 inline const ModGroup s_ki_groups[] = {
     {"angriff","Angriff","Wie die KI angreift und auf dich reagiert.",true,s_ki_angriff,8},
-    {"technik","Waffen und Technik","Was die KI baut, erforscht und foerdert.",true,s_ki_technik,8},
-    {"basisbau","Basisbau","Wie die KI ihre Basis baut und schuetzt.",true,s_ki_basisbau,12},
+    {"angriffspause","Angriffspause je Stufe","Pause nachdem alle Wellen einer Gruppe gestartet sind.",true,s_ki_angriffspause,11},
+    {"technik","Waffen und Technik","Was die KI baut, erforscht und foerdert.",true,s_ki_technik,9},
+    {"basisbau","Basisbau","Wie die KI ihre Basis baut und schuetzt.",true,s_ki_basisbau,13},
     {"land","Land und Karte","Wo die KI bauen darf (Kartendatei ki-plaetze und Huegelketten).",true,s_ki_land,3},
 };
 
 inline const ModGroup s_wegfindung_groups[] = {
-    {"wegsuche","Wegsuche","Wie der Weg geplant wird.",true,s_wegfindung_wegsuche,5},
-    {"fahren","Fahren","Wie die Fahrzeuge fahren.",true,s_wegfindung_fahren,6},
+    {"wegsuche","Wegsuche","Wie der Weg geplant wird.",true,s_wegfindung_wegsuche,6},
+    {"fahren","Fahren","Wie die Fahrzeuge fahren.",true,s_wegfindung_fahren,8},
     {"platz","Platz machen","Wer wem Platz macht und wo jede Einheit am Ziel steht.",true,s_wegfindung_platz,8},
     {"versuche","Versuche","Noch nicht fertig, darum ab Werk aus.",false,s_wegfindung_versuche,1},
 };
@@ -402,7 +434,7 @@ inline const ModGroup s_gefecht_groups[] = {
 
 inline const ModGroup s_spielhilfen_groups[] = {
     {"bauen","Bauen und F\xf6""rdern","Bauhilfen fuer deine Gebaeude und mehr Foerderung deiner Minen und Pumpen.",true,s_spielhilfen_bauen,5},
-    {"anzeigen","Anzeigen und Bedienung","Zusaetzliche Anzeigen und Bedienhilfen; die Spielregeln aendern sie nicht.",true,s_spielhilfen_anzeigen,10},
+    {"anzeigen","Anzeigen und Bedienung","Zusaetzliche Anzeigen und Bedienhilfen; die Spielregeln aendern sie nicht.",true,s_spielhilfen_anzeigen,11},
     {"gegenseite","Gegenseite","Kampagne als Gegner von Ares spielen (ab Werk aus).",false,s_spielhilfen_gegenseite,1},
 };
 
@@ -504,7 +536,7 @@ inline const ModGroup s_diplomatie_groups[] = {
 inline const ModEntry MODS[] = {
     {"jdnr",nullptr,"Jdnr (Hauptmod)","Die Hauptmod von Jandrenator: ohne sie gibt es keine der anderen Mods und keine KI-Ausgabe, das Spiel\nlaeuft dann wie Open Thandor 1.0.8. Sie bringt den Knopf \"Jdnr\" in die Optionen, die Behebung zweier\nFehler im Spielkern und die Protokolle. Uebergangsweise, bis Open Thandor selbst Mods einbinden kann.",
      true,true,nullptr,0,s_jdnr_groups,2},
-    {"ki","ki.ini","Computergegner",nullptr,false,true,nullptr,0,s_ki_groups,4},
+    {"ki","ki.ini","Computergegner",nullptr,false,true,nullptr,0,s_ki_groups,5},
     {"wegfindung",nullptr,"Wegfindung und Fahrt","Eigene Wegfindung und Fahrt (seit 17t). Gilt fuer alle Fahrzeuge, deine und die der KI, auf jeder Stufe,\nnur im Einzelspiel und nie mit \"Original Thandor\". Jeder Teil laesst sich einzeln abschalten.",
      true,true,s_wegfindung_lead,1,s_wegfindung_groups,4},
     {"gefecht",nullptr,"Gefecht","Gefecht (seit 18k, frueher die Mods Kein Eigenbeschuss und Spielregeln): wie Einheiten und Tuerme\nkaempfen. Gilt fuer alle Parteien, auch die KI, nur im Einzelspiel.",

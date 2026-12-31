@@ -8,6 +8,7 @@
 #include <thandor/ui/ingame/settings.h>
 #include <thandor/thandor.h>
 #include <thandor/ui/controls/settings_option.h>
+#include <thandor/ui/ingame/cheats_overlay.h>
 
 /* UI action 0x1020 (missionHelpCloseButton; g_InGameUiActionHandlersPage10[32]): closes the mission help
    window by releasing the missionObjectivesButton toggle and running the settings page toggle on it, which
@@ -714,6 +715,7 @@ void InGameSettingsPage_ToggleAndSynchronizeControls(UiSelectableControl *settin
   InGameUiImage *image = InGameUi_Image(uiRoot);
   isSelected = UiSelectableControl_IsSelected(settingsToggle);
   if (!isSelected) {
+    InGameCheatsOverlay_Close();
     UiPageStack_SetActiveIndex(INGAME_WINDOW_PAGE_NONE,
                                UiLayoutContainerControl_AsPageStack(&image->gameWindowPageStack));
     image->worldView.base.nodeFlags &= ~UI_NODE_SUPPRESSED;
@@ -736,6 +738,9 @@ void InGameSettingsPage_ToggleAndSynchronizeControls(UiSelectableControl *settin
   UiKeyboardFocus_ReleaseNode(&image->worldView.base);
   UiPageStack_SetActiveIndex(INGAME_WINDOW_PAGE_GAME_MENU,
                              UiLayoutContainerControl_AsPageStack(&image->gameWindowPageStack));
+  InGameCheatsOverlay_EnsureMenuButton(
+      &image->gameMenuWindow.base, &image->gameMenuAudioButton,
+      (g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK) == SESSION_NETWORK_ROLE_LOCAL);
   mapMouseOptions = PersistentSettings_ReadMapMouseOptions();
   UiSelectableControl_SetSelected(ToBits(mapMouseOptions & PERSISTENT_MAP_OPTION_AUTOMATIC_ZOOM_OFF),
                                   &image->autoZoomOffCheckbox.selectable);

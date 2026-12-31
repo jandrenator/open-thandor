@@ -38,7 +38,7 @@ inline constexpr int AI_WORKSPACE09_CAPACITY = 1024; /* 0x1000 bytes of FieldGri
 inline constexpr int AI_WORKSPACE10_CAPACITY = 256; /* 0x400 bytes of FieldGridCell pointers */
 inline constexpr int AI_WORKSPACE12_CAPACITY = 32; /* technology candidates: 0x200 bytes of 16-byte AiTechnologyPlanningCandidate */
 inline constexpr int AI_CANDIDATE_WORKSPACE_CAPACITY = 128; /* workspace 13: 0x400 bytes of 8-byte AiCandidateWorkspaceEntry */
-inline constexpr int AI_WORKSPACE14_CAPACITY = 64; /* collected idle units: 0x100 bytes of ArmyRuntimeSlot pointers */
+inline constexpr int AI_WORKSPACE14_CAPACITY = 256; /* collected idle units: expanded for large armies up to 256 */
 /* AiCandidateWorkspaceEntry: weightedScoreAndKind = score << 4 | kind, entityIdAndMultiplicity = count << 16 | id */
 inline constexpr int AI_CANDIDATE_KIND_MASK = 0xF;
 inline constexpr int AI_CANDIDATE_KIND_TECHNOLOGY = 2; /* the id is a technology id; the other kinds carry an army asset id */

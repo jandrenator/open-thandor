@@ -18,6 +18,7 @@
 #include <thandor/gameplay/ai/improved.h>
 #include <thandor/gameplay/army/lines.h>
 #include <thandor/world/pathing/own_search.h>
+#include <thandor/world/pathing/flow_field.h>
 #include <thandor/gameplay/army/lookahead.h>
 #include <cassert>
 #include <vector>
@@ -79,8 +80,11 @@ static std::vector<uint32_t> s_liftedDistanceBands; /* the bands of every cell w
 
 bool PathingWithoutOwnUnits::Lift(const GameEntityRuntime *mover,int factionIndex,WorldRuntimeContext *worldRuntime)
 {
-  if (lifted || worldRuntime == nullptr || g_GridScratchPrimary == nullptr || !AiImproved_IsActive() ||
-      AiImproved_Level() < AI_IMPROVED_LEVEL_FULL_ECONOMY || !AiImproved_ComputerPlaysFaction(factionIndex)) {
+  const bool aiAllowed = AiImproved_IsActive() && AiImproved_Level() >= AI_IMPROVED_LEVEL_FULL_ECONOMY &&
+                         AiImproved_ComputerPlaysFaction(factionIndex);
+  const bool humanAllowed = (AiImproved_FlowFieldActive() || AiImproved_JamPassActive()) &&
+                            AiImproved_IsHumanFaction(factionIndex);
+  if (lifted || worldRuntime == nullptr || g_GridScratchPrimary == nullptr || (!aiAllowed && !humanAllowed)) {
     return false;
   }
   const size_t cells = (size_t)g_GridScratchWidth * g_GridScratchHeight;
@@ -313,9 +317,17 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
         targetWorldYQ12 = cellCenterWorldPosition.worldYQ12;
       }
     }
+    /* ThJaNDoR: Shared Static Flow Field for large armies (>= 6 co-moving units).
+       Bypasses per-unit A* + 32 MiB grid copy + 64-unit overlapping corridor stamping! */
+    bool usedFlowField = false;
+    if (FlowField_TryPlanMove(routeEntityRuntime,startRow,startColumn,(int)targetRow,(int)targetColumn,
+                              targetWorldXQ12,targetWorldYQ12,worldRuntime,&primaryWorldPosition,
+                              &fallbackWorldPosition)) {
+      usedFlowField = true;
+    }
     rowStrideBytes = g_GridScratchWidth * 8;
     routeScratchCell = g_GridScratchPrimary + (int32_t)(startRow * g_GridScratchWidth) + startColumn;
-    segmentBlocked = GridPathLine_TestHexSegmentBlocked
+    segmentBlocked = !usedFlowField && GridPathLine_TestHexSegmentBlocked
                        (g_GridPathHighCostMask,startRow,startColumn,routeScratchCell,
                         g_GridScratchPrimary + targetRow * g_GridScratchWidth + targetColumn);
     if (segmentBlocked) {
@@ -395,7 +407,10 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
                           GridScratchCell_RowBelow(routeScratchCell,rowStrideBytes),
                           &backtrackRow,&backtrackColumn,&backtrackRouteStateMask);
     }
-    if (segmentBlocked && !backtrackReachedTarget) {
+    if (usedFlowField) {
+      /* primaryWorldPosition and fallbackWorldPosition already resolved by FlowField_TryPlanMove */
+    }
+    else if (segmentBlocked && !backtrackReachedTarget) {
       /* head for the centre of the selected cell; the fallback stays the (possibly retargeted) target. The
          original has two identical copies of this, selected by backtrackRouteStateMask. */
       cellCenterWorldPosition = GridScratch_CellCenterWorldPosition(backtrackRow,backtrackColumn);

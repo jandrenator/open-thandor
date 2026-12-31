@@ -6,6 +6,7 @@
  */
 
 #include <thandor/world/pathing/influence.h>
+#include <thandor/world/pathing/flow_field.h>
 #include <thandor/core/thread_pool.h>
 #include <thandor/thandor.h>
 
@@ -51,6 +52,7 @@ void GridInfluence_AddLowDistanceBands(GameEntityRuntime *entityRuntime)
   modelNode = (entityRuntime->common).ownership.modelNode;
   entityDefinition = entityRuntime->common.ownership.modelDefinition();
   if (entityDefinition->footprintRadius != 0) {
+    FlowField_StaticObstaclesChanged();
     GridInfluence_SetLowDistanceBandsAroundWorldPoint
               (entityDefinition->footprintRadius,
                (modelNode->worldTransform).translation.y,(modelNode->worldTransform).translation.x);
@@ -71,6 +73,7 @@ void GridInfluence_RemoveLowDistanceBands(GameEntityRuntime *entityRuntime)
   modelNode = (entityRuntime->common).ownership.modelNode;
   entityDefinition = entityRuntime->common.ownership.modelDefinition();
   if (entityDefinition->footprintRadius != 0) {
+    FlowField_StaticObstaclesChanged();
     GridInfluence_ClearLowDistanceBandsAroundWorldPoint
               (entityDefinition->footprintRadius,
                (modelNode->worldTransform).translation.y,(modelNode->worldTransform).translation.x);

@@ -270,6 +270,11 @@ struct AiImprovedSettings {
   bool moduleBombard;       /* beschuss */
   bool moduleLossCounter;   /* konter_verluste */
   bool moduleDropShapeExit; /* tropfenform_ausfahren (v18o) */
+  int maxUnitsSetting;      /* max_fahrzeuge: 0 = by level, else 15..256 */
+  bool attackPause;         /* angriffspause: wait after all waves of a group launched */
+  uint32_t attackPauseSeconds[AI_IMPROVED_LEVEL_MAXIMUM + 1]; /* angriffspause_1..10 */
+  int airAlertSeconds;      /* flugzeug_alarm: seconds between air-raid alerts (-1 = off) */
+  bool flowField;           /* stroemungsfeld: shared static flow field for large armies */
 };
 
 /* The defaults of every setting in one place: AiImproved_LoadSettings starts from these, so a key that ki.ini
@@ -376,6 +381,11 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     true,                       /* moduleBombard */
     true,                       /* moduleLossCounter */
     true,                       /* moduleDropShapeExit */
+    0,                          /* maxUnitsSetting: by level */
+    true,                       /* attackPause */
+    {0, 120, 90, 75, 60, 45, 45, 30, 25, 20, 15}, /* attackPauseSeconds[0..10] */
+    60,                         /* airAlertSeconds */
+    true,                       /* flowField */
 };
 
 static AiImprovedSettings g_AiImprovedSettings = AI_IMPROVED_DEFAULT_SETTINGS;
@@ -618,6 +628,41 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"panzerbonus")) {
     if (AiImproved_ParseBool(value,&flag)) settings->moduleArmour = flag;
+  }
+  else if (!strcmp(key,"max_fahrzeuge")) {
+    if (!strcmp(value,"stufe") || !strcmp(value,"auto") || !strcmp(value,"aus")) {
+      settings->maxUnitsSetting = 0;
+    }
+    else if (AiImproved_ParseInt(value,&number)) {
+      if (number < 10) number = 10;
+      if (number > (int)AI_WORKSPACE01_CAPACITY_TOP) number = (int)AI_WORKSPACE01_CAPACITY_TOP;
+      settings->maxUnitsSetting = number;
+    }
+  }
+  else if (!strcmp(key,"angriffspause")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->attackPause = flag;
+  }
+  else if (!strncmp(key,"angriffspause_",14)) {
+    int lvl = 0;
+    if (AiImproved_ParseInt(key + 14,&lvl) && lvl >= 1 && lvl <= (int)AI_IMPROVED_LEVEL_MAXIMUM &&
+        AiImproved_ParseInt(value,&number)) {
+      if (number < 0) number = 0;
+      if (number > 600) number = 600;
+      settings->attackPauseSeconds[lvl] = (uint32_t)number;
+    }
+  }
+  else if (!strcmp(key,"flugzeug_alarm")) {
+    if (!strcmp(value,"aus") || !strcmp(value,"off")) {
+      settings->airAlertSeconds = -1;
+    }
+    else if (AiImproved_ParseInt(value,&number)) {
+      if (number < 0) number = 0;
+      if (number > 600) number = 600;
+      settings->airAlertSeconds = number;
+    }
+  }
+  else if (!strcmp(key,"stroemungsfeld")) {
+    if (AiImproved_ParseBool(value,&flag)) settings->flowField = flag;
   }
   else if (!strcmp(key,"kartendatei")) {
     if (AiImproved_ParseBool(value,&flag)) settings->moduleMapFile = flag;
@@ -1914,6 +1959,23 @@ bool AiImproved_AStarActive()
   return AiImproved_SinglePlayer() && AiImproved_Settings().aStar && !OriginalMode_IsOn();
 }
 
+bool AiImproved_FlowFieldActive()
+{
+  return AiImproved_SinglePlayer() && AiImproved_Settings().flowField && !OriginalMode_IsOn();
+}
+
+uint32_t AiImproved_AirAlertCooldownTicks()
+{
+  if (!AiImproved_SinglePlayer() || OriginalMode_IsOn()) {
+    return 136u; /* original 17 * 8 = 6.8 s */
+  }
+  const int sec = AiImproved_Settings().airAlertSeconds;
+  if (sec < 0) {
+    return UINT32_MAX; /* muted for aircraft attacks */
+  }
+  return (uint32_t)sec * AI_IMPROVED_TICKS_PER_SECOND;
+}
+
 bool AiImproved_RegionsActive()
 {
   return AiImproved_SinglePlayer() && AiImproved_Settings().regions && !OriginalMode_IsOn();
@@ -2265,6 +2327,8 @@ struct AiImprovedFactionMemory {
   Q12 coreX[AI_IMPROVED_CORE_POSITIONS];
   Q12 coreY[AI_IMPROVED_CORE_POSITIONS];
   uint32_t lastGroupAttackTick;
+  uint32_t attackSequenceEndTick;
+  uint32_t nextGroupAttackTick;
   uint32_t specialLabLogged;
   uint32_t repairPurchaseTick;             /* v17f: last purchase of a repair unit (0 = none) */
   uint32_t radarSeenTick;                  /* v17g: first sight of a hostile radar (0 = never) */
@@ -2525,7 +2589,7 @@ void AiImproved_Log(const char *format, ...)
 /* ------------------------------------------------------------------------------------------------------------ */
 /* A march without progress (see improved.h)                                                                    */
 
-static constexpr uint32_t AI_IMPROVED_MARCH_SLOTS = 128;
+static constexpr uint32_t AI_IMPROVED_MARCH_SLOTS = ARMY_RUNTIME_SLOT_COUNT;
 static constexpr int AI_IMPROVED_MARCH_REPEATS = 3;
 /* two requests belong together within this time; once the march was ended, the memory holds for a minute, so an
    order that sends the unit to the same cut-off target again ends at its first check */
@@ -2559,8 +2623,14 @@ bool AiImproved_MarchMakesNoProgress(const void *unitKey,int factionIndex,Q12 ta
   if (!AiImproved_RepairsActive() || unitKey == nullptr) {
     return false;
   }
-  AiImprovedMarchMemory *memory =
-       &g_AiImprovedMarchMemory[((uintptr_t)unitKey >> 4) % AI_IMPROVED_MARCH_SLOTS];
+  uint32_t marchIndex = ((uintptr_t)unitKey >> 4) % AI_IMPROVED_MARCH_SLOTS;
+  if (g_ArmyRuntimeSlots != nullptr) {
+    const ptrdiff_t delta = reinterpret_cast<const ArmyRuntimeSlot *>(unitKey) - g_ArmyRuntimeSlots;
+    if (delta >= 0 && delta < ARMY_RUNTIME_SLOT_COUNT) {
+      marchIndex = (uint32_t)delta;
+    }
+  }
+  AiImprovedMarchMemory *memory = &g_AiImprovedMarchMemory[marchIndex];
   const uint32_t now = AiImproved_GameTicks();
   int64_t deltaX = (int64_t)targetWorldX - positionWorldX;
   int64_t deltaY = (int64_t)targetWorldY - positionWorldY;
@@ -3057,7 +3127,7 @@ struct AiImprovedQueuedOrder {
   bool viaStarted;
   uint32_t viaStartTick;
 };
-static constexpr int AI_IMPROVED_QUEUED_ORDER_CAPACITY = 128;
+static constexpr int AI_IMPROVED_QUEUED_ORDER_CAPACITY = 512;
 /* v17n: the longest drive through the points of a split route before the unit attacks anyway */
 static constexpr uint32_t AI_IMPROVED_VIA_BUDGET_TICKS = 150 * AI_IMPROVED_TICKS_PER_SECOND;
 /* v17n: near the last point of the split route (Manhattan): the unit attacks from here */
@@ -3318,6 +3388,48 @@ bool AiImproved_QueueGroupOrderVia(ArmyRuntimeSlot *armyRuntime,GameEntityRuntim
   return true;
 }
 
+static bool AiImproved_FactionHasQueuedWaves(int factionIndex)
+{
+  for (int i = 0; i < g_AiImprovedQueuedOrderCount; i++) {
+    const ArmyRuntimeSlot *a = g_AiImprovedQueuedOrders[i].army;
+    if (a != nullptr && a->modelNodeRuntime != nullptr && (int)a->factionIndex == factionIndex) {
+      return true;
+    }
+  }
+  return false;
+}
+
+uint32_t AiImproved_AttackPauseTicks()
+{
+  if (!AiImproved_IsActive() || !AiImproved_Settings().attackPause) {
+    return 0;
+  }
+  const uint32_t lvl = AiImproved_Level();
+  if (lvl < 1 || lvl > AI_IMPROVED_LEVEL_MAXIMUM) {
+    return 0;
+  }
+  return AiImproved_Settings().attackPauseSeconds[lvl] * AI_IMPROVED_TICKS_PER_SECOND;
+}
+
+bool AiImproved_GroupAttackPaused(FactionRuntimeIndex factionIndex)
+{
+  if (!AiImproved_IsActive() || factionIndex < 1 || factionIndex > 7) {
+    return false;
+  }
+  /* Never overlap a new attack while waves of the previous sequence are still departing. */
+  if (AiImproved_FactionHasQueuedWaves((int)factionIndex)) {
+    return true;
+  }
+  if (!AiImproved_Settings().attackPause) {
+    return false;
+  }
+  const AiImprovedFactionMemory &memory = g_AiImprovedFactionMemory[factionIndex];
+  if (memory.nextGroupAttackTick == 0) {
+    return false;
+  }
+  return AiImproved_TicksSince(memory.nextGroupAttackTick,AiImproved_GameTicks()) > 0;
+}
+
 /* The held orders whose wave is due: the same order the group's first wave got (combat.cpp, send_group). */
 static void AiImproved_ReleaseQueuedOrders()
 {
@@ -3330,6 +3442,7 @@ static void AiImproved_ReleaseQueuedOrders()
       continue;
     }
     ArmyRuntimeSlot *army = order.army;
+    const int orderFaction = (army != nullptr) ? (int)army->factionIndex : 0;
     ArmyRuntimeSlot *targetArmy = reinterpret_cast<ArmyRuntimeSlot *>(order.target); /* the target entity is its army slot */
     /* the unit still alive, the same one, still in this group with this target */
     const bool unitValid = army->modelNodeRuntime != nullptr &&
@@ -3375,6 +3488,18 @@ static void AiImproved_ReleaseQueuedOrders()
       }
     }
     g_AiImprovedQueuedOrders[index] = g_AiImprovedQueuedOrders[--g_AiImprovedQueuedOrderCount];
+    if (orderFaction >= 1 && orderFaction <= 7 && !AiImproved_FactionHasQueuedWaves(orderFaction)) {
+      /* All waves of this faction's sequence have now launched: start the per-level post-wave pause now. */
+      const uint32_t pauseTicks = AiImproved_AttackPauseTicks();
+      AiImprovedFactionMemory &mem = g_AiImprovedFactionMemory[orderFaction];
+      mem.attackSequenceEndTick = now;
+      if (pauseTicks != 0) {
+        const uint32_t candidateNext = now + pauseTicks;
+        if (mem.nextGroupAttackTick == 0 || AiImproved_TicksSince(candidateNext,mem.nextGroupAttackTick) > 0) {
+          mem.nextGroupAttackTick = candidateNext;
+        }
+      }
+    }
     if (!unitValid || !targetValid) {
       continue;
     }
@@ -6530,29 +6655,35 @@ static bool AiImproved_MoverCanReach(ArmyRuntimeSlot *mover,Q12 targetX,Q12 targ
       GridScratch_ResetTraversalFlagsAndCosts();
       GridPathCost_PropagateWeightedHexNeighbors(GridPathCost_PropagationPasses(),startCell,targetRow,targetColumn);
       GridScratchCell *rowAbove = startCell - scratchWidth;
-      if ((GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth].pathCost) &&
-          (GRID_PATH_COST_MAX_REACHED < rowAbove->pathCost) && (GRID_PATH_COST_MAX_REACHED < rowAbove[1].pathCost) &&
-          (GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth - 1].pathCost) &&
-          (GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth + 1].pathCost) &&
-          (GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth * 2 - 1].pathCost) &&
-          (GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth * 2].pathCost)) {
+      auto isCutOff = [&]() {
+        return (GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth].pathCost) &&
+               (GRID_PATH_COST_MAX_REACHED < rowAbove->pathCost) &&
+               (GRID_PATH_COST_MAX_REACHED < rowAbove[1].pathCost) &&
+               (GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth - 1].pathCost) &&
+               (GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth + 1].pathCost) &&
+               (GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth * 2 - 1].pathCost) &&
+               (GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth * 2].pathCost);
+      };
+      if (isCutOff()) {
         /* from level 5 on: the own parked units do not count, as in the real route (PathingWithoutOwnUnits) */
         if (withoutOwnUnits.Lift(entity,(int)mover->factionIndex,
                                  g_InGameRuntimeRoot != nullptr ? &g_InGameRuntimeRoot->worldRuntime : nullptr)) {
           GridScratch_ResetTraversalFlagsAndCosts();
           GridPathCost_PropagateWeightedHexNeighbors(GridPathCost_PropagationPasses(),startCell,targetRow,targetColumn);
         }
-        /* cut off: the real route would end at the cell of the start's region nearest to the target */
-        FieldGridCellCoordinate reachableRow;
-        FieldGridCellCoordinate reachableColumn;
-        GridPathRegion_MarkUnreachableFromCell(targetRow,targetColumn,startRow,startColumn,&reachableRow,
-                                               &reachableColumn);
-        Q12 endX;
-        Q12 endY;
-        AiImproved_ScratchCellCenter(reachableRow,reachableColumn,&endX,&endY);
-        *outEndX = endX;
-        *outEndY = endY;
-        reachable = AiImproved_DistanceSquared(endX,endY,targetX,targetY) <= reachQ12 * reachQ12;
+        /* Re-check after lifting own units: only mark unreachable if STILL cut off by static obstacles! */
+        if (isCutOff()) {
+          FieldGridCellCoordinate reachableRow;
+          FieldGridCellCoordinate reachableColumn;
+          GridPathRegion_MarkUnreachableFromCell(targetRow,targetColumn,startRow,startColumn,&reachableRow,
+                                                 &reachableColumn);
+          Q12 endX;
+          Q12 endY;
+          AiImproved_ScratchCellCenter(reachableRow,reachableColumn,&endX,&endY);
+          *outEndX = endX;
+          *outEndY = endY;
+          reachable = AiImproved_DistanceSquared(endX,endY,targetX,targetY) <= reachQ12 * reachQ12;
+        }
       }
       GridScratch_ResetTraversalFlagsAndCosts();
     }
@@ -6850,15 +6981,19 @@ void AiImproved_PositionIdleDefenders(ArmyRuntimeSlot **collectedArmies,uint32_t
 }
 
 void AiImproved_OnGroupAttack(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot **collectedArmies,uint32_t unitCount,
-                              ModelRuntimeSlot *targetModelRuntime)
+                              ModelRuntimeSlot *targetModelRuntime,uint32_t maxWaveDelayTicks)
 {
   if (!AiImproved_AnyActive()) {
     return;
   }
   uint32_t now = AiImproved_GameTicks();
   if (factionIndex >= 0 && factionIndex <= 7) {
-    g_AiImprovedFactionMemory[factionIndex].lastGroupAttackTick = now;
-    g_AiImprovedFactionMemory[factionIndex].attacksSinceStatus++;
+    AiImprovedFactionMemory &mem = g_AiImprovedFactionMemory[factionIndex];
+    mem.lastGroupAttackTick = now;
+    mem.attackSequenceEndTick = now + maxWaveDelayTicks;
+    const uint32_t pauseTicks = AiImproved_AttackPauseTicks();
+    mem.nextGroupAttackTick = pauseTicks != 0 ? (now + maxWaveDelayTicks + pauseTicks) : 0;
+    mem.attacksSinceStatus++;
   }
   /* a new order: the units waited in the base until now, which is no sign of being stuck */
   for (uint32_t i = 0; i < unitCount; i++) {
@@ -6983,14 +7118,15 @@ static bool AiImproved_AllArmiesLarge()
 
 bool AiImproved_RouteRetryMustWait(int factionIndex,int slotIndex,Q12 worldX,Q12 worldY)
 {
-  static constexpr uint32_t RETRIES_PER_STEP = 4;
+  static constexpr uint32_t RETRIES_PER_STEP = 12;
   static uint32_t s_tick = UINT32_MAX;
   static uint32_t s_retries = 0;
+  static int s_rrCursor = 0;
   if (AiImproved_Level() <= AI_IMPROVED_LEVEL_HELL || !AiImproved_IsAiFaction(factionIndex)) return false;
   const uint32_t tick = AiImproved_GameTicks();
   static const bool s_off = getenv("OPEN_THANDOR_AI_NO_RETRY_PAUSE") != nullptr; /* test aid */
   if (!s_off && slotIndex >= 0 && slotIndex < ARMY_RUNTIME_SLOT_COUNT) {
-    /* in a jam the units push each other a little; the game then planned anew in every step - most of the four plans
+    /* in a jam the units push each other a little; the game then planned anew in every step - most of the plans
        of a step went to them (Nimm 2 03, level 10: a quarter of the whole time) */
     const AiImprovedRetryMemory &memory = s_AiImprovedRetries[slotIndex];
     const int64_t near = Q12_ONE / 2;
@@ -7000,6 +7136,14 @@ bool AiImproved_RouteRetryMustWait(int factionIndex,int slotIndex,Q12 worldX,Q12
   if (s_tick != tick) {
     s_tick = tick;
     s_retries = 0;
+    s_rrCursor = (s_rrCursor + 64) % ARMY_RUNTIME_SLOT_COUNT;
+  }
+  /* Fair round-robin slice so high-slot units in a 40..256 army are never starved by slots 0..3. */
+  if (s_retries >= RETRIES_PER_STEP / 2 && slotIndex >= 0 && slotIndex < ARMY_RUNTIME_SLOT_COUNT) {
+    const int distFromCursor = (slotIndex - s_rrCursor + ARMY_RUNTIME_SLOT_COUNT) % ARMY_RUNTIME_SLOT_COUNT;
+    if (distFromCursor >= ARMY_RUNTIME_SLOT_COUNT / 2) {
+      return true;
+    }
   }
   return ++s_retries > RETRIES_PER_STEP;
 }
@@ -7029,8 +7173,14 @@ uint32_t AiImproved_StructureListCapacity()
 
 uint32_t AiImproved_UnitListCapacity()
 {
-  if (AiImproved_Level() >= AI_IMPROVED_LEVEL_TWILIGHT) return AI_WORKSPACE01_CAPACITY_TOP;
-  return AiImproved_Level() > AI_IMPROVED_LEVEL_HELL ? AI_WORKSPACE01_CAPACITY_HIGH : AI_WORKSPACE01_CAPACITY;
+  uint32_t cap = AI_WORKSPACE01_CAPACITY;
+  if (AiImproved_Level() >= AI_IMPROVED_LEVEL_TWILIGHT) cap = AI_WORKSPACE01_CAPACITY_TOP;
+  else if (AiImproved_Level() > AI_IMPROVED_LEVEL_HELL) cap = AI_WORKSPACE01_CAPACITY_HIGH;
+  const int custom = AiImproved_Settings().maxUnitsSetting;
+  if (custom > (int)cap) {
+    cap = std::min<uint32_t>((uint32_t)custom,AI_WORKSPACE01_CAPACITY_TOP);
+  }
+  return cap;
 }
 
 /* levels 8 and 9: no further tower while the slots run short or the list of own buildings is nearly full */
@@ -7056,15 +7206,16 @@ static bool AiImproved_BaseJammed()
 
 uint32_t AiImproved_ArmyUnitLimit()
 {
-  if (AiImproved_Level() > AI_IMPROVED_LEVEL_HELL &&
-      g_AiWorkspace01Count >= g_AiImprovedLevelParameters[AI_IMPROVED_LEVEL_HELL].armyUnitLimit &&
-      AiImproved_BaseJammed()) {
-    return g_AiImprovedLevelParameters[AI_IMPROVED_LEVEL_HELL].armyUnitLimit;
+  const int custom = AiImproved_Settings().maxUnitsSetting;
+  uint32_t limit = custom > 0 ? (uint32_t)custom : g_AiImprovedLevelParameters[AiImproved_Level()].armyUnitLimit;
+  const uint32_t hellLimit = g_AiImprovedLevelParameters[AI_IMPROVED_LEVEL_HELL].armyUnitLimit;
+  if (limit > hellLimit && g_AiWorkspace01Count >= hellLimit && AiImproved_BaseJammed()) {
+    return hellLimit;
   }
-  if (AiImproved_Level() > AI_IMPROVED_LEVEL_HELL && (AiImproved_ArmySlotsTight() || AiImproved_AllArmiesLarge())) {
-    return g_AiImprovedLevelParameters[AI_IMPROVED_LEVEL_HELL].armyUnitLimit;
+  if (limit > hellLimit && (AiImproved_ArmySlotsTight() || AiImproved_AllArmiesLarge())) {
+    return hellLimit;
   }
-  return g_AiImprovedLevelParameters[AiImproved_Level()].armyUnitLimit;
+  return limit;
 }
 
 bool AiImproved_IdleFactoriesActive()
@@ -7142,10 +7293,10 @@ uint32_t AiImproved_GroupAttackStrength(FactionRuntimeIndex factionIndex,uint32_
   return units * 256;
 }
 
-/* v18n (the user's wish of 01.12.2026): the AI's extraction by level - 1: x1.25, 2: x1.5, 3: x2, 4: x2.5, 5: x3,
-   6: x4, 7: x6 (ki.ini "foerderung = stufe"), or one factor for every level ("foerderung = 1,5"); "aus" = 100 %.
-   Up to 18m the levels had 80/100/130/160/180/200 % (2..7) built in. */
-static const uint32_t s_AiImprovedLevelExtraction[AI_IMPROVED_LEVEL_MAXIMUM + 1] = {100,125,150,200,250,300,400,600,900,1200,1600};
+/* ThJaNDoR (Jan's wish of 31.12.2026): AI extraction scaling by level - 7: x3, 8: x4, 9: x5, 10: x6 (+endless);
+   player stays normal on 9 & 10 (1..8 keep "ausgleich"). */
+static const uint32_t s_AiImprovedLevelExtraction[AI_IMPROVED_LEVEL_MAXIMUM + 1] = {
+    100, 110, 125, 150, 175, 200, 250, 300, 400, 500, 600};
 
 bool AiImproved_ExtractionScaled()
 {
@@ -11620,7 +11771,7 @@ static void AiImproved_DriveOutside(const AiImprovedOutsidePlace &place,int inde
   Q12 spotX = place.x;
   Q12 spotY = place.y;
   ModelDefinition *definition = AiImproved_RootDefinition(armyRuntime);
-  if (definition == nullptr || !ArmyFormation_GroupSpot(index % 37,definition,place.x,place.y,&spotX,&spotY)) {
+  if (definition == nullptr || !ArmyFormation_GroupSpot(index % 97,definition,place.x,place.y,&spotX,&spotY)) {
     spotX = place.x;
     spotY = place.y;
   }
@@ -12921,8 +13072,12 @@ bool AiImproved_TightBuildingFor(uint32_t ownerFactionIndex)
   return AiImproved_WallChainFor(ownerFactionIndex) && AiImproved_Settings().tightBuilding;
 }
 
-/* The armour in percent a positive impact of sourceFactionIndex on targetModelRuntime is divided by (levels 6 and 7:
-   the AI factions' armour against the player's weapons), 100 when the rule does not apply. No side effects. */
+/* The armour in percent a positive impact of sourceFactionIndex on targetModelRuntime is divided by
+   (ThJaNDoR 31.12.2026: separate unit/chassis, building and turret multipliers for levels 7..10).
+   Level 6: all 1.3x; Level 7: chassis 1x, buildings 2x, turrets 2x;
+   Level 8: chassis 1.5x, buildings 2.5x, turrets 3x;
+   Level 9 (+1): chassis 2.5x, buildings 3.5x, turrets 4x;
+   Level 10 (x2): chassis 5x, buildings 7x, turrets 8x. */
 static uint32_t AiImproved_ArmourPercentAgainst(FactionRuntimeIndex sourceFactionIndex,
                                                 const ModelRuntimeSlot *targetModelRuntime,int32_t impactValue)
 {
@@ -12930,8 +13085,8 @@ static uint32_t AiImproved_ArmourPercentAgainst(FactionRuntimeIndex sourceFactio
       !AiImproved_Module(AI_MODULE_ARMOUR)) {
     return 100;
   }
-  const uint32_t armorPercent = g_AiImprovedLevelParameters[AiImproved_Level()].armorPercent;
-  if (armorPercent <= 100) {
+  const uint32_t level = AiImproved_Level();
+  if (level < 6 || level > AI_IMPROVED_LEVEL_MAXIMUM) {
     return 100;
   }
   ArmyRuntimeSlot *owner = targetModelRuntime->ownerArmyRuntimeOrSavedOffset.armyRuntime;
@@ -12943,7 +13098,32 @@ static uint32_t AiImproved_ArmourPercentAgainst(FactionRuntimeIndex sourceFactio
       !AiImproved_IsPlayerFaction((int)sourceFactionIndex) || AiImproved_IsPlayerFaction(targetFactionIndex)) {
     return 100;
   }
-  return armorPercent;
+  const uint32_t assetId = static_cast<uint32_t>(owner->armyAssetId);
+  const ModelRuntimeSlot *rootModel = owner->modelRuntimeOrSavedOffset.modelRuntime;
+  const ModelDefinition *rootDef = rootModel != nullptr ? rootModel->definitionOrSavedId.runtimeDefinition
+                                                        : targetModelRuntime->definitionOrSavedId.runtimeDefinition;
+  const bool isBuilding = (assetId >= static_cast<uint32_t>(ARM_0300_BUILDING_MDL0301)) ||
+                          (rootDef != nullptr && rootDef->accelerationPerTick == 0);
+  const bool isTurret = isBuilding && (assetId == 340u || assetId == 345u || (assetId >= 350u && assetId <= 377u));
+
+  struct ArmourTriple { uint32_t unitPct; uint32_t buildingPct; uint32_t turretPct; };
+  static constexpr ArmourTriple s_ArmourTable[AI_IMPROVED_LEVEL_MAXIMUM + 1] = {
+      /*  0 */ {100, 100, 100},
+      /*  1 */ {100, 100, 100},
+      /*  2 */ {100, 100, 100},
+      /*  3 */ {100, 100, 100},
+      /*  4 */ {100, 100, 100},
+      /*  5 */ {100, 100, 100},
+      /*  6 */ {130, 130, 130},
+      /*  7 */ {100, 200, 200},
+      /*  8 */ {150, 250, 300},
+      /*  9 */ {250, 350, 400},
+      /* 10 */ {500, 700, 800},
+  };
+  const ArmourTriple &row = s_ArmourTable[level];
+  if (isTurret) return row.turretPct;
+  if (isBuilding) return row.buildingPct;
+  return row.unitPct;
 }
 
 int32_t AiImproved_ScaleDamageFromPlayer(FactionRuntimeIndex sourceFactionIndex,ModelRuntimeSlot *targetModelRuntime,

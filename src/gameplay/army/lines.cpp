@@ -710,14 +710,23 @@ void TravelDirection(ArmyRuntimeSlot *army,double *outX,double *outY)
   *outY = dy / length;
 }
 
-/* Is the straight way from the unit to the point open ground (terrain only)? Sampled every 0.4 fields. */
-bool StraightOpen(double ax,double ay,double bx,double by)
+/* Is the straight way from the unit to the point open ground (terrain + static buildings)? Sampled every 0.4 fields. */
+bool StraightOpen(double ax,double ay,double bx,double by,const ModelDefinition *definition)
 {
   const double length = Distance(ax,ay,bx,by);
   const int samples = (int)(length / (0.4 * Q)) + 1;
+  const bool checkBuildings = (definition != nullptr && (int)definition->footprintRadiusClass >= 0 &&
+                               (int)definition->terrainTraversalClass >= 0 && g_GridScratchPrimary != nullptr);
+  const uint8_t radClass = checkBuildings ? (uint8_t)definition->footprintRadiusClass : 0;
+  const uint8_t travClass = checkBuildings ? (uint8_t)definition->terrainTraversalClass : 0;
   for (int i = 1; i <= samples; i++) {
     const double t = (double)i / samples;
-    if (TerrainClosed(ax + (bx - ax) * t,ay + (by - ay) * t)) return false;
+    const double sx = ax + (bx - ax) * t;
+    const double sy = ay + (by - ay) * t;
+    if (TerrainClosed(sx,sy)) return false;
+    if (checkBuildings && GridScratch_TestProjectedCellMaskBands((Q12)sy,(Q12)sx,radClass,travClass)) {
+      return false;
+    }
   }
   return true;
 }
@@ -733,7 +742,9 @@ void StartLeg(ArmyMovementRuntime *movement,Q12 x,Q12 y)
   movement->movementStateFlags = movement->movementStateFlags & ~ARMY_MOVEMENT_ROUTE_POINT_REACHED;
   const Q12 unitX = (movement->modelNodeRuntime->worldTransform).translation.x;
   const Q12 unitY = (movement->modelNodeRuntime->worldTransform).translation.y;
-  if (StraightOpen(unitX,unitY,x,y)) {
+  ModelDefinition *def = (movement->entityRuntime != nullptr) ?
+                         (movement->entityRuntime->common).ownership.modelDefinition() : nullptr;
+  if (StraightOpen(unitX,unitY,x,y,def)) {
     (movement->fallbackPosition).worldXQ12 = x;
     (movement->fallbackPosition).worldYQ12 = y;
     movement->movementWorldXQ12 = x;
@@ -1702,12 +1713,13 @@ bool Lines_HasRoute(const ArmyRuntimeSlot *armyRuntime)
          s_units[(size_t)slot].model == (armyRuntime->modelRuntimeOrSavedOffset).modelRuntime;
 }
 
-/* The goal of a unit's move: the final target of its trip along the lines, else the target of its move. False when it
-   has no plain move (no move at all, or it follows a target). */
+/* The goal of a unit's move: the final target of its trip along the lines, else the target of its move.
+   ThJaNDoR fix: allow ARMY_MOVEMENT_TARGET_FOLLOWING for group attacks and player attack-clicks so
+   Lines_SameMarch ("kolonne") stays active while an army marches out of base! */
 static bool MarchGoal(const ArmyRuntimeSlot *army,Q12 *outX,Q12 *outY)
 {
   if (army == nullptr || army->modelNodeRuntime == nullptr || !Any(army->movementStateFlags & ARMY_MOVEMENT_ACTIVE) ||
-      Any(army->movementStateFlags & (ARMY_MOVEMENT_LOCKED | ARMY_MOVEMENT_TARGET_FOLLOWING))) {
+      Any(army->movementStateFlags & ARMY_MOVEMENT_LOCKED)) {
     return false;
   }
   if (Lines_HasRoute(army)) {
@@ -1715,6 +1727,10 @@ static bool MarchGoal(const ArmyRuntimeSlot *army,Q12 *outX,Q12 *outY)
     *outX = unit.finalX;
     *outY = unit.finalY;
     return true;
+  }
+  if (Any(army->movementStateFlags & ARMY_MOVEMENT_TARGET_FOLLOWING) &&
+      Any(army->movementStateFlags & ARMY_MOVEMENT_DIRECT)) {
+    return false;
   }
   const ArmyMovementRuntime *movement = reinterpret_cast<const ArmyMovementRuntime *>(army);
   *outX = movement->movementTargetWorldXQ12;

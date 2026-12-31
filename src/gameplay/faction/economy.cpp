@@ -11,6 +11,7 @@
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/gameplay/sandbox/sandbox.h>
 #include <thandor/gameplay/ai/improved.h>
+#include <thandor/ui/ingame/cheats_overlay.h>
 
 /* Module data. */
 
@@ -164,12 +165,9 @@ static void InGameFactionEconomy_CapStocksAtStorageLimits()
       factionRecord->tritiumCurrentQ4 = AI_IMPROVED_ENDLESS_STOCK_Q4;
       continue;
     }
-    if (factionRecord->xeniteStorageLimitQ4 < factionRecord->xeniteCurrentQ4) {
-      factionRecord->xeniteCurrentQ4 = factionRecord->xeniteStorageLimitQ4;
-    }
-    if (factionRecord->tritiumStorageLimitQ4 < factionRecord->tritiumCurrentQ4) {
-      factionRecord->tritiumCurrentQ4 = factionRecord->tritiumStorageLimitQ4;
-    }
+    InGameCheats_CapFactionStocks(factionIndex, &factionRecord->xeniteCurrentQ4,
+                                  factionRecord->xeniteStorageLimitQ4, &factionRecord->tritiumCurrentQ4,
+                                  factionRecord->tritiumStorageLimitQ4);
   }
 }
 
@@ -317,8 +315,9 @@ static void InGameFactionEconomy_AllocateFactionEnergy
   if ((int)factionRecord->energyGenerationCapacityQ4 < (int)supply) {
     supply = factionRecord->energyGenerationCapacityQ4;
   }
-  /* open-thandor: mod sandkasten "energie_unendlich", or AI level 9 for its factions: the supply covers every demand */
-  const bool endlessEnergy = Sandbox_InfiniteEnergy() || AiImproved_EndlessEnergy((int)factionIndex);
+  /* open-thandor: mod sandkasten "energie_unendlich", AI level 9, or in-game cheat: supply covers every demand */
+  const bool endlessEnergy = Sandbox_InfiniteEnergy() || AiImproved_EndlessEnergy((int)factionIndex) ||
+                             InGameCheats_InfiniteEnergy((int)factionIndex);
   if (endlessEnergy) {
     supply = Sandbox_EnergySupplyQ4();
   }

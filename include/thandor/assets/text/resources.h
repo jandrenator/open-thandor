@@ -331,6 +331,7 @@ static_assert(TEXT_ID_MISSION_OBJECTIVE_SHORT_BASE + TEXT_ID_MISSION_OBJECTIVE_S
 #define TEXT_ID_AI_SETTINGS_TITLE (TEXT_ID_AI_SETTINGS_BASE + 1) /* "KI & Mods" */
 #define TEXT_ID_AI_SETTINGS_MODS_BUTTON (TEXT_ID_AI_SETTINGS_BASE + 2) /* "Mods" (v18h, the options page) */
 #define TEXT_ID_AI_SETTINGS_GRAFIK_BUTTON (TEXT_ID_AI_SETTINGS_BASE + 3) /* "Grafik" (the options page, mod "grafik") */
+#define TEXT_ID_INGAME_CHEATS_BUTTON (TEXT_ID_AI_SETTINGS_BASE + 4) /* "Cheats" (in-game ESC menu) */
 static_assert(TEXT_ID_CUSTOM_MAPS_HINT_BASE + TEXT_ID_CUSTOM_MAPS_HINT_RESERVED <= TEXT_ID_AI_SETTINGS_BASE,
               "the custom maps hint texts end before the AI settings texts");
 

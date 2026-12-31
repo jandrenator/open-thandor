@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/faction/runtime.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Returns true when bit otherFactionIndex is clear in factionIndex's record capabilityFlags.
    The mask holds one bit per faction: GameData_ResetDefaults sets the faction's own bit and bit 0, and
@@ -38,7 +39,7 @@ FactionRelationState GameFactionRuntime_GetPackedStateNibble
 static void GameFactionRuntime_MoveImpactAlertAnchor(FactionAnchorCooldownTicks *cooldown,
           GraphicsWorldCoordinateQ12 *anchorY,GraphicsWorldCoordinateQ12 *anchorX,const ModelRuntimeSlot *ownershipRecord,
           WorldRuntimeContext *worldRuntime,InGameNotificationPriority priority,
-          InGameNotificationMovieId notificationMovieId)
+          InGameNotificationMovieId notificationMovieId,bool fromAircraft)
 {
   ModelRuntimeNode *hitModelNode;
   ArmyRuntimeSlot *owningArmy;
@@ -69,6 +70,21 @@ static void GameFactionRuntime_MoveImpactAlertAnchor(FactionAnchorCooldownTicks 
   if (notify) {
     owningArmy = ownershipRecord->ownerArmyRuntimeOrSavedOffset.armyRuntime;
     if (worldRuntime->activeFactionRuntimeIndex == owningArmy->factionIndex) {
+      if (fromAircraft) {
+        const uint32_t airCooldown = AiImproved_AirAlertCooldownTicks();
+        if (airCooldown == UINT32_MAX) {
+          return;
+        }
+        static uint32_t s_lastAirMovieTick = 0;
+        static bool s_hasAirMovieTick = false;
+        const uint32_t now = g_GameFactionRuntimeImage.tail.simulationTick;
+        if (airCooldown > 136u && s_hasAirMovieTick && now >= s_lastAirMovieTick &&
+            (now - s_lastAirMovieTick) < airCooldown) {
+          return;
+        }
+        s_lastAirMovieTick = now;
+        s_hasAirMovieTick = true;
+      }
       InGameNotificationQueue_InsertPriorityRecord
                 (FACTION_IMPACT_ANCHOR,0,(worldRuntime->motion).pitchAngle,(worldRuntime->motion).headingAngle,
                  hitModelNode->worldTransform.translation.y,hitModelNode->worldTransform.translation.x,priority,
@@ -77,16 +93,8 @@ static void GameFactionRuntime_MoveImpactAlertAnchor(FactionAnchorCooldownTicks 
   }
 }
 
-/* "Under attack" alert for the faction owning a hit army (called by ShotRuntime_ApplyArmyHitRelationAndNotifications
-   when a shot opens hostilities): moves the faction's primary or secondary alert anchor (chosen by the definition's
-   accelerationPerTick: zero = primary) to the hit model and restarts its 150-tick cooldown. The alert movie
-   300 / 301 is only queued when the cooldown had fallen below 50 and the hit is more than 12 world units from
-   the old anchor or the cooldown had run out, and only when the shown faction owns the hit model, so a sustained
-   attack does not repeat the alert.
-*/
-void GameFactionRuntime_UpdateImpactAlertAnchorAndNotify
-          (ModelRuntimeSlot *hitModelRuntime,WorldRuntimeContext *worldRuntime)
-
+void GameFactionRuntime_UpdateImpactAlertAnchorAndNotifyEx
+          (ModelRuntimeSlot *hitModelRuntime,WorldRuntimeContext *worldRuntime,bool fromAircraft)
 {
   /* the root model runtime of the hit model's army: [0] definition, [1] root model node, [2] owning army
      (with its factionIndex) */
@@ -100,12 +108,21 @@ void GameFactionRuntime_UpdateImpactAlertAnchorAndNotify
   ownerRecord = &g_GameFactionRuntimeImage.records[ownerFactionIndex];
   if (ownershipRecord->definitionOrSavedId.runtimeDefinition->accelerationPerTick == 0) {
     GameFactionRuntime_MoveImpactAlertAnchor(&ownerRecord->primaryAnchorCooldown,&ownerRecord->primaryAnchorYQ12,
-                                             &ownerRecord->primaryAnchorXQ12,ownershipRecord,worldRuntime,8,300);
+                                             &ownerRecord->primaryAnchorXQ12,ownershipRecord,worldRuntime,8,300,
+                                             fromAircraft);
   }
   else {
     GameFactionRuntime_MoveImpactAlertAnchor(&ownerRecord->anchorCooldown0,&ownerRecord->secondaryAnchorYQ12,
-                                             &ownerRecord->secondaryAnchorXQ12,ownershipRecord,worldRuntime,7,301);
+                                             &ownerRecord->secondaryAnchorXQ12,ownershipRecord,worldRuntime,7,301,
+                                             fromAircraft);
   }
+}
+
+void GameFactionRuntime_UpdateImpactAlertAnchorAndNotify
+          (ModelRuntimeSlot *hitModelRuntime,WorldRuntimeContext *worldRuntime)
+
+{
+  GameFactionRuntime_UpdateImpactAlertAnchorAndNotifyEx(hitModelRuntime,worldRuntime,false);
 }
 
 /* Recomputes one faction's statistics for the score / results screens: explored terrain percent, unlocked

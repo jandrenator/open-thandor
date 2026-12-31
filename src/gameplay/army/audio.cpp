@@ -7,6 +7,7 @@
 
 #include <thandor/gameplay/army/audio.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* Feeds the world sound slot soundSlotIndex (0 = none; out of range or no slot table = none) with the position of
    modelNode, using the positioned-sound distance and gain of definition, when TerrainGrid_TestProjectedCellMaskBits01
@@ -275,6 +276,19 @@ void ArmyRuntime_TryPlayMappedTerrainSoundAtWorldPoint(FactionRuntimeIndex facti
       ((FieldGridCell_OccupancyByte(&fieldGrid->cells[(int32_t)(gridWidthCells * cellRow + cellColumn)],activeFactionIndex) &
         ARMY_DEPTH_BIN_STRUCTURE_BIT) != 0) &&
       (16 < g_GameFactionRuntimeImage.records[activeFactionIndex].relationTransitionTick)) {
+    const uint32_t cooldownTicks = AiImproved_AirAlertCooldownTicks();
+    if (cooldownTicks == UINT32_MAX) {
+      return;
+    }
+    static uint32_t s_lastAirSirenTick = 0;
+    static bool s_hasAirSirenTick = false;
+    const uint32_t now = g_GameFactionRuntimeImage.tail.simulationTick;
+    if (cooldownTicks > 136u && s_hasAirSirenTick && now >= s_lastAirSirenTick &&
+        (now - s_lastAirSirenTick) < cooldownTicks) {
+      return;
+    }
+    s_lastAirSirenTick = now;
+    s_hasAirSirenTick = true;
     g_GameFactionRuntimeImage.records[activeFactionIndex].relationTransitionTick = 0;
     g_SoundPlayOneShot(g_SoundEffectsGainQ15,g_SoundEffectsGainQ15,*voiceSetRef,nullptr);
   }

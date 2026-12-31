@@ -988,8 +988,27 @@ void ShotRuntime_ApplyArmyHitRelationAndNotifications(ModelRuntimeSlot *targetMo
                g_GameFactionRuntimeImage.tail.simulationTick;
           g_GameFactionRuntimeImage.records[targetFactionIndex].relationStateTicks[shooterFactionIndex] =
                currentTick;
-          GameFactionRuntime_UpdateImpactAlertAnchorAndNotify
-                    (targetModelRuntime,&inGameRoot->worldRuntime);
+          bool fromAircraft = false;
+          if (shooterArmy->modelRuntimeOrSavedOffset.modelRuntime != nullptr &&
+              shooterArmy->modelRuntimeOrSavedOffset.modelRuntime->definitionOrSavedId.runtimeDefinition != nullptr &&
+              shooterArmy->modelRuntimeOrSavedOffset.modelRuntime->definitionOrSavedId.runtimeDefinition->runtimeClassId ==
+                  MODEL_RUNTIME_CLASS_21_AIRCRAFT) {
+            fromAircraft = true;
+          }
+          else {
+            const uint32_t shooterAsset = static_cast<uint32_t>(shooterArmy->armyAssetId);
+            if (shooterAsset >= 240u && shooterAsset <= 249u) {
+              fromAircraft = true;
+            }
+            else if (shotRuntime->definitionOrSavedId.definition != nullptr) {
+              const uint32_t shotBase = static_cast<uint32_t>(shotRuntime->definitionOrSavedId.definition->definitionId) % 1000u;
+              if (shotBase == 1u || shotBase == 5u || shotBase == 7u || shotBase == 8u) {
+                fromAircraft = true;
+              }
+            }
+          }
+          GameFactionRuntime_UpdateImpactAlertAnchorAndNotifyEx
+                    (targetModelRuntime,&inGameRoot->worldRuntime,fromAircraft);
           /* open-thandor: a human hit on an AI building ends that AI's grace period */
           AiImproved_OnHostileHit(targetModelRuntime,shooterArmy);
         }

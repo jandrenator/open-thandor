@@ -22,6 +22,9 @@ FactionRelationState GameFactionRuntime_GetPackedStateNibble
 void GameFactionRuntime_UpdateImpactAlertAnchorAndNotify
           (ModelRuntimeSlot *hitModelRuntime,WorldRuntimeContext *worldRuntime);
 
+void GameFactionRuntime_UpdateImpactAlertAnchorAndNotifyEx
+          (ModelRuntimeSlot *hitModelRuntime,WorldRuntimeContext *worldRuntime,bool fromAircraft);
+
 void GameFactionRuntime_RecomputeProgressAndScoreMetrics
           (FactionRuntimeIndex factionIndex,WorldRuntimeContext *worldRuntime);
 

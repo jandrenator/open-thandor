@@ -297,6 +297,11 @@ void AiUnitGroup_AssignCollectedEntitiesToBestTarget()
   /* the group is strong enough: pick the target */
   const FactionRuntimeIndex groupFactionIndex = collectedArmies[0]->factionIndex;
   if (AiImproved_IsActive()) {
+    /* ThJaNDoR: wait until all waves of the previous attack sequence have departed AND the per-level pause elapsed */
+    if (AiImproved_GroupAttackPaused(groupFactionIndex)) {
+      AiImproved_PositionIdleDefenders(collectedArmies,collectedCount - homeAdded);
+      return;
+    }
     /* Improved AI: defence mode. A scouted hostile army about to overrun the base keeps the units at home. */
     if (AiImproved_DefenceMode(groupFactionIndex)) {
       AiImproved_PositionIdleDefenders(collectedArmies,collectedCount - homeAdded);
@@ -439,9 +444,13 @@ send_group:
   const int splitRouteCount = AiImproved_SplitRoutesActive() ?
        AiImproved_PlanSplitRoutes(groupFactionIndex,collectedArmies,collectedCount,bestTargetModelRuntime,splitRoutes) :
        0;
+  uint32_t maxWaveDelay = 0;
   for (collectedIndex = 0; collectedIndex < collectedCount; collectedIndex++) {
     collectedArmy = collectedArmies[collectedIndex];
     const uint32_t waveDelay = AiImproved_IsActive() ? AiImproved_AttackWaveDelay(collectedIndex,collectedCount) : 0;
+    if (waveDelay > maxWaveDelay) {
+      maxWaveDelay = waveDelay;
+    }
     const int splitRoute = splitRouteCount > 0 ? (int)(collectedIndex % (uint32_t)(splitRouteCount + 1)) : 0;
     if (splitRoute > 0 &&
         AiImproved_QueueGroupOrderVia(collectedArmy,targetRuntime,bestTargetModelRuntime,waveDelay,
@@ -481,7 +490,7 @@ send_group:
     collectedArmy->commandGeneration = assignedCommandGeneration;
   }
   if (AiImproved_AnyActive()) {
-    AiImproved_OnGroupAttack(groupFactionIndex,collectedArmies,collectedCount,bestTargetModelRuntime);
+    AiImproved_OnGroupAttack(groupFactionIndex,collectedArmies,collectedCount,bestTargetModelRuntime,maxWaveDelay);
   }
 }
 

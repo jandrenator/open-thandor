@@ -12,7 +12,9 @@
 #include <thandor/gameplay/ai/map_sites.h>
 #include <thandor/gameplay/army/lines.h>
 #include <thandor/world/pathing/own_search.h>
+#include <thandor/world/runtime/spatial_grid.h>
 #include <thandor/gameplay/army/drive_own.h>
+#include <vector>
 #include <thandor/gameplay/army/lookahead.h>
 #include <thandor/gameplay/army/avoid.h>
 #include <thandor/gameplay/army/wall_gate.h>
@@ -177,6 +179,33 @@ static bool ArmyEvade_IsMovableVehicle(ArmyRuntimeSlot *armyRuntime,ModelRuntime
 /* Is the world point free for a unit of this definition? Asks the scratch grid, which carries the map edge, the
    terrain classes and the clearance rings of every model. The asking unit's own rings are lifted by the caller,
    so it does not block its own step. */
+static bool ArmyEvade_OccupiedByOtherMobile(const ModelRuntimeSlot *selfModel,int selfRadiusQ12,
+                                            Q12 worldXQ12,Q12 worldYQ12,const WorldRuntimeContext *worldRuntime)
+{
+  if (selfRadiusQ12 <= 0 || worldRuntime == nullptr || !thandor::SpatialGrid_IsActiveFor(worldRuntime)) {
+    return false;
+  }
+  static std::vector<thandor::SpatialModelCandidate> s_evadeCandidates;
+  const Q12 reach = (Q12)selfRadiusQ12 + thandor::SpatialGrid_MaxFootprintRadiusQ12();
+  thandor::SpatialGrid_QueryBox(worldXQ12 - reach,worldXQ12 + reach,worldYQ12 - reach,worldYQ12 + reach,
+                                s_evadeCandidates,false);
+  for (const thandor::SpatialModelCandidate &cand : s_evadeCandidates) {
+    ModelRuntimeNode *candNode = ModelView_Cast<ModelRuntimeNode>(cand.node);
+    if (candNode == nullptr) continue;
+    ModelRuntimeSlot *other = (candNode->runtimePayload).modelRuntime;
+    if (other == nullptr || other == selfModel || other->health == 0) continue;
+    const ModelDefinition *otherDef = other->definitionOrSavedId.runtimeDefinition;
+    if (otherDef == nullptr || otherDef->accelerationPerTick == 0 || otherDef->footprintRadius == 0) continue;
+    const int64_t dx = (int64_t)(candNode->worldTransform).translation.x - worldXQ12;
+    const int64_t dy = (int64_t)(candNode->worldTransform).translation.y - worldYQ12;
+    const int64_t touch = (int64_t)selfRadiusQ12 + (int64_t)otherDef->footprintRadius;
+    if (dx * dx + dy * dy < touch * touch) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static bool ArmyEvade_CanStandAt(ModelDefinition *modelDefinition,Q12 worldXQ12,Q12 worldYQ12)
 {
   return !GridScratch_TestProjectedCellMaskBands
@@ -410,6 +439,7 @@ static void ArmyEvade_StepAside(const ArmyEvadeRequest *request,WorldRuntimeCont
         const Q12 worldX = standingWorldX + offset.cosValue;
         const Q12 worldY = standingWorldY + offset.sinValue;
         if (ArmyEvade_CanStandAt(blockerDefinition,worldX,worldY) &&
+            !ArmyEvade_OccupiedByOtherMobile(blockerModelRuntime,blockerRadius,worldX,worldY,worldRuntime) &&
             !(outsideDoors && ArmyEvade_InFactoryDoor(blockerFaction,worldX,worldY,blockerRadius))) {
           candidateWorldX = worldX;
           candidateWorldY = worldY;

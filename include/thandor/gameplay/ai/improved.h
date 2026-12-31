@@ -1091,9 +1091,20 @@ bool AiImproved_QueueGroupOrder(ArmyRuntimeSlot *armyRuntime,GameEntityRuntime *
                                 ModelRuntimeSlot *targetModelRuntime,uint32_t delayTicks);
 
 /* A group attack was sent (for the log and the attack bookkeeping; the units' "standing still" clocks restart,
-   since they waited in the base until now). */
+   since they waited in the base until now). maxWaveDelayTicks is the delay until the final wave leaves. */
 void AiImproved_OnGroupAttack(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot **collectedArmies,uint32_t unitCount,
-                              ModelRuntimeSlot *targetModelRuntime);
+                              ModelRuntimeSlot *targetModelRuntime,uint32_t maxWaveDelayTicks = 0);
+
+/* True while the faction's previous attack wave sequence is still launching or its per-level post-wave pause
+   has not elapsed yet. */
+bool AiImproved_GroupAttackPaused(FactionRuntimeIndex factionIndex);
+uint32_t AiImproved_AttackPauseTicks();
+
+/* Cooldown in simulation ticks (20 TPS) for air-raid siren and aircraft bomb-impact alerts; UINT32_MAX = muted. */
+uint32_t AiImproved_AirAlertCooldownTicks();
+
+/* True when the shared static Flow Field for large armies (>6 units) is enabled. */
+bool AiImproved_FlowFieldActive();
 
 /* Improved AI: a deposit that no building of the faction can ever reach (not placeable now and beyond the reach of
    the storage chain) is only opened by the pioneer vehicle, whose base carries its own building area. While such a

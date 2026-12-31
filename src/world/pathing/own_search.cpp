@@ -6,6 +6,7 @@
  */
 
 #include <thandor/world/pathing/own_search.h>
+#include <thandor/world/pathing/flow_field.h>
 #include <thandor/world/pathing/own_search_core.h>
 #include <thandor/world/pathing/path_cost.h>
 #include <thandor/world/pathing/grid.h>
@@ -83,7 +84,7 @@ struct ClosedWallMap {
   uint32_t used = 0;
 };
 /* movers of a few sizes and factions take turns: the maps of the last ones are kept */
-ClosedWallMap s_closedWallMaps[6];
+ClosedWallMap s_closedWallMaps[16];
 std::vector<ClosedWall> s_closedWalls;
 uint32_t s_closedWallUse = 0;
 const uint8_t *s_closedWallCells = nullptr;
@@ -283,11 +284,13 @@ const uint8_t *OwnSearch_ClosedWalls()
 void OwnSearch_TerrainChanged()
 {
   s_generation++;
+  FlowField_StaticObstaclesChanged();
 }
 
 void OwnSearch_OnSessionStart()
 {
   s_generation++;
+  FlowField_OnSessionStart();
   for (RegionCache &cache : s_regions) {
     cache.valid = false;
     cache.labels.clear();
