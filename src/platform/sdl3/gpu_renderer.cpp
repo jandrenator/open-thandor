@@ -249,6 +249,7 @@ struct AtlasSlot {
   uint16_t y;
   uint32_t contentHash;
   uint32_t validatedScene; /* scene serial of the last hash check */
+  uint32_t wholeHash;      /* of the whole image (contentHash samples large ones) */
 };
 
 /* A shelf of the atlas: textures of one height side by side. */
@@ -1064,27 +1065,34 @@ bool AtlasSlotOfTexture(const GraphicsTextureSetEntry *entry, AtlasVariant varia
   const size_t texelBytes = (key.palette != nullptr) ? texelCount : texelCount * 4;
   const bool isDynamicShadow = (g_GraphicsShadingGeneratedAsset != nullptr) &&
                                (asset == reinterpret_cast<const uint8_t *>(g_GraphicsShadingGeneratedAsset));
+  auto wholeHash = [&]() {
+    uint32_t whole = HashBytes(key.texels, texelBytes, 0);
+    return (key.palette != nullptr) ? HashBytes(key.palette, GFX_PALETTE_BANK_SIZE, whole) : whole;
+  };
+  /* 3D textures rarely change in place: head, middle, tail and the whole palette every scene, the whole image only
+     every 16th scene (spread over the scenes by the slot's place), so a change the samples miss still shows up. */
+  const bool sampled = !isDynamicShadow && texelBytes > 512u;
   uint32_t hash = 0;
-  if (isDynamicShadow || texelBytes <= 512u) {
-    hash = HashBytes(key.texels, texelBytes, 0);
-    if (key.palette != nullptr) {
-      hash = HashBytes(key.palette, GFX_PALETTE_BANK_SIZE, hash);
-    }
+  if (!sampled) {
+    hash = wholeHash();
   }
   else {
-    /* Static 3D GFX assets are immutable during a session; sample head/mid/tail + palette so a reused arena
-       address on map switch still invalidates cleanly without hashing 2-6 MiB every single frame. */
     hash = HashBytes(key.texels, 64u, static_cast<uint32_t>(texelBytes));
     hash = HashBytes(key.texels + (texelBytes >> 1), 64u, hash);
     hash = HashBytes(key.texels + texelBytes - 64u, 64u, hash);
     if (key.palette != nullptr) {
-      hash = HashBytes(key.palette, 64u, hash);
-      hash = HashBytes(key.palette + GFX_PALETTE_BANK_SIZE - 64u, 64u, hash);
+      hash = HashBytes(key.palette, GFX_PALETTE_BANK_SIZE, hash);
     }
   }
   if (found != s_gpu.atlasSlots.end()) {
     found->second.validatedScene = s_gpu.sceneSerial;
-    if (found->second.contentHash != hash) {
+    bool changed = found->second.contentHash != hash;
+    if (sampled && (changed || ((s_gpu.sceneSerial + found->second.x / 32u + found->second.y / 32u) & 15u) == 0u)) {
+      const uint32_t whole = wholeHash();
+      changed = changed || found->second.wholeHash != whole;
+      found->second.wholeHash = whole;
+    }
+    if (changed) {
       found->second.contentHash = hash;
       convert(found->second.x, found->second.y);
     }
@@ -1099,7 +1107,7 @@ bool AtlasSlotOfTexture(const GraphicsTextureSetEntry *entry, AtlasVariant varia
       return false;
     }
   }
-  AtlasSlot slot{static_cast<uint16_t>(x), static_cast<uint16_t>(y), hash, s_gpu.sceneSerial};
+  AtlasSlot slot{static_cast<uint16_t>(x), static_cast<uint16_t>(y), hash, s_gpu.sceneSerial, sampled ? wholeHash() : hash};
   s_gpu.atlasSlots.emplace(key, slot);
   convert(x, y);
   outSlot = slot;

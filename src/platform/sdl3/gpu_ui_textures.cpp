@@ -575,22 +575,11 @@ bool GpuUiTextures_Lookup(const GraphicsTextureSourceAsset *asset, uint32_t subr
     return true;
   }
   const size_t texelBytes = static_cast<size_t>(width) * height * ((palette != nullptr) ? 1 : 4);
-  uint32_t hash = 0;
-  if (texelBytes <= 512u) {
-    hash = HashBytes(texels, texelBytes, width * 0x10001u ^ height);
-    if (palette != nullptr) {
-      hash = HashBytes(palette, GFX_PALETTE_BANK_SIZE, hash);
-    }
-  }
-  else {
-    /* Large static UI/HD-font assets: fingerprint head/mid/tail + palette (evicted on free via GpuUiTextures_Evict). */
-    hash = HashBytes(texels, 64u, (width * 0x10001u ^ height) ^ static_cast<uint32_t>(texelBytes));
-    hash = HashBytes(texels + (texelBytes >> 1), 64u, hash);
-    hash = HashBytes(texels + texelBytes - 64u, 64u, hash);
-    if (palette != nullptr) {
-      hash = HashBytes(palette, 64u, hash);
-      hash = HashBytes(palette + GFX_PALETTE_BANK_SIZE - 64u, 64u, hash);
-    }
+  /* The whole image, not samples of it: movie frames, the minimap and other images change in place and may keep the
+     same first, middle and last bytes (31.12.2026: sampled, the intro movies and the company logos stayed black). */
+  uint32_t hash = HashBytes(texels, texelBytes, width * 0x10001u ^ height);
+  if (palette != nullptr) {
+    hash = HashBytes(palette, GFX_PALETTE_BANK_SIZE, hash);
   }
   if (found != s_ui.entries.end()) {
     Entry &cached = found->second;
