@@ -257,6 +257,7 @@ add_executable(thandor WIN32
     src/ui/frontend/campaign_factions.cpp
     src/ui/frontend/faction_setup.cpp
     src/ui/frontend/key_bindings_page.cpp
+    src/ui/frontend/ai_compendium_panel.cpp
     src/ui/frontend/ai_settings_panel.cpp
     src/ui/frontend/language_choice.cpp
     src/ui/frontend/lifecycle.cpp
@@ -289,6 +290,7 @@ add_executable(thandor WIN32
     src/ui/ingame/hud.cpp
     src/ui/ingame/key_bindings_overlay.cpp
     src/ui/ingame/cheats_overlay.cpp
+    src/ui/ingame/damage_calc_overlay.cpp
     src/ui/ingame/key_commands.cpp
     src/ui/ingame/layout.cpp
     src/ui/ingame/minimap_texture.cpp

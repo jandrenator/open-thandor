@@ -66,22 +66,36 @@ bool Touches(int64_t deltaX,int64_t deltaY,int64_t reach)
 
 } // namespace
 
+static uint32_t s_wallTicks = 0;
+static uint32_t s_lastWallQueriedTick = 0;
+static bool s_wallBucketsCleared = false;
+
 void WallGate_OnSessionStart()
 {
   s_units.clear();
   s_memory.clear();
+  s_wallTicks = 0;
+  s_lastWallQueriedTick = 0;
+  s_wallBucketsCleared = false;
 }
 
 void WallGate_OnSimulationStep(uint32_t stepTicks)
 {
+  s_wallTicks += (stepTicks != 0 ? stepTicks : 1u);
   s_units.clear();
   s_unitNext.clear();
   s_maxUnitRadius = 0;
-  std::fill_n(s_bucketHead, kWallBuckets, 0xFFFFFFFFu);
   if (!AiImproved_WallPassageActive() || g_ArmyRuntimeSlots == nullptr) {
     s_memory.clear();
     return;
   }
+  /* Skip scanning all 1024 army slots and zeroing 1024 buckets on maps with no walls!
+     Once any wall calls WallGate_Wanted(), the snapshot builds every tick while walls remain active. */
+  if (s_lastWallQueriedTick == 0 || (uint32_t)(s_wallTicks - s_lastWallQueriedTick) > 16u) {
+    return;
+  }
+  std::fill_n(s_bucketHead, kWallBuckets, 0xFFFFFFFFu);
+  s_wallBucketsCleared = true;
   if (s_memory.size() != (size_t)ARMY_RUNTIME_SLOT_COUNT) {
     s_memory.assign(ARMY_RUNTIME_SLOT_COUNT,Memory());
   }
@@ -125,7 +139,11 @@ void WallGate_OnSimulationStep(uint32_t stepTicks)
 
 bool WallGate_Wanted(ModelRuntimeSlot *wallModel)
 {
-  if (s_units.empty() || !AiImproved_WallPassageActive()) {
+  if (!AiImproved_WallPassageActive()) {
+    return false;
+  }
+  s_lastWallQueriedTick = (s_wallTicks != 0) ? s_wallTicks : 1u;
+  if (s_units.empty()) {
     return false;
   }
   const ModelRuntimeVerticalDeploymentView *wall = ModelView_Cast<ModelRuntimeVerticalDeploymentView>(wallModel);

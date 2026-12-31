@@ -53,7 +53,8 @@ Datei mods\jdnr.ini. Ohne die Datei gibt es die Mod nicht. Ab Werk an.
 -----------------
 Gespeichert in thandor.ini, Abschnitt [ki]. Nur in der eigenen Ausgabe (nicht in den Mods von GitHub).
   Stufe der KI:
-  Im Spiel stellst du sie mit dem Regler "Computergegner" in der Missionsbeschreibung ein.
+  Im Spiel stellst du sie unter Optionen -> Jdnr -> Computergegner ein. In der Missionsbeschreibung stehen
+  seit 31.12.2026 zwei andere Regler: ki_aggressivitaet (50 bis 200 %) und spieler_foerderung (50 bis 250 %).
     0 = Draugr (hirnloser Untoter): Original-KI, wie im Originalspiel.
     1 = Warg (wilder Wolf, noch unkoordiniert): Original-KI mit 20 Minuten Schonfrist, dazu Flughafen mit 2 Flugzeugen,
         2 Laserspulen und mehr Forschung. Achtung: schon ab Stufe 1 baut die KI nach den neuen
@@ -134,6 +135,36 @@ Gespeichert in thandor.ini, Abschnitt [ki]. Nur in der eigenen Ausgabe (nicht in
   Hinweis: Die festen Zahlen der KI (aus KI.DAT, z. B. wie wichtig ihr eine Xenitmine ist) stehen in
   der Datei ki-werte.ini daneben. Ab Stufe 1 gelten die Werte, die dort eingetragen sind; Stufe 0 und
   Netzwerkspiele benutzen immer die Originalwerte.
+
+  Gruppe "KI-Verhalten je Partei"   [gruppe_verhalten, ab Werk an]
+    Wie jede Partei ab Stufe 2 baut, forscht und angreift (unabhaengig von der Schwierigkeit).
+
+    Partei 1: Ares (Blau)   [verhalten_1: ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall, ab Werk ausgewogen]
+      KI-Verhalten fuer Ares (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe; auf der Seite Partei auswaehlen
+      auch direkt vor dem Start umschaltbar): ausgewogen, versorgungsjaeger (Kraftwerke/Pumpen/Minen/Silos/HQ),
+      festungsbauer, blitzkrieg, wirtschaft, himmelsherr (Flugzeuge), belagerer (Artillerie), panzer, walker,
+      gleiter oder zufall.
+
+    Partei 2: Thoraner (Gruen)   [verhalten_2: ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall, ab Werk ausgewogen]
+      KI-Verhalten fuer die Thoraner (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe).
+
+    Partei 3: Devoken (Rot)   [verhalten_3: ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall, ab Werk ausgewogen]
+      KI-Verhalten fuer die Devoken (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe).
+
+    Partei 4: Ilurer (Gelb)   [verhalten_4: ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall, ab Werk ausgewogen]
+      KI-Verhalten fuer die Ilurer (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe).
+
+    Partei 5: Albor (Orange)   [verhalten_5: ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall, ab Werk ausgewogen]
+      KI-Verhalten fuer die Albor (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe).
+
+    Partei 6: Urdoner (Tuerkis)   [verhalten_6: ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall, ab Werk ausgewogen]
+      KI-Verhalten fuer die Urdoner (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe).
+
+    Partei 7: Alderaden (Lila)   [verhalten_7: ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall, ab Werk ausgewogen]
+      KI-Verhalten fuer die Alderaden (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe).
+
+    Partei 8: Golrathen (Grau)   [verhalten_8: ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall, ab Werk ausgewogen]
+      KI-Verhalten fuer die Golrathen (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe).
 
   Gruppe "Angriff"   [gruppe_angriff, ab Werk an]
     Wie die KI angreift und auf dich reagiert.
@@ -274,12 +305,13 @@ Gespeichert in thandor.ini, Abschnitt [ki]. Nur in der eigenen Ausgabe (nicht in
       Mauerreihen an den Zugaengen der Basis (aus der Kartendatei)
 
     Tuerme erneuern   [tuerme_erneuern, ab Werk an]
-      Veraltete Tuerme im Frieden abreissen und besser neu bauen
+      Veraltete schwache Tuerme ab Stufe 2 zuegig durch staerkere ersetzen (Flakgeschuetz und ThermoRaketen bleiben
+      als Luftabwehr geschuetzt).
 
     Auf die Energie achten   [energie, ab Werk an]
       Energie: reicht die Energie nicht und kann kein Kraftwerk dazukommen (kein Platz, kein Tritium), baut
-      die KI keine weitere Fabrik, kein Labor und keinen Flughafen. Bei Energiemangel reisst sie ein Labor ab,
-      in dem nichts mehr zu erforschen ist, und baut ein solches Labor nicht neu. Ab Stufe 1.
+      die KI keine weitere Fabrik, kein Labor und keinen Flughafen. Ab Stufe 2 reisst die KI fertig erforschte
+      Labore auch ohne Energiemangel ab (inkl. Start-Labore auf Stufe 9 und 10), um Strom und Bauplatz zu sparen.
 
     Sammelplatz freihalten   [sammelplatz, ab Werk an]
       Sammelplatz: sobald die schwere Fabrik steht (spaetestens nach 30 Minuten), bleibt ein runder Platz

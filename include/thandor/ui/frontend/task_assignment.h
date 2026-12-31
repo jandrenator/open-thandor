@@ -16,6 +16,8 @@ void FrontendTaskAssignmentPage_Initialize(FrontendTaskAssignmentPageInitView *f
 
 void FrontendTaskAssignmentPage_RefreshFactionAndPlayerControls(UiRootNode *taskAssignmentRoot);
 
+void FrontendTaskAssignmentPage_RefreshBehaviourControls(FrontendUiImage *ui);
+
 extern FrontendTaskAssignmentControlOffsetTables g_FrontendTaskAssignmentControlOffsets;
 
 #endif /* THANDOR_UI_FRONTEND_TASK_ASSIGNMENT_H */

@@ -1029,10 +1029,17 @@ bool GoesHomeForRepair(const ArmyRuntimeSlot *army)
 
 void UpdateSections()
 {
+  if (s_sections.empty()) {
+    return;
+  }
   const bool repairFirst = AiImproved_RepairFirstActive();
   static std::vector<std::vector<Occupant>> occupants;
   static std::vector<Approach> approaching;
-  occupants.assign(s_sections.size(),std::vector<Occupant>());
+  /* Keep inner vector capacities across ticks so UpdateSections does zero heap allocations per tick! */
+  occupants.resize(s_sections.size());
+  for (auto &vec : occupants) {
+    vec.clear();
+  }
   approaching.clear();
   for (int slot = 0; slot < ARMY_RUNTIME_SLOT_COUNT; slot++) {
     ArmyRuntimeSlot *army = &g_ArmyRuntimeSlots[slot];

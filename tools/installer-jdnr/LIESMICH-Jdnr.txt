@@ -38,7 +38,11 @@ Startmenue -> ThJaNDoR, das Desktop-Symbol oder ThJaNDoR.exe im Spielordner.
 Alle Schalter: im Spiel Optionen > Jdnr, erklaert in Jdnr-Erklaerungen.txt.
 Grafik: Optionen > Grafik, alle Grafikverbesserungen einzeln an oder aus (ab dem naechsten Spiel).
 Cheats: im Einzelspiel mit ESC das Menue oeffnen, Knopf Cheats (Rohstoffe, Energie, Schnellbau,
-Forschung, Karte aufdecken, Schonfrist beenden). Speichern geht weiter.
+Forschung, Karte aufdecken, Schonfrist beenden). Speichern geht weiter. Auf Stufe 10 gesperrt.
+Kampfrechner: im Spiel ESC, Knopf Kampfrechner. Oder ohne Spiel: Thandor-Kampfrechner.html.
+KI-Nachschlagewerk: im Hauptmenue auf die mittlere Tuer rechts neben der Glaskabine klicken.
+Stufe der Computergegner: Optionen > Jdnr > Computergegner. Verhalten je Partei (ab Stufe 2): Seite
+"Partei auswaehlen", Spalte Verhalten. In der Missionsbeschreibung: Regler KI-Aggressivitaet und Eigene Foerderung.
 Liegen ThJaNDoR.exe und thandor.exe im selben Ordner, teilen sie sich
 thandor.ini und die Spielstaende.
 

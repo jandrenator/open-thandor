@@ -18,6 +18,10 @@ struct WorldRuntimeContext;
 /* ki.ini "astar": the cost field with A* (same arguments as GridPathCost_PropagateWeightedHexNeighbors) */
 bool OwnSearch_AStarActive();
 void OwnSearch_Propagate(GridScratchCell *originCell,int targetRow,int targetColumn);
+/* Sparse O(touched) reset before OwnSearch_Propagate when the scratch grid was last modified only by A*. */
+void OwnSearch_ResetForAStar();
+void OwnSearch_MarkGridClean();
+void OwnSearch_InvalidateCleanGrid();
 
 /* ki.ini "regionen": when the target cell lies in another area of ground than the mover (terrain only, for the
    terrain bits in blockingMask), *ioRow/*ioColumn become the nearest cell of the mover's area and true is returned. */
@@ -37,6 +41,7 @@ const uint8_t *OwnSearch_ClosedWalls();
 /* the terrain bits of the scratch grid were built again (scratch_grid.cpp): the areas are counted anew when next
    needed */
 void OwnSearch_TerrainChanged();
+uint32_t OwnSearch_TerrainGeneration();
 void OwnSearch_OnSessionStart();
 
 #endif

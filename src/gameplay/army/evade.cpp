@@ -39,6 +39,8 @@ static int s_ArmyEvadeRequestCount = 0;
 
 /* Game ticks since the start of the level, the same clock the improved AI uses. */
 static uint32_t s_ArmyEvadeTicks = 0;
+static uint32_t s_ArmyEvadeDetailLogs = 0;
+static constexpr uint32_t ARMY_EVADE_DETAIL_LOG_CAP = 80;
 
 /* What the module remembers about a unit others keep running into. Only units that are actually bumped into are
    written here, so this costs nothing while nothing is jammed. */
@@ -520,16 +522,19 @@ static void ArmyEvade_StepAside(const ArmyEvadeRequest *request,WorldRuntimeCont
   if (door) {
     Lines_NoteDoorStep(blockerArmy);
   }
-  char forAlly[40] = "";
-  if (request->blockedFactionIndex != (int)blockerArmy->factionIndex) {
-    snprintf(forAlly,sizeof(forAlly)," fuer Partei %d%s",request->blockedFactionIndex,
-             ArmyEvade_HasOwnOrder(blockerArmy) ? " (trotz eigenem Befehl)" : "");
+  if (s_ArmyEvadeDetailLogs < ARMY_EVADE_DETAIL_LOG_CAP) {
+    s_ArmyEvadeDetailLogs++;
+    char forAlly[40] = "";
+    if (request->blockedFactionIndex != (int)blockerArmy->factionIndex) {
+      snprintf(forAlly,sizeof(forAlly)," fuer Partei %d%s",request->blockedFactionIndex,
+               ArmyEvade_HasOwnOrder(blockerArmy) ? " (trotz eigenem Befehl)" : "");
+    }
+    AiImproved_Log("Ausweichen: Partei %d macht Platz%s, Einheit %d (ARM %u, KI-Zustand %u) %s%s von %d/%d nach %d/%d",
+                   (int)blockerArmy->factionIndex,forAlly,slotIndex,(unsigned)blockerArmy->armyAssetId,
+                   (unsigned)blockerArmy->aiUnitState,standing ? "stand" : "steckte fest",
+                   door ? " vor einem Fabriktor" : "",standingWorldX >> 12,standingWorldY >> 12,candidateWorldX >> 12,
+                   candidateWorldY >> 12);
   }
-  AiImproved_Log("Ausweichen: Partei %d macht Platz%s, Einheit %d (ARM %u, KI-Zustand %u) %s%s von %d/%d nach %d/%d",
-                 (int)blockerArmy->factionIndex,forAlly,slotIndex,(unsigned)blockerArmy->armyAssetId,
-                 (unsigned)blockerArmy->aiUnitState,standing ? "stand" : "steckte fest",
-                 door ? " vor einem Fabriktor" : "",standingWorldX >> 12,standingWorldY >> 12,candidateWorldX >> 12,
-                 candidateWorldY >> 12);
   (void)worldRuntime;
 }
 

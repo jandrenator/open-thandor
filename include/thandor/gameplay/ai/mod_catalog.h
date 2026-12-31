@@ -72,7 +72,7 @@ inline const char KI_BASE_TEXT[] =
     "# Open Thandor KI-Ausgabe: Einstellungen der Computergegner (KI)\r\n"
     "# Seit 18l gibt es keine eigene ki.ini mehr: beim ersten Start uebernimmt das Spiel diese Werte in die\r\n"
     "# thandor.ini (Abschnitt [ki]) und loescht diese Datei. Danach stellst du alles im Spiel ein: Optionen ->\r\n"
-    "# Jdnr -> Computergegner, die Stufe auch mit dem Regler in der Missionsbeschreibung. Was jeder Schalter tut,\r\n"
+    "# Jdnr -> Computergegner. Was jeder Schalter tut,\r\n"
     "# steht in Jdnr-Erklaerungen.txt neben dem Spiel.\r\n"
     "# Gilt nur fuer Spiele allein gegen den Computer. Netzwerkspiele laufen immer mit der Original-KI.\r\n"
     "# Steht auf der Seite Erweitert der Schalter \"Original Thandor\" an, gilt Stufe 0 und alle Zusaetze sind aus;\r\n"
@@ -82,7 +82,8 @@ inline const char KI_BASE_TEXT[] =
     "# Ordner mods neben dem Spiel. Ohne die Hauptmod mods\\jdnr.ini spielt die Original-KI.\r\n"
     "\r\n"
     "# Stufe der KI:\r\n"
-    "# Im Spiel stellst du sie mit dem Regler \"Computergegner\" in der Missionsbeschreibung ein.\r\n"
+    "# Im Spiel stellst du sie unter Optionen -> Jdnr -> Computergegner ein. In der Missionsbeschreibung stehen\r\n"
+    "# seit 31.12.2026 zwei andere Regler: ki_aggressivitaet (50 bis 200 %) und spieler_foerderung (50 bis 250 %).\r\n"
     "#   0 = Draugr (hirnloser Untoter): Original-KI, wie im Originalspiel.\r\n"
     "#   1 = Warg (wilder Wolf, noch unkoordiniert): Original-KI mit 20 Minuten Schonfrist, dazu Flughafen mit 2 Flugzeugen,\r\n"
     "#       2 Laserspulen und mehr Forschung. Achtung: schon ab Stufe 1 baut die KI nach den neuen\r\n"
@@ -245,13 +246,48 @@ inline const ModSetting s_ki_angriffspause[] = {
      "Wartezeit in Sekunden nach dem Start der letzten Welle auf Stufe 10."},
 };
 
+inline const ModSetting s_ki_verhalten[] = {
+    {"verhalten_1","Partei 1: Ares (Blau)",ModKind::Choice,
+     "ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall",
+     "ausgewogen","ausgewogen",
+     "KI-Verhalten fuer Ares (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe; auf der Seite Partei auswaehlen\nauch direkt vor dem Start umschaltbar): ausgewogen, versorgungsjaeger (Kraftwerke/Pumpen/Minen/Silos/HQ),\nfestungsbauer, blitzkrieg, wirtschaft, himmelsherr (Flugzeuge), belagerer (Artillerie), panzer, walker,\ngleiter oder zufall."},
+    {"verhalten_2","Partei 2: Thoraner (Gr\xfc""n)",ModKind::Choice,
+     "ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall",
+     "ausgewogen","ausgewogen",
+     "KI-Verhalten fuer die Thoraner (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe)."},
+    {"verhalten_3","Partei 3: Devoken (Rot)",ModKind::Choice,
+     "ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall",
+     "ausgewogen","ausgewogen",
+     "KI-Verhalten fuer die Devoken (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe)."},
+    {"verhalten_4","Partei 4: Ilurer (Gelb)",ModKind::Choice,
+     "ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall",
+     "ausgewogen","ausgewogen",
+     "KI-Verhalten fuer die Ilurer (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe)."},
+    {"verhalten_5","Partei 5: Albor (Orange)",ModKind::Choice,
+     "ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall",
+     "ausgewogen","ausgewogen",
+     "KI-Verhalten fuer die Albor (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe)."},
+    {"verhalten_6","Partei 6: Urdoner (T\xfc""rkis)",ModKind::Choice,
+     "ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall",
+     "ausgewogen","ausgewogen",
+     "KI-Verhalten fuer die Urdoner (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe)."},
+    {"verhalten_7","Partei 7: Alderaden (Lila)",ModKind::Choice,
+     "ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall",
+     "ausgewogen","ausgewogen",
+     "KI-Verhalten fuer die Alderaden (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe)."},
+    {"verhalten_8","Partei 8: Golrathen (Grau)",ModKind::Choice,
+     "ausgewogen|versorgungsjaeger|festungsbauer|blitzkrieg|wirtschaft|himmelsherr|belagerer|panzer|walker|gleiter|zufall",
+     "ausgewogen","ausgewogen",
+     "KI-Verhalten fuer die Golrathen (ab Stufe 2, unabhaengig von der Schwierigkeitsstufe)."},
+};
+
 inline const ModSetting s_ki_basisbau[] = {
     {"mauern","Mauern",ModKind::Switch,nullptr,"an","aus",
      "Mauerreihen an den Zugaengen der Basis (aus der Kartendatei)"},
     {"tuerme_erneuern","T\xfc""rme erneuern",ModKind::Switch,nullptr,"an","aus",
-     "Veraltete Tuerme im Frieden abreissen und besser neu bauen"},
+     "Veraltete schwache Tuerme ab Stufe 2 zuegig durch staerkere ersetzen (Flakgeschuetz und ThermoRaketen bleiben\nals Luftabwehr geschuetzt)."},
     {"energie","Auf die Energie achten",ModKind::Switch,nullptr,"an","aus",
-     "Energie: reicht die Energie nicht und kann kein Kraftwerk dazukommen (kein Platz, kein Tritium), baut\ndie KI keine weitere Fabrik, kein Labor und keinen Flughafen. Bei Energiemangel reisst sie ein Labor ab,\nin dem nichts mehr zu erforschen ist, und baut ein solches Labor nicht neu. Ab Stufe 1."},
+     "Energie: reicht die Energie nicht und kann kein Kraftwerk dazukommen (kein Platz, kein Tritium), baut\ndie KI keine weitere Fabrik, kein Labor und keinen Flughafen. Ab Stufe 2 reisst die KI fertig erforschte\nLabore auch ohne Energiemangel ab (inkl. Start-Labore auf Stufe 9 und 10), um Strom und Bauplatz zu sparen."},
     {"sammelplatz","Sammelplatz freihalten",ModKind::Switch,nullptr,"an","aus",
      "Sammelplatz: sobald die schwere Fabrik steht (spaetestens nach 30 Minuten), bleibt ein runder Platz\n(Radius 3) 4 bis 10 Felder vor dem HQ, auf dem Weg hinaus Richtung naechste Basis, frei von Gebaeuden\nder KI, fuer die Einheiten; nicht auf den Plaetzen der grossen Gebaeude. Findet eine Fabrik, ein Labor\noder der Flughafen 4 Minuten lang keinen Platz, gibt die KI den Sammelplatz auf und waehlt 10 Minuten\nspaeter einen neuen (hoechstens 3 je HQ). Ab Stufe 1."},
     {"bauplatz_streng","Tore nicht zum Hang, nichts einbauen",ModKind::Switch,nullptr,"an","aus",
@@ -412,6 +448,7 @@ inline const ModGroup s_jdnr_groups[] = {
 };
 
 inline const ModGroup s_ki_groups[] = {
+    {"verhalten","KI-Verhalten je Partei","Wie jede Partei ab Stufe 2 baut, forscht und angreift (unabhaengig von der Schwierigkeit).",true,s_ki_verhalten,8},
     {"angriff","Angriff","Wie die KI angreift und auf dich reagiert.",true,s_ki_angriff,8},
     {"angriffspause","Angriffspause je Stufe","Pause nachdem alle Wellen einer Gruppe gestartet sind.",true,s_ki_angriffspause,11},
     {"technik","Waffen und Technik","Was die KI baut, erforscht und foerdert.",true,s_ki_technik,9},
@@ -536,7 +573,7 @@ inline const ModGroup s_diplomatie_groups[] = {
 inline const ModEntry MODS[] = {
     {"jdnr",nullptr,"Jdnr (Hauptmod)","Die Hauptmod von Jandrenator: ohne sie gibt es keine der anderen Mods und keine KI-Ausgabe, das Spiel\nlaeuft dann wie Open Thandor 1.0.8. Sie bringt den Knopf \"Jdnr\" in die Optionen, die Behebung zweier\nFehler im Spielkern und die Protokolle. Uebergangsweise, bis Open Thandor selbst Mods einbinden kann.",
      true,true,nullptr,0,s_jdnr_groups,2},
-    {"ki","ki.ini","Computergegner",nullptr,false,true,nullptr,0,s_ki_groups,5},
+    {"ki","ki.ini","Computergegner",nullptr,false,true,nullptr,0,s_ki_groups,6},
     {"wegfindung",nullptr,"Wegfindung und Fahrt","Eigene Wegfindung und Fahrt (seit 17t). Gilt fuer alle Fahrzeuge, deine und die der KI, auf jeder Stufe,\nnur im Einzelspiel und nie mit \"Original Thandor\". Jeder Teil laesst sich einzeln abschalten.",
      true,true,s_wegfindung_lead,1,s_wegfindung_groups,4},
     {"gefecht",nullptr,"Gefecht","Gefecht (seit 18k, frueher die Mods Kein Eigenbeschuss und Spielregeln): wie Einheiten und Tuerme\nkaempfen. Gilt fuer alle Parteien, auch die KI, nur im Einzelspiel.",

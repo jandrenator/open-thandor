@@ -72,7 +72,8 @@ struct AStarResult {
 template <class Cell>
 AStarResult AStar(Cell *grid,uint32_t width,uint32_t targetIndex,uint32_t moverIndex,uint32_t entityClassMask,
                   uint32_t blockingMask,uint32_t highCostMask,uint32_t visitedBit,size_t capacity,
-                  std::vector<uint64_t> &heap,const uint8_t *closedWalls = nullptr)
+                  std::vector<uint64_t> &heap,const uint8_t *closedWalls = nullptr,
+                  std::vector<uint32_t> *touched = nullptr)
 {
   AStarResult result;
   const int moverRow = (int)(moverIndex / width);
@@ -81,6 +82,9 @@ AStarResult AStar(Cell *grid,uint32_t width,uint32_t targetIndex,uint32_t moverI
     return CHEAPEST_STEP * (uint32_t)HexDistance((int)(index / width) - moverRow,(int)(index % width) - moverColumn);
   };
   heap.clear();
+  if (touched != nullptr && (uint32_t)grid[targetIndex].pathCost >= COST_UNREACHED) {
+    touched->push_back(targetIndex);
+  }
   grid[targetIndex].pathCost = 0;
   heap.push_back(((uint64_t)estimate(targetIndex) << 32) | targetIndex);
   result.pushed = 1;
@@ -130,6 +134,9 @@ AStarResult AStar(Cell *grid,uint32_t width,uint32_t targetIndex,uint32_t moverI
         result.full = true;
         continue;
       }
+      if (touched != nullptr && (uint32_t)neighbour.pathCost >= COST_UNREACHED) {
+        touched->push_back(neighbourIndex);
+      }
       neighbour.pathCost = neighbourCost;
       heap.push_back(((uint64_t)(neighbourCost + estimate(neighbourIndex)) << 32) | neighbourIndex);
       std::push_heap(heap.begin(),heap.end(),std::greater<uint64_t>());
@@ -176,17 +183,15 @@ uint32_t LabelRegions(const Cell *grid,uint32_t width,uint32_t height,uint32_t b
 {
   const size_t cells = (size_t)width * height;
   labels.assign(cells,REGION_BLOCKED);
-  std::vector<uint8_t> done(cells,0);
   uint32_t areas = 0;
   for (size_t seed = 0; seed < cells; seed++) {
-    if (done[seed] || ((uint32_t)grid[seed].stateMask & blockBits) != 0) {
+    if (labels[seed] != REGION_BLOCKED || ((uint32_t)grid[seed].stateMask & blockBits) != 0) {
       continue;
     }
     areas++;
     const uint16_t label = areas < REGION_TOO_MANY ? (uint16_t)areas : REGION_TOO_MANY;
     queue.clear();
     queue.push_back((uint32_t)seed);
-    done[seed] = 1;
     labels[seed] = label;
     for (size_t head = 0; head < queue.size(); head++) {
       const uint32_t index = queue[head];
@@ -201,10 +206,9 @@ uint32_t LabelRegions(const Cell *grid,uint32_t width,uint32_t height,uint32_t b
           continue;
         }
         const uint32_t n = (uint32_t)r * width + (uint32_t)c;
-        if (done[n] || ((uint32_t)grid[n].stateMask & blockBits) != 0) {
+        if (labels[n] != REGION_BLOCKED || ((uint32_t)grid[n].stateMask & blockBits) != 0) {
           continue;
         }
-        done[n] = 1;
         labels[n] = label;
         queue.push_back(n);
       }
@@ -253,29 +257,58 @@ inline bool Separated(const std::vector<uint16_t> &labels,uint32_t width,uint32_
   return true;
 }
 
-/* the cell of the mover's areas nearest (hex distance) to the target; false when there is none */
+/* the cell of the mover's areas nearest (hex distance) to the target; false when there is none.
+   Searches outward in Chebyshev rings around the target so nearby cells return in O(r^2) instead of O(W*H). */
 inline bool NearestInMoverArea(const std::vector<uint16_t> &labels,uint32_t width,uint32_t height,int moverRow,
                                int moverColumn,int targetRow,int targetColumn,int *outRow,int *outColumn)
 {
   uint16_t moverAreas[7];
   const int moverCount = RegionsAround(labels,width,height,moverRow,moverColumn,moverAreas);
+  if (moverCount == 0) {
+    return false;
+  }
+  auto isMine = [&](uint16_t label) -> bool {
+    if (label == REGION_BLOCKED) return false;
+    for (int i = 0; i < moverCount; i++) {
+      if (label == moverAreas[i]) return true;
+    }
+    return false;
+  };
   int best = 0x7fffffff;
   bool found = false;
-  for (uint32_t r = 0; r < height; r++) {
-    const int rowDistance = (int)r - targetRow;
-    if ((rowDistance < 0 ? -rowDistance : rowDistance) >= best) continue;
-    for (uint32_t c = 0; c < width; c++) {
-      const uint16_t label = labels[(size_t)r * width + c];
-      bool mine = false;
-      for (int i = 0; i < moverCount; i++) mine = mine || label == moverAreas[i];
-      if (!mine) continue;
-      const int distance = HexDistance(rowDistance,(int)c - targetColumn);
-      if (distance < best) {
-        best = distance;
-        *outRow = (int)r;
-        *outColumn = (int)c;
-        found = true;
-      }
+  const int maxRadius = (int)(width > height ? width : height);
+  auto testCell = [&](int r, int c) {
+    if (r < 0 || c < 0 || r >= (int)height || c >= (int)width) return;
+    if (!isMine(labels[(size_t)r * width + (size_t)c])) return;
+    const int distance = HexDistance(r - targetRow, c - targetColumn);
+    if (distance < best) {
+      best = distance;
+      *outRow = r;
+      *outColumn = c;
+      found = true;
+    }
+  };
+  testCell(targetRow, targetColumn);
+  for (int rad = 1; rad < maxRadius && rad < best; rad++) {
+    const int rTop = targetRow - rad;
+    const int rBot = targetRow + rad;
+    const int cLeft = targetColumn - rad;
+    const int cRight = targetColumn + rad;
+    const int cMin = cLeft < 0 ? 0 : cLeft;
+    const int cMax = cRight >= (int)width ? (int)width - 1 : cRight;
+    if (rTop >= 0 && rTop < (int)height) {
+      for (int c = cMin; c <= cMax; c++) testCell(rTop, c);
+    }
+    if (rBot >= 0 && rBot < (int)height) {
+      for (int c = cMin; c <= cMax; c++) testCell(rBot, c);
+    }
+    const int rMin = (rTop + 1) < 0 ? 0 : (rTop + 1);
+    const int rMax = (rBot - 1) >= (int)height ? (int)height - 1 : (rBot - 1);
+    if (cLeft >= 0 && cLeft < (int)width) {
+      for (int r = rMin; r <= rMax; r++) testCell(r, cLeft);
+    }
+    if (cRight >= 0 && cRight < (int)width) {
+      for (int r = rMin; r <= rMax; r++) testCell(r, cRight);
     }
   }
   return found;

@@ -98,7 +98,7 @@ int main()
          MOD_COUNT == 8 && ModById("jdnr") == MOD_JDNR && ModById("ki") == MOD_KI && ModById("wegfindung") == 2 &&
          ModById("gefecht") == 3 && ModById("spielhilfen") == 4 && ModById("sandkasten") == MOD_SANDKASTEN &&
          ModById("grafik") == MOD_GRAFIK && ModById("diplomatie") == 7);
-  Expect("119 Einzelschalter in 26 Gruppen (18n: +11, 18o: +2, Jdnr: mauern_umfahren, mauern_durchfahrt, auswahl_einheiten, kampagne_farbwahl, karte_aufdecken, zeitraffer, kolonne, buendnis_halten, punkte_fenster, maus_im_fenster, glaettung, konturen, texturfilter, modelldetails, boden, haenge, wasser, himmel, ultra_glaettung, textur_relief, kontaktschatten, bloom, atmosphaere, 6 der Mod diplomatie, stroemungsfeld, max_fahrzeuge, 11 Angriffspausen, flugzeug_alarm; wieder da: kaufliste, ankommen, ausweichen_fahrend)",settingTotal == 119 && groupTotal == 26);
+  Expect("127 Einzelschalter in 27 Gruppen (inkl. KI-Verhalten je Partei: verhalten_1..8)",settingTotal == 127 && groupTotal == 27);
   bool grafikOff = MODS[MOD_GRAFIK].defaultActive && MODS[MOD_GRAFIK].hasSwitch;
   for (const char *key : {"glaettung","konturen","texturfilter","modelldetails","boden","haenge","wasser","himmel"}) {
     grafikOff = grafikOff && FindSetting(key) != nullptr && std::string(FindSetting(key)->offValue) == "aus" &&

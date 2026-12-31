@@ -7,6 +7,7 @@
 
 #include <thandor/ui/ingame/chat.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/platform/bootstrap/image.h>
 
 #include <cstring>
@@ -109,7 +110,7 @@ void InGameChatInput_SendLineOrCheckCheatPhrase(InGameCommandTextEntryPageTextEd
   if (Any(commandTextEdit->editStateFlags & UI_TEXT_EDIT_VALUE_VALID)) {
     if ((g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK) ==
         SESSION_NETWORK_ROLE_LOCAL) {
-      if (InGameChatInput_MatchesCheatPhrase(UiTextEdit_Text(commandTextEdit))) {
+      if (!AiImproved_CheatsDisabled() && InGameChatInput_MatchesCheatPhrase(UiTextEdit_Text(commandTextEdit))) {
         g_UiCommandRuntimeFlags = g_UiCommandRuntimeFlags ^ UI_COMMAND_RUNTIME_FLAG_CHEATS_ENABLED;
         g_UiCommandRuntimeFlags = g_UiCommandRuntimeFlags | UI_COMMAND_RUNTIME_FLAG_CHEAT_PHRASE_ENTERED;
         InGameRecentTextHistory_InsertAndRebuild8(g_HmmNaGutChatPhraseUtf16);

@@ -10,6 +10,7 @@
 #include <thandor/assets/record_bytes.h>
 #include <thandor/core/color_lanes.h>
 
+#include <cstring>
 #include <emmintrin.h>
 
 /* Mesh groups, mesh records, vertices and triangles are bytes of the loaded model asset, passed as addresses
@@ -766,17 +767,10 @@ void GraphicsShadingGeneratedTexture_ResetPassScratchAndClearAlphaPlanes()
   /* pixels follow the 0x20-byte source entries; size = count * width * height of the first entry */
   alphaCursor = GraphicsTextureSource_Bytes(g_GraphicsShadingGeneratedAsset) +
                 g_GraphicsShadingSubresourceCount * GFX_SUBRESOURCE_RECORD_SIZE + tableOffset;
-  for (dwordsRemaining = g_GraphicsShadingSubresourceCount *
+  dwordsRemaining = g_GraphicsShadingSubresourceCount *
                Asset_RecordAt<GraphicsTextureSourceEntry>(g_GraphicsShadingGeneratedAsset,tableOffset)->pixelWidth *
-               Asset_RecordAt<GraphicsTextureSourceEntry>(g_GraphicsShadingGeneratedAsset,tableOffset)->pixelHeight >> 2;
-       dwordsRemaining != 0;
-      dwordsRemaining--) {
-    alphaCursor[0] = 0;
-    alphaCursor[1] = 0;
-    alphaCursor[2] = 0;
-    alphaCursor[3] = 0;
-    alphaCursor = alphaCursor + 4;
-  }
+               Asset_RecordAt<GraphicsTextureSourceEntry>(g_GraphicsShadingGeneratedAsset,tableOffset)->pixelHeight;
+  std::memset(alphaCursor, 0, dwordsRemaining);
 }
 
 
@@ -1497,10 +1491,7 @@ static void ShadingRaster_FillSpan(uint8_t *rowPixels,int32_t edgeX,int otherEdg
     spanRemaining = -spanDelta;
     spanPixel = spanPixel + spanDelta;
   }
-  for (; spanRemaining != 0; spanRemaining--) {
-    *spanPixel = ARGB8888_CHANNEL_MAX;
-    spanPixel++;
-  }
+  std::memset(spanPixel, ARGB8888_CHANNEL_MAX, static_cast<size_t>(spanRemaining));
 }
 
 /* Fills one projected triangle (tile-relative Q12 texel coordinates, from

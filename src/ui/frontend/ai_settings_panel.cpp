@@ -36,7 +36,7 @@ static constexpr UiActionId AI_SETTINGS_PANEL_ACTION_OPEN_GRAFIK = 0x3103; /* th
 static constexpr UiPixelRect AI_SETTINGS_PANEL_RECT = {-304,-132,304,152};
 static constexpr int32_t AI_SETTINGS_ROW_EXTRA = 8;
 static constexpr int32_t AI_SETTINGS_TEXT_INSET = 6;
-static constexpr int32_t AI_SETTINGS_CELL_WIDTH = 120;
+static constexpr int32_t AI_SETTINGS_CELL_WIDTH = 168;
 static constexpr int32_t AI_SETTINGS_CELL_GAP = 8;
 static constexpr int32_t AI_SETTINGS_STATUS_HEIGHT = 20;
 static constexpr int32_t AI_SETTINGS_BUTTON_HEIGHT = 24;
@@ -75,7 +75,7 @@ static int AiSettings_GroupViewGroup(int view) { return (view - AI_SETTINGS_VIEW
 
 /* The computer opponents' own keys (ki.ini); their groups follow in the same view. */
 static const AiSettingRow s_AiSettingKiRows[] = {
-    {AiSettingKind::Choice,-1,"stufe","Stufe der KI (0 = Draugr, 10 = Ragnar\xf6k)","0|1|2|3|4|5|6|7|8|9|10",-1},
+    {AiSettingKind::Choice,-1,"stufe","Stufe der KI (Schwierigkeitsgrad)","0|1|2|3|4|5|6|7|8|9|10",-1},
     {AiSettingKind::Choice,-1,"schonfrist_minuten","Schonfrist in Minuten (-1 = nach Stufe)","-1|0|5|10|15|20|30|45|60|90|120",-1},
     {AiSettingKind::Switch,-1,"reparaturen","Reparaturen der Original-KI",nullptr,-1},
     {AiSettingKind::Switch,-1,"zuschauen","Zuschauen: der Computer spielt auch deine Partei",nullptr,-1},
@@ -238,8 +238,23 @@ static bool AiSettings_IsOn(const char *value)
   return !strcmp(value,"an") || !strcmp(value,"on") || !strcmp(value,"1") || !strcmp(value,"ja");
 }
 
-/* How a value is shown: "an" / "aus", "nach Stufe" for the grace period -1, "Stufe n" on the opponents' row, the
-   value otherwise. */
+static const char *AiSettings_LevelName(const char *value)
+{
+  static const char *const kNames[AI_IMPROVED_LEVEL_MAXIMUM + 1] = {
+      "Draugr","Warg","Troll","Berserker","Einherjer","Walk\xfcre","J\xf6tunn","Fenrir","J\xf6rmungandr","Surtur","Ragnar\xf6k"};
+  if (value == nullptr || value[0] < '0' || value[0] > '9') {
+    return nullptr;
+  }
+  char *end = nullptr;
+  const long lvl = strtol(value, &end, 10);
+  if (end == value || *end != '\0' || lvl < 0 || lvl > AI_IMPROVED_LEVEL_MAXIMUM) {
+    return nullptr;
+  }
+  return kNames[lvl];
+}
+
+/* How a value is shown: "an" / "aus", "nach Stufe" for the grace period -1, "Stufe n - Name" on the opponents'
+   row, "n - Name" on the difficulty row, the value otherwise. */
 static std::string AiSettings_ValueText(int row)
 {
   const AiSettingRow &setting = s_AiSettingRows[row];
@@ -248,7 +263,17 @@ static std::string AiSettings_ValueText(int row)
     return AiSettings_IsOn(value) ? "an" : "aus";
   }
   if (setting.kind == AiSettingKind::Open) {
+    const char *name = AiSettings_LevelName(value);
+    if (name != nullptr) {
+      return std::string("Stufe ") + value + " - " + name;
+    }
     return std::string("Stufe ") + value;
+  }
+  if (setting.key != nullptr && !strcmp(setting.key,"stufe")) {
+    const char *name = AiSettings_LevelName(value);
+    if (name != nullptr) {
+      return std::string(value) + " - " + name;
+    }
   }
   if (setting.key != nullptr && !strcmp(setting.key,"schonfrist_minuten") && !strcmp(value,"-1")) {
     return "nach Stufe";

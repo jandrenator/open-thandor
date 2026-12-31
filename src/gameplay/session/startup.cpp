@@ -15,6 +15,7 @@
 #include <thandor/gameplay/replay/runtime.h>
 #include <thandor/ui/ingame/key_bindings_overlay.h>
 #include <thandor/ui/ingame/cheats_overlay.h>
+#include <thandor/ui/ingame/damage_calc_overlay.h>
 
 /* Module data. */
 
@@ -226,6 +227,8 @@ void InGameRuntime_ShutdownAndReleaseResources()
     /* project code: the key binding and cheats overlays' layers are module nodes linked into the root */
     InGameKeyBindingsOverlay_Close();
     InGameCheatsOverlay_Close();
+    InGameDamageCalcOverlay_Close();
+    InGameDamageCalc_ResetSession();
     InGameCheats_ResetSession();
     InGameRuntime_SaveWorldViewInfoTextChoice(&inGameRoot->rootUi);
     world = &inGameRoot->worldRuntime;

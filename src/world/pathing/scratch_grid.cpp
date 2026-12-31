@@ -405,6 +405,7 @@ void GridScratch_RebuildTerrainAndRuntimeClassificationMasks(WorldRuntimeContext
     } while (cellsRemaining != 0);
   }
   /* v17v: the areas of ground of the own search are counted anew when next needed */
+  OwnSearch_InvalidateCleanGrid();
   OwnSearch_TerrainChanged();
 }
 
@@ -464,6 +465,7 @@ bool GridScratch_AllocateForFieldGrid(FieldGridAsset *fieldGrid,uint32_t *outErr
                       (unsigned)(queueBytes / sizeof(GridScratchCell *)),
                       (unsigned)GridPathCost_PropagationPasses(),g_GridScratchWidth,g_GridScratchHeight);
         }
+        OwnSearch_InvalidateCleanGrid();
         return true;
       }
     }
@@ -655,6 +657,7 @@ void GridScratch_SwapPrimarySecondary()
 {
   GridScratchCell *previousSecondaryBuffer;
   
+  OwnSearch_InvalidateCleanGrid();
   previousSecondaryBuffer = g_GridScratchSecondary;
   g_GridScratchSecondary = g_GridScratchPrimary;
   g_GridScratchPrimary = previousSecondaryBuffer;
@@ -703,6 +706,7 @@ void GridScratch_FloodFillConnectedCells
   GridScratchFloodFillFrame frame;
   GridScratchCell *cell;
 
+  OwnSearch_InvalidateCleanGrid();
   if (!GridScratch_FloodFillSpan(traversalMask,currentCell,&frame.leftStopCell,&frame.rightStopCell)) {
     return;
   }
@@ -745,4 +749,5 @@ void GridScratch_ResetTraversalFlagsAndCosts()
       grid[i].pathCost = GRID_PATH_COST_UNREACHED;
     }
   });
+  OwnSearch_MarkGridClean();
 }

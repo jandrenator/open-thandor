@@ -9,6 +9,7 @@
    the hex line-of-passage test of a segment. */
 
 #include <thandor/world/pathing/reachability.h>
+#include <thandor/world/pathing/own_search.h>
 #include <thandor/thandor.h>
 
 #include <algorithm>
@@ -115,6 +116,7 @@ bool GridReachability_RebuildConnectedRegionAroundWorldPoint
       ((int)scratchHeight <= cellRow)) {
     return true;
   }
+  OwnSearch_InvalidateCleanGrid();
 
   /* Bound clear & edge scans strictly to the 3*radius + offset[6] + margin bounding box plus 6-row safety border:
      100-400x faster on large maps with 100% bit-identical reachability result! */
@@ -191,6 +193,7 @@ void GridPathRegion_MarkUnreachableFromCell
 
   g_GridPathUnreachableRegionReferenceColumn = referenceColumn;
   g_GridPathUnreachableRegionReferenceRow = referenceRow;
+  OwnSearch_InvalidateCleanGrid();
   rowBaseIndex = row * g_GridScratchWidth;
   /* best distance starts at INT_MAX, best cell at the start cell (as a byte offset) */
   recursionResult = GridPathRegion_MarkUnreachableRecursive

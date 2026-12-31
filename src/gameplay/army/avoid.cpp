@@ -30,6 +30,7 @@ struct Entry {
   ModelRuntimeSlot *model = nullptr;
   double vx = 0.0;                 /* Q12 per tick */
   double vy = 0.0;
+  double speed = 0.0;              /* cached sqrt(vx^2 + vy^2) */
   int radius = 0;
   int bucketX = 0;
   int bucketY = 0;
@@ -50,6 +51,8 @@ struct Memory {
 std::vector<Entry> s_entries;
 std::vector<Memory> s_memory;
 int s_bucketHead[BUCKET_COUNT];
+std::vector<int> s_dirtyBuckets;
+bool s_bucketsInitialized = false;
 bool s_snapshotValid = false;
 
 struct Stats {
@@ -120,8 +123,17 @@ void BuildSnapshot()
 {
   s_entries.clear();
   s_snapshotValid = false;
-  for (int bucket = 0; bucket < BUCKET_COUNT; bucket++) {
-    s_bucketHead[bucket] = -1;
+  if (!s_bucketsInitialized) {
+    for (int bucket = 0; bucket < BUCKET_COUNT; bucket++) {
+      s_bucketHead[bucket] = -1;
+    }
+    s_bucketsInitialized = true;
+  }
+  else {
+    for (int b : s_dirtyBuckets) {
+      s_bucketHead[b] = -1;
+    }
+    s_dirtyBuckets.clear();
   }
   if (g_ArmyRuntimeSlots == nullptr) {
     return;
@@ -152,6 +164,7 @@ void BuildSnapshot()
     if (memory.seen && memory.model == model) {
       entry.vx = (double)(x - memory.lastX) / (double)s_stepTicks;
       entry.vy = (double)(y - memory.lastY) / (double)s_stepTicks;
+      entry.speed = sqrt(entry.vx * entry.vx + entry.vy * entry.vy);
     }
     if (memory.model != model) {
       memory = Memory();
@@ -166,6 +179,9 @@ void BuildSnapshot()
     entry.bucketX = x >> BUCKET_SHIFT;
     entry.bucketY = y >> BUCKET_SHIFT;
     const int bucket = BucketIndex(entry.bucketX,entry.bucketY);
+    if (s_bucketHead[bucket] < 0) {
+      s_dirtyBuckets.push_back(bucket);
+    }
     entry.next = s_bucketHead[bucket];
     s_bucketHead[bucket] = (int)s_entries.size();
     s_entries.push_back(entry);
@@ -294,7 +310,7 @@ bool Avoid_Steer(ModelRuntimeSlot *modelRuntime,int currentAdvanceQ12,uint32_t t
         const double dy = (double)((entry.army->modelNodeRuntime->worldTransform).translation.y - y);
         const double distSq = dx * dx + dy * dy;
         const double reach = (double)(radius + entry.radius + AVOID_MARGIN_Q12);
-        const double otherSpeed = sqrt(entry.vx * entry.vx + entry.vy * entry.vy);
+        const double otherSpeed = entry.speed;
         const double relevant = reach + (double)AVOID_HORIZON_TICKS * (topSpeed + otherSpeed);
         if (distSq > relevant * relevant) {
           continue;
@@ -336,16 +352,11 @@ bool Avoid_Steer(ModelRuntimeSlot *modelRuntime,int currentAdvanceQ12,uint32_t t
     return false;
   }
   s_stats.tested++;
-  LiftedDisc disc;
-  disc.model = modelRuntime;
-  disc.classId = (int)definition->runtimeClassId;
+  /* GridScratch_TestProjectedCellMaskBands only tests BLOCKED, static building LOW_BANDS, and terrain bits
+     (never mobile HIGH_DISTANCE_BANDS), so lifting/re-stamping the mover's own mobile disc is unnecessary! */
   const AvoidCore::Choice choice = AvoidCore::Choose(
       nearUnits,nearCount,wish,facing,(double)currentAdvanceQ12,topSpeed,recent,memory.lastChoice,Direction,
       [&](uint32_t heading) {
-        /* the ground a field ahead: blocked, a building, a standing unit (its own disc lifted) */
-        if (!disc.Lift()) {
-          return true;
-        }
         const FixedSinCos ahead = FixedMath_SinCosScaled((AngleTurn32)heading,radius + 0x1000);
         return GridScratch_TestProjectedCellMaskBands(y + ahead.sinValue,x + ahead.cosValue,
                                                       (uint8_t)definition->footprintRadiusClass,

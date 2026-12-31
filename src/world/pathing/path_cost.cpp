@@ -210,6 +210,7 @@ void GridPathCost_PropagateWeightedHexNeighbors(GridPathPassCount remainingPasse
 
 {
   DebugHook_ProfileScope(DEBUG_PROFILE_PROPAGATE);
+  OwnSearch_InvalidateCleanGrid();
   const uint32_t scratchWidth = g_GridScratchWidth;
   const uint32_t entityClassMask = g_GridPathEntityClassMask;
   const uint32_t blockingMask = g_GridPathBlockingMask;

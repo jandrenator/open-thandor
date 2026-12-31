@@ -333,7 +333,8 @@ bool InGameUiRuntime_DispatchCommandByCodeAndModifierFlags(UiKeyboardStateMask m
          UI_NODE_SUPPRESSED;
     break;
   case InGameKeyCommandAction::CheatOccupancyToggle:
-    if (!localSession || (!Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_CHEATS_ENABLED))) {
+    if (!localSession || AiImproved_CheatsDisabled() ||
+        (!Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_CHEATS_ENABLED))) {
       break;
     }
     /* the flag an ended local faction gets, whose simulation step also sets occupancy bit 0 on every cell */

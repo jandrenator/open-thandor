@@ -29,8 +29,8 @@ namespace {
 
 constexpr uint16_t FF_COST_UNREACHED = 0xFFFFu;
 constexpr uint16_t FF_COST_MAX = 60000u;
-constexpr uint32_t FF_CACHE_SLOTS = 12;
-constexpr uint32_t FF_MAX_AGE_TICKS = 160;        /* 8 s refresh for dynamic wall/gate changes */
+constexpr uint32_t FF_CACHE_SLOTS = 32;
+constexpr uint32_t FF_MAX_AGE_TICKS = 600;        /* 30 s refresh; static changes invalidate via building hash */
 constexpr uint32_t FF_CLUSTER_MIN_UNITS = 6;      /* activate shared flow field for >= 6 co-moving units */
 constexpr int64_t FF_CLUSTER_RADIUS_Q12 = 12 * (int64_t)Q12_ONE;
 constexpr int64_t FF_MIN_START_DIST_Q12 = 4 * (int64_t)Q12_ONE; /* hand off to normal arrival near goal */
@@ -50,8 +50,17 @@ struct FlowFieldEntry {
   uint32_t lastUse = 0;
   uint32_t width = 0;
   uint32_t height = 0;
+  uint32_t costLimit = FF_COST_MAX;
   bool hadClosedWalls = false;
   std::vector<uint16_t> cost;
+};
+
+struct ActiveMoverSample {
+  int faction;
+  Q12 posX;
+  Q12 posY;
+  Q12 goalX;
+  Q12 goalY;
 };
 
 struct ClusterCountCache {
@@ -60,6 +69,7 @@ struct ClusterCountCache {
   int qRow = 0;
   int qCol = 0;
   uint32_t count = 0;
+  uint32_t maxDistCells = 0;
 };
 
 struct UnitCostMemo {
@@ -71,12 +81,55 @@ struct UnitCostMemo {
 FlowFieldEntry s_cache[FF_CACHE_SLOTS];
 uint32_t s_staticGen = 1;
 uint32_t s_useCounter = 0;
-ClusterCountCache s_clusterCache[16];
+uint32_t s_lastBuildTick = UINT32_MAX;
+std::vector<ActiveMoverSample> s_tickMovers;
+uint32_t s_tickMoversTick = UINT32_MAX;
+ClusterCountCache s_clusterCache[64];
 uint32_t s_clusterCursor = 0;
 UnitCostMemo s_unitCost[ARMY_RUNTIME_SLOT_COUNT];
 
 /* Dial's bucket workspace reused across builds (zero heap churn). */
 std::vector<uint32_t> s_buckets[FF_DIAL_BUCKETS];
+
+void RefreshTickMovers(uint32_t now)
+{
+  if (s_tickMoversTick == now) {
+    return;
+  }
+  s_tickMoversTick = now;
+  s_tickMovers.clear();
+  if (g_ArmyRuntimeSlots == nullptr) {
+    return;
+  }
+  for (int slot = 0; slot < ARMY_RUNTIME_SLOT_COUNT; slot++) {
+    const ArmyRuntimeSlot *army = &g_ArmyRuntimeSlots[slot];
+    if (army->modelNodeRuntime == nullptr) {
+      continue;
+    }
+    const bool activeMove = Any(army->movementStateFlags & ARMY_MOVEMENT_ACTIVE);
+    const bool groupedAttack = Any(army->aiUnitFlags & AI_UNIT_STATE94_GROUP_ASSIGNED);
+    if (!activeMove && !groupedAttack) {
+      continue;
+    }
+    const ModelRuntimeSlot *model = army->modelRuntimeOrSavedOffset.modelRuntime;
+    if (model == nullptr || model->definitionOrSavedId.runtimeDefinition == nullptr ||
+        model->definitionOrSavedId.runtimeDefinition->accelerationPerTick == 0) {
+      continue;
+    }
+    const ArmyMovementRuntime *mov = reinterpret_cast<const ArmyMovementRuntime *>(army);
+    Q12 gx = mov->movementTargetWorldXQ12;
+    Q12 gy = mov->movementTargetWorldYQ12;
+    if (!activeMove && groupedAttack && army->assignedTargetArmyRuntime != 0) {
+      const ArmyRuntimeSlot *tgt = Thandor_U32ToPointer<ArmyRuntimeSlot>(army->assignedTargetArmyRuntime);
+      if (tgt != nullptr && tgt->modelNodeRuntime != nullptr) {
+        gx = tgt->modelNodeRuntime->worldTransform.translation.x;
+        gy = tgt->modelNodeRuntime->worldTransform.translation.y;
+      }
+    }
+    s_tickMovers.push_back({(int)army->factionIndex, army->modelNodeRuntime->worldTransform.translation.x,
+                            army->modelNodeRuntime->worldTransform.translation.y, gx, gy});
+  }
+}
 
 bool FactionsCooperate(int a, int b)
 {
@@ -90,64 +143,51 @@ bool FactionsCooperate(int a, int b)
          GameFactionRuntime_GetPackedStateNibble((FactionRuntimeIndex)a, (FactionRuntimeIndex)b) >= 4;
 }
 
-uint32_t CountClusterMovers(int factionIndex, int qRow, int qCol, Q12 targetX, Q12 targetY)
+uint32_t CountClusterMovers(int factionIndex, int qRow, int qCol, Q12 targetX, Q12 targetY, uint32_t *outMaxDistCells)
 {
   const uint32_t now = AiImproved_GameTicks();
   for (const ClusterCountCache &c : s_clusterCache) {
     if (c.tick == now && c.faction == factionIndex && c.qRow == qRow && c.qCol == qCol) {
+      *outMaxDistCells = c.maxDistCells;
       return c.count;
     }
   }
+  RefreshTickMovers(now);
   uint32_t count = 0;
-  if (g_ArmyRuntimeSlots != nullptr) {
-    for (int slot = 0; slot < ARMY_RUNTIME_SLOT_COUNT; slot++) {
-      const ArmyRuntimeSlot *army = &g_ArmyRuntimeSlots[slot];
-      if (army->modelNodeRuntime == nullptr || !FactionsCooperate(factionIndex, (int)army->factionIndex)) {
-        continue;
-      }
-      const ModelRuntimeSlot *model = army->modelRuntimeOrSavedOffset.modelRuntime;
-      if (model == nullptr || model->definitionOrSavedId.runtimeDefinition == nullptr ||
-          model->definitionOrSavedId.runtimeDefinition->accelerationPerTick == 0) {
-        continue;
-      }
-      const bool activeMove = Any(army->movementStateFlags & ARMY_MOVEMENT_ACTIVE);
-      const bool groupedAttack = Any(army->aiUnitFlags & AI_UNIT_STATE94_GROUP_ASSIGNED);
-      if (!activeMove && !groupedAttack) {
-        continue;
-      }
-      const ArmyMovementRuntime *mov = reinterpret_cast<const ArmyMovementRuntime *>(army);
-      Q12 gx = mov->movementTargetWorldXQ12;
-      Q12 gy = mov->movementTargetWorldYQ12;
-      if (!activeMove && groupedAttack && army->assignedTargetArmyRuntime != 0) {
-        const ArmyRuntimeSlot *tgt = Thandor_U32ToPointer<ArmyRuntimeSlot>(army->assignedTargetArmyRuntime);
-        if (tgt != nullptr && tgt->modelNodeRuntime != nullptr) {
-          gx = tgt->modelNodeRuntime->worldTransform.translation.x;
-          gy = tgt->modelNodeRuntime->worldTransform.translation.y;
-        }
-      }
-      const int64_t dx = std::llabs((int64_t)gx - (int64_t)targetX);
-      const int64_t dy = std::llabs((int64_t)gy - (int64_t)targetY);
-      if (dx + dy <= FF_CLUSTER_RADIUS_Q12 * 2) {
-        count++;
-        if (count >= FF_CLUSTER_MIN_UNITS) {
-          break;
-        }
+  int64_t maxSpanQ12 = 0;
+  for (const ActiveMoverSample &m : s_tickMovers) {
+    if (!FactionsCooperate(factionIndex, m.faction)) {
+      continue;
+    }
+    const int64_t dx = std::llabs((int64_t)m.goalX - (int64_t)targetX);
+    const int64_t dy = std::llabs((int64_t)m.goalY - (int64_t)targetY);
+    if (dx + dy <= FF_CLUSTER_RADIUS_Q12 * 2) {
+      count++;
+      const int64_t sx = std::llabs((int64_t)m.posX - (int64_t)targetX);
+      const int64_t sy = std::llabs((int64_t)m.posY - (int64_t)targetY);
+      const int64_t span = (sx > sy) ? sx : sy;
+      if (span > maxSpanQ12) {
+        maxSpanQ12 = span;
       }
     }
   }
-  ClusterCountCache &slot = s_clusterCache[s_clusterCursor++ & 15u];
+  /* 4 scratch cells per world field (Q12_ONE) */
+  const uint32_t maxDistCells = static_cast<uint32_t>((maxSpanQ12 * 4) / (int64_t)Q12_ONE) + 16u;
+  ClusterCountCache &slot = s_clusterCache[s_clusterCursor++ & 63u];
   slot.tick = now;
   slot.faction = factionIndex;
   slot.qRow = qRow;
   slot.qCol = qCol;
   slot.count = count;
+  slot.maxDistCells = maxDistCells;
+  *outMaxDistCells = maxDistCells;
   return count;
 }
 
-/* Builds a static-only integration field from (targetRow, targetCol) using Dial's buckets. */
+/* Builds a bounded static-only integration field from (targetRow, targetCol) using Dial's buckets. */
 bool BuildFlowField(FlowFieldEntry &entry, int targetRow, int targetCol, int factionIndex,
                     uint8_t radiusClass, uint8_t traversalClass, uint32_t entityClassMask,
-                    const uint8_t *closedWalls)
+                    const uint8_t *closedWalls, uint32_t costLimit)
 {
   const uint32_t W = g_GridScratchWidth;
   const uint32_t H = g_GridScratchHeight;
@@ -212,11 +252,12 @@ bool BuildFlowField(FlowFieldEntry &entry, int targetRow, int targetCol, int fac
     return false;
   }
 
+  const uint32_t cappedCostMax = std::min<uint32_t>(costLimit, FF_COST_MAX);
   const int32_t offsets[6] = {-(int32_t)W, -(int32_t)W + 1, 1, -1, (int32_t)W - 1, (int32_t)W};
   uint32_t currentCost = 0;
   uint32_t remaining = seeded;
 
-  while (remaining > 0 && currentCost <= FF_COST_MAX) {
+  while (remaining > 0 && currentCost <= cappedCostMax) {
     std::vector<uint32_t> &bucket = s_buckets[currentCost & (FF_DIAL_BUCKETS - 1u)];
     if (bucket.empty()) {
       currentCost++;
@@ -253,7 +294,7 @@ bool BuildFlowField(FlowFieldEntry &entry, int targetRow, int targetCol, int fac
           step += 2u;
         }
         const uint32_t nextCost = currentCost + step;
-        if (nextCost <= FF_COST_MAX && nextCost < entry.cost[nIdx]) {
+        if (nextCost <= cappedCostMax && nextCost < entry.cost[nIdx]) {
           entry.cost[nIdx] = static_cast<uint16_t>(nextCost);
           s_buckets[nextCost & (FF_DIAL_BUCKETS - 1u)].push_back(nIdx);
           remaining++;
@@ -271,6 +312,7 @@ bool BuildFlowField(FlowFieldEntry &entry, int targetRow, int targetCol, int fac
   entry.traversalClass = traversalClass;
   entry.staticGen = s_staticGen;
   entry.builtTick = AiImproved_GameTicks();
+  entry.costLimit = cappedCostMax;
   entry.hadClosedWalls = (closedWalls != nullptr);
   entry.lastUse = ++s_useCounter;
   return true;
@@ -278,7 +320,8 @@ bool BuildFlowField(FlowFieldEntry &entry, int targetRow, int targetCol, int fac
 
 FlowFieldEntry *AcquireFlowField(int targetRow, int targetCol, int factionIndex,
                                  uint8_t radiusClass, uint8_t traversalClass,
-                                 uint32_t entityClassMask, const uint8_t *closedWalls)
+                                 uint32_t entityClassMask, const uint8_t *closedWalls,
+                                 uint32_t neededCostLimit)
 {
   const int qRow = targetRow & ~3;
   const int qCol = targetCol & ~3;
@@ -286,27 +329,41 @@ FlowFieldEntry *AcquireFlowField(int targetRow, int targetCol, int factionIndex,
   const bool hasWalls = (closedWalls != nullptr);
 
   FlowFieldEntry *lru = &s_cache[0];
+  FlowFieldEntry *staleMatch = nullptr;
   for (FlowFieldEntry &e : s_cache) {
     if (e.valid &&
         e.quantTargetRow == qRow && e.quantTargetCol == qCol &&
         e.factionIndex == factionIndex &&
         e.radiusClass == radiusClass && e.traversalClass == traversalClass &&
-        e.staticGen == s_staticGen &&
         e.width == g_GridScratchWidth && e.height == g_GridScratchHeight &&
-        e.hadClosedWalls == hasWalls &&
-        (uint32_t)(now - e.builtTick) <= FF_MAX_AGE_TICKS) {
-      e.lastUse = ++s_useCounter;
-      return &e;
+        e.hadClosedWalls == hasWalls) {
+      if (e.staticGen == s_staticGen && (uint32_t)(now - e.builtTick) <= FF_MAX_AGE_TICKS &&
+          e.costLimit >= neededCostLimit) {
+        e.lastUse = ++s_useCounter;
+        return &e;
+      }
+      staleMatch = &e;
     }
     if (!e.valid || e.lastUse < lru->lastUse) {
       lru = &e;
     }
   }
-  if (!BuildFlowField(*lru, targetRow, targetCol, factionIndex, radiusClass, traversalClass,
-                      entityClassMask, closedWalls)) {
+  /* Hitch guard: build at most 1 flow field per simulation tick. If another field already built this tick,
+     keep serving a slightly stale matching field for 1-2 ticks or let A* handle this single unit. */
+  if (s_lastBuildTick == now) {
+    if (staleMatch != nullptr) {
+      staleMatch->lastUse = ++s_useCounter;
+      return staleMatch;
+    }
     return nullptr;
   }
-  return lru;
+  FlowFieldEntry *targetSlot = (staleMatch != nullptr) ? staleMatch : lru;
+  s_lastBuildTick = now;
+  if (!BuildFlowField(*targetSlot, targetRow, targetCol, factionIndex, radiusClass, traversalClass,
+                      entityClassMask, closedWalls, neededCostLimit)) {
+    return nullptr;
+  }
+  return targetSlot;
 }
 
 } // namespace
@@ -315,6 +372,9 @@ void FlowField_OnSessionStart()
 {
   s_staticGen++;
   s_useCounter = 0;
+  s_lastBuildTick = UINT32_MAX;
+  s_tickMoversTick = UINT32_MAX;
+  s_tickMovers.clear();
   for (FlowFieldEntry &e : s_cache) {
     e.valid = false;
     e.cost.clear();
@@ -365,7 +425,9 @@ bool FlowField_TryPlanMove(GameEntityRuntime *routeEntityRuntime,
   const int faction = (int)army->factionIndex;
   const int qRow = targetRow & ~3;
   const int qCol = targetColumn & ~3;
-  const uint32_t clusterCount = CountClusterMovers(faction, qRow, qCol, (Q12)targetWorldXQ12, (Q12)targetWorldYQ12);
+  uint32_t maxClusterDistCells = 0;
+  const uint32_t clusterCount =
+      CountClusterMovers(faction, qRow, qCol, (Q12)targetWorldXQ12, (Q12)targetWorldYQ12, &maxClusterDistCells);
   if (clusterCount < FF_CLUSTER_MIN_UNITS) {
     return false;
   }
@@ -377,8 +439,13 @@ bool FlowField_TryPlanMove(GameEntityRuntime *routeEntityRuntime,
   OwnSearch_PrepareClosedWalls(worldRuntime, faction, (Q12)def->footprintRadius);
   const uint8_t *closedWalls = OwnSearch_ClosedWalls();
 
+  const uint32_t unitDistCells = static_cast<uint32_t>(
+      OwnSearchCore::HexDistance(startRow - targetRow, startColumn - targetColumn));
+  const uint32_t neededCells = std::max(maxClusterDistCells, unitDistCells + 16u);
+  const uint32_t neededCostLimit = std::min<uint32_t>(FF_COST_MAX, neededCells * 6u + 300u);
+
   FlowFieldEntry *field = AcquireFlowField(targetRow, targetColumn, faction, radiusClass, traversalClass,
-                                           entityClassMask, closedWalls);
+                                           entityClassMask, closedWalls, neededCostLimit);
   if (field == nullptr) {
     return false;
   }

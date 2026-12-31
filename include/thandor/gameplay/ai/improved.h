@@ -63,6 +63,44 @@ inline constexpr int AI_IMPROVED_LEVEL_APOCALYPSE = 9;
 inline constexpr int AI_IMPROVED_LEVEL_TWILIGHT = 10; /* "Ragnaroek" */
 inline constexpr int AI_IMPROVED_LEVEL_MAXIMUM = 10;
 
+/* Per-faction AI behaviour doctrine (active from level 2 to 10; independent of difficulty level). */
+enum AiBehaviour : int {
+  AI_BEHAVIOUR_BALANCED = 0,
+  AI_BEHAVIOUR_SUPPLY_HUNTER,
+  AI_BEHAVIOUR_FORTRESS,
+  AI_BEHAVIOUR_BLITZKRIEG,
+  AI_BEHAVIOUR_ECONOMY_TECH,
+  AI_BEHAVIOUR_AIR_LORD,
+  AI_BEHAVIOUR_SIEGE,
+  AI_BEHAVIOUR_TANK_SPEC,
+  AI_BEHAVIOUR_WALKER_SPEC,
+  AI_BEHAVIOUR_GLIDER_SPEC,
+  AI_BEHAVIOUR_RANDOM,
+  AI_BEHAVIOUR_COUNT
+};
+
+/* Configured default behaviour for faction colour 1..8 (Ares..Golrathen) from thandor.ini [ki]. */
+AiBehaviour AiImproved_ConfiguredBehaviourForColor(int colorIndex);
+/* Session behaviour override set on the "Partei auswaehlen" screen for faction slot 1..7 (-1 clears all overrides). */
+void AiImproved_ClearFrontendBehaviours();
+void AiImproved_SetFrontendBehaviour(int factionSlot, AiBehaviour behaviour);
+AiBehaviour AiImproved_GetFrontendBehaviour(int factionSlot, int colorIndex);
+/* Effective resolved behaviour for faction 1..7 in the active session (never returns RANDOM; BALANCED below level 2). */
+AiBehaviour AiImproved_FactionBehaviour(FactionRuntimeIndex factionIndex);
+/* Level 8..10 weapon/unit/tower tier filter: true when assetId is allowed at the current AI level. */
+bool AiImproved_AssetAllowedForLevel(uint32_t assetId);
+/* Behaviour-specific unit score multiplier in percent (100 = neutral, >100 preferred, <100 deprioritized). */
+int AiImproved_BehaviourUnitScorePercent(FactionRuntimeIndex factionIndex, uint32_t assetId, int chassisClass);
+/* Target count of Xenite silos (tritium=false) or Tritium tanks (tritium=true) for level >= 2:
+   min(level * extractorCount, 20), 0 below level 2. */
+uint32_t AiImproved_StorageTargetCount(bool tritium);
+/* Level- and behaviour-adjusted attack pause between completed attack sequences (in ticks). */
+uint32_t AiImproved_AttackPauseTicksForFaction(FactionRuntimeIndex factionIndex);
+/* Behaviour-adjusted aircraft & laser-coil quota for a specific faction. */
+uint32_t AiImproved_AirAndCoilQuotaForFaction(FactionRuntimeIndex factionIndex, bool aircraft);
+/* True when the behaviour allows building the airport even before a heavy factory. */
+bool AiImproved_BehaviourEarlyAirport(FactionRuntimeIndex factionIndex);
+
 /* ArmyRuntimeSlot.aiUnitFlags bit of the improved AI: the unit is retreating to the base to repair. The original
    uses only bit 0 (AI_UNIT_STATE94_GROUP_ASSIGNED). */
 inline constexpr uint32_t AI_IMPROVED_UNIT_FLAG_RETREATING = 0x2;
@@ -512,6 +550,8 @@ bool AiImproved_PioneerSiteFailed(const AiImprovedPioneerMemory *memory,Q12 worl
 
 /* Purchase limit: own units (workspace 01) must be below this count (the original tests < 11). */
 uint32_t AiImproved_ArmyUnitLimit();
+uint32_t AiImproved_ArmyUnitLimitForFaction(FactionRuntimeIndex factionIndex);
+bool AiImproved_CheatsDisabled();
 /* Levels 8 to 10: only a few repeated route plans of AI units per simulation step, the others wait one step. True:
    this one waits. Counts the call. A unit that was only pushed a little since its last plan waits its pause as well. */
 bool AiImproved_RouteRetryMustWait(int factionIndex,int slotIndex,Q12 worldX,Q12 worldY);
@@ -1105,6 +1145,14 @@ uint32_t AiImproved_AirAlertCooldownTicks();
 
 /* True when the shared static Flow Field for large armies (>6 units) is enabled. */
 bool AiImproved_FlowFieldActive();
+
+/* Briefing sliders (single-player only, ignored in network games and "Original Thandor"):
+   - Aggression (50..200 %, default 100): scales AI post-wave pause, wave cadence, and group attack threshold.
+   - Player extraction (50..250 %, default 100): scales human Xenite & Tritium extraction rate. */
+uint32_t AiImproved_AggressionPercent();
+uint32_t AiImproved_PlayerExtractionPercent();
+void AiImproved_SetBriefingAggressionPercent(int percent, bool persist);
+void AiImproved_SetBriefingPlayerExtractionPercent(int percent, bool persist);
 
 /* Improved AI: a deposit that no building of the faction can ever reach (not placeable now and beyond the reach of
    the storage chain) is only opened by the pioneer vehicle, whose base carries its own building area. While such a

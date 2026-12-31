@@ -662,8 +662,8 @@ void QueueTextureLevels(const AtlasKey &key, uint32_t x, uint32_t y, size_t sour
       }
     };
 
-    if (width >= 64u && height >= 64u) {
-      thandor::ParallelFor(height, 16u, processRows);
+    if (!constantRgb && width >= 128u && height >= 128u) {
+      thandor::ParallelFor(height, 32u, processRows);
     }
     else {
       processRows(0u, height);
@@ -714,8 +714,8 @@ void QueueTextureConversion(const AtlasKey &key, uint32_t x, uint32_t y) noexcep
         }
       }
     };
-    if (width >= 128u && height >= 128u) {
-      thandor::ParallelFor(height, 32u, convertRows);
+    if (!constantRgb && width >= 256u && height >= 256u) {
+      thandor::ParallelFor(height, 64u, convertRows);
     }
     else {
       convertRows(0u, height);
@@ -1061,9 +1061,26 @@ bool AtlasSlotOfTexture(const GraphicsTextureSetEntry *entry, AtlasVariant varia
     return true;
   }
   const size_t texelCount = static_cast<size_t>(1u << key.widthLog2) << key.heightLog2;
-  uint32_t hash = HashBytes(key.texels, (key.palette != nullptr) ? texelCount : texelCount * 4, 0);
-  if (key.palette != nullptr) {
-    hash = HashBytes(key.palette, GFX_PALETTE_BANK_SIZE, hash);
+  const size_t texelBytes = (key.palette != nullptr) ? texelCount : texelCount * 4;
+  const bool isDynamicShadow = (g_GraphicsShadingGeneratedAsset != nullptr) &&
+                               (asset == reinterpret_cast<const uint8_t *>(g_GraphicsShadingGeneratedAsset));
+  uint32_t hash = 0;
+  if (isDynamicShadow || texelBytes <= 512u) {
+    hash = HashBytes(key.texels, texelBytes, 0);
+    if (key.palette != nullptr) {
+      hash = HashBytes(key.palette, GFX_PALETTE_BANK_SIZE, hash);
+    }
+  }
+  else {
+    /* Static 3D GFX assets are immutable during a session; sample head/mid/tail + palette so a reused arena
+       address on map switch still invalidates cleanly without hashing 2-6 MiB every single frame. */
+    hash = HashBytes(key.texels, 64u, static_cast<uint32_t>(texelBytes));
+    hash = HashBytes(key.texels + (texelBytes >> 1), 64u, hash);
+    hash = HashBytes(key.texels + texelBytes - 64u, 64u, hash);
+    if (key.palette != nullptr) {
+      hash = HashBytes(key.palette, 64u, hash);
+      hash = HashBytes(key.palette + GFX_PALETTE_BANK_SIZE - 64u, 64u, hash);
+    }
   }
   if (found != s_gpu.atlasSlots.end()) {
     found->second.validatedScene = s_gpu.sceneSerial;
@@ -2103,6 +2120,8 @@ void RecordSceneRuns(SDL_GPUCommandBuffer *&commands, SDL_GPUTexture *colorTextu
       SDL_PushGPUFragmentUniformData(commands, 0, &filterUniforms, sizeof filterUniforms);
     }
     SDL_GPUGraphicsPipeline *boundPipeline = nullptr;
+    SDL_Rect boundScissor{0, 0, 0, 0};
+    bool scissorBound = false;
     /* Every pipeline bind costs a sampler descriptor on Direct3D 12 (see kDescriptorWriteBudget), so as few
        pipeline switches as possible. */
     auto bind = [&](SDL_GPUGraphicsPipeline *pipeline) {
@@ -2124,16 +2143,17 @@ void RecordSceneRuns(SDL_GPUCommandBuffer *&commands, SDL_GPUTexture *colorTextu
         }
         SDL_BindGPUVertexBuffers(renderPass, 0, &binding, 1);
         boundPipeline = nullptr;
+        scissorBound = false;
         if (filtered) {
           SDL_PushGPUFragmentUniformData(commands, 0, &filterUniforms, sizeof filterUniforms);
         }
       }
-      if (scissorScale == 1) {
-        SDL_SetGPUScissor(renderPass, &run.scissor);
-      }
-      else {
-        const SDL_Rect scaled = ScaledScissor(run.scissor, scissorScale);
-        SDL_SetGPUScissor(renderPass, &scaled);
+      const SDL_Rect wantedScissor = (scissorScale == 1) ? run.scissor : ScaledScissor(run.scissor, scissorScale);
+      if (!scissorBound || wantedScissor.x != boundScissor.x || wantedScissor.y != boundScissor.y ||
+          wantedScissor.w != boundScissor.w || wantedScissor.h != boundScissor.h) {
+        SDL_SetGPUScissor(renderPass, &wantedScissor);
+        boundScissor = wantedScissor;
+        scissorBound = true;
       }
       /* An alpha-tested run draws its colour pass (alpha pipeline) and its depth pass, in either order: no pixel is
          covered by two of its packets (AppendPacket), so the depth pass only writes where the same triangle's colour

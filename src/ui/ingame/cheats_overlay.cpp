@@ -155,6 +155,10 @@ static void InGameCheats_InitNode(UiNodeBase *node, UiNodeVtable *vtable, UiNode
 
 void InGameCheats_ResetSession()
 {
+  if (AiImproved_CheatsDisabled()) {
+    g_UiCommandRuntimeFlags = g_UiCommandRuntimeFlags &
+                              ~(UI_COMMAND_RUNTIME_FLAG_CHEATS_ENABLED | UI_COMMAND_RUNTIME_FLAG_CHEAT_FAST_BUILD);
+  }
   s_CheatInfiniteResources = false;
   s_CheatInfiniteEnergy = false;
   s_CheatOverflowXeniteQ4 = 0;
@@ -171,12 +175,14 @@ void InGameCheats_ResetSession()
 
 bool InGameCheats_InfiniteResources(int factionIndex)
 {
-  return s_CheatInfiniteResources && factionIndex != 0 && factionIndex == InGameCheats_LocalFactionIndex();
+  return !AiImproved_CheatsDisabled() && s_CheatInfiniteResources && factionIndex != 0 &&
+         factionIndex == InGameCheats_LocalFactionIndex();
 }
 
 bool InGameCheats_InfiniteEnergy(int factionIndex)
 {
-  return s_CheatInfiniteEnergy && factionIndex != 0 && factionIndex == InGameCheats_LocalFactionIndex();
+  return !AiImproved_CheatsDisabled() && s_CheatInfiniteEnergy && factionIndex != 0 &&
+         factionIndex == InGameCheats_LocalFactionIndex();
 }
 
 void InGameCheats_CapFactionStocks(int factionIndex,
@@ -515,6 +521,9 @@ void InGameCheatsOverlay_EnsureMenuButton(UiNodeBase *gameMenuWindow,
   if (gameMenuWindow == nullptr || gameMenuWindow == UI_NODE_NONE || styleSource == nullptr) {
     return;
   }
+  if (AiImproved_CheatsDisabled()) {
+    wanted = false;
+  }
   InGameCheats_RegisterActions();
   UiNodeBase *button = &s_CheatsMenuButton.selectable.base;
   bool present = false;
@@ -593,7 +602,8 @@ static bool InGameCheatsOverlay_Contains(UiNodeBase *node)
 
 void InGameCheatsOverlay_Open(UiNodeBase *sourceNode)
 {
-  if (!InGameCheats_IsLocalSinglePlayer() || sourceNode == nullptr || sourceNode == UI_NODE_NONE) {
+  if (!InGameCheats_IsLocalSinglePlayer() || AiImproved_CheatsDisabled() ||
+      sourceNode == nullptr || sourceNode == UI_NODE_NONE) {
     return;
   }
   InGameCheats_RegisterActions();

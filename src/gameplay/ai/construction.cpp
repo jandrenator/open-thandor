@@ -601,19 +601,48 @@ static bool AiConstruction_RingFallsApart(uint32_t radiusMetric,Q12 worldX,Q12 w
 {
   static std::vector<uint8_t> s_blocked;
   GridScratchCell *cells = g_GridScratchPrimary;
-  const size_t cellCount = (size_t)g_GridScratchWidth * g_GridScratchHeight;
-  if (cells == nullptr || cellCount == 0) {
+  const uint32_t scratchWidth = g_GridScratchWidth;
+  const uint32_t scratchHeight = g_GridScratchHeight;
+  if (cells == nullptr || scratchWidth == 0 || scratchHeight == 0) {
     return false;
   }
-  s_blocked.resize(cellCount);
-  for (size_t i = 0; i < cellCount; i++) {
-    s_blocked[i] = (cells[i].stateMask & GRID_SCRATCH_BLOCKED) != 0 ? 1 : 0;
+  const uint32_t scaledRowTerm = (int)((uint64_t)((int64_t)worldY * FIELD_GRID_WORLD_Y_TO_ROW_Q20) >> 32) << 11 |
+          (uint32_t)((int64_t)worldY * FIELD_GRID_WORLD_Y_TO_ROW_Q20) >> 21;
+  const int cellColumn = (int)((((int)((uint64_t)((int64_t)worldX * FIELD_GRID_WORLD_X_TO_COLUMN_Q20) >> 32) << 12 |
+                 (uint32_t)((int64_t)worldX * FIELD_GRID_WORLD_X_TO_COLUMN_Q20) >> 20) - scaledRowTerm) +
+                 GRID_SCRATCH_INDEX_BIAS_Q12) >> GRID_SCRATCH_CELL_SHIFT;
+  const int cellRow = (int)(scaledRowTerm * 2 + GRID_SCRATCH_INDEX_BIAS_Q12) >> GRID_SCRATCH_CELL_SHIFT;
+  if (cellColumn < 0 || cellRow < 0 || (int)scratchWidth <= cellColumn || (int)scratchHeight <= cellRow) {
+    return true;
+  }
+  /* Save & restore GRID_SCRATCH_BLOCKED strictly inside the local bounding box touched by
+     GridReachability_RebuildConnectedRegionAroundWorldPoint (~3,200 cells vs 262k..1M = 80..300x faster!). */
+  const int outerRadiusQ12 = (int)radiusMetric * 3 + 2600 + GRID_FOOTPRINT_RADIUS_MARGIN;
+  const int rSpan = outerRadiusQ12 / 400 + 12;
+  const int cSpan = rSpan * 2 + 20;
+  const int minRow = (cellRow - rSpan > 0) ? (cellRow - rSpan) : 0;
+  const int maxRow = (cellRow + rSpan < (int)scratchHeight - 1) ? (cellRow + rSpan) : (int)scratchHeight - 1;
+  const int minCol = (cellColumn - cSpan > 0) ? (cellColumn - cSpan) : 0;
+  const int maxCol = (cellColumn + cSpan < (int)scratchWidth - 1) ? (cellColumn + cSpan) : (int)scratchWidth - 1;
+  const size_t boxW = (size_t)(maxCol - minCol + 1);
+  const size_t boxH = (size_t)(maxRow - minRow + 1);
+  s_blocked.resize(boxW * boxH);
+  size_t k = 0;
+  for (int r = minRow; r <= maxRow; r++) {
+    const GridScratchCell *rowPtr = cells + (size_t)r * scratchWidth;
+    for (int c = minCol; c <= maxCol; c++) {
+      s_blocked[k++] = (rowPtr[c].stateMask & GRID_SCRATCH_BLOCKED) != 0 ? 1u : 0u;
+    }
   }
   const bool fallsApart = GridReachability_RebuildConnectedRegionAroundWorldPoint
                             ((FieldGridRadiusUnits)radiusMetric,worldY,worldX);
-  for (size_t i = 0; i < cellCount; i++) {
-    if (s_blocked[i] != 0) {
-      cells[i].stateMask = cells[i].stateMask | GRID_SCRATCH_BLOCKED;
+  k = 0;
+  for (int r = minRow; r <= maxRow; r++) {
+    GridScratchCell *rowPtr = cells + (size_t)r * scratchWidth;
+    for (int c = minCol; c <= maxCol; c++) {
+      if (s_blocked[k++] != 0) {
+        rowPtr[c].stateMask = rowPtr[c].stateMask | GRID_SCRATCH_BLOCKED;
+      }
     }
   }
   return fallsApart;

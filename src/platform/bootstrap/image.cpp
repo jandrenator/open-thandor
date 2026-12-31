@@ -117,6 +117,48 @@ static void log_path_build(void)
     }
 }
 
+static SRWLOCK g_LogLock = SRWLOCK_INIT;
+static FILE *g_LogFile = nullptr;
+static FILE *g_PlayerLogFile = nullptr;
+static ULONGLONG g_LogLastFlushMs = 0;
+static ULONGLONG g_PlayerLogLastFlushMs = 0;
+static bool g_LogAtExitRegistered = false;
+static char g_LogFileBuf[65536];
+static char g_PlayerLogFileBuf[32768];
+
+static void Thandor_LogFlushUnlocked(void)
+{
+    if (g_LogFile != nullptr) {
+        fflush(g_LogFile);
+    }
+    if (g_PlayerLogFile != nullptr) {
+        fflush(g_PlayerLogFile);
+    }
+}
+
+static void Thandor_LogAtExit(void)
+{
+    AcquireSRWLockExclusive(&g_LogLock);
+    Thandor_LogFlushUnlocked();
+    if (g_LogFile != nullptr) {
+        fclose(g_LogFile);
+        g_LogFile = nullptr;
+    }
+    if (g_PlayerLogFile != nullptr) {
+        fclose(g_PlayerLogFile);
+        g_PlayerLogFile = nullptr;
+    }
+    ReleaseSRWLockExclusive(&g_LogLock);
+}
+
+static void Thandor_LogFlush(void)
+{
+    if (TryAcquireSRWLockExclusive(&g_LogLock)) {
+        Thandor_LogFlushUnlocked();
+        ReleaseSRWLockExclusive(&g_LogLock);
+    }
+}
+
 /* The run's log file (built on the first use); every writer of the log goes through it. */
 static const char *log_path(void)
 {
@@ -128,17 +170,37 @@ static const char *log_path(void)
 
 void Thandor_Log(const char *format, ...)
 {
-    FILE *out;
     va_list args;
+    AcquireSRWLockExclusive(&g_LogLock);
     log_path();
-    if ((out = fopen(g_LogPath, "a")) == nullptr) {
+    if (g_LogFile == nullptr && g_LogPath[0] != '\0') {
+        g_LogFile = fopen(g_LogPath, "a");
+        if (g_LogFile != nullptr) {
+            setvbuf(g_LogFile, g_LogFileBuf, _IOFBF, sizeof g_LogFileBuf);
+            if (!g_LogAtExitRegistered) {
+                g_LogAtExitRegistered = true;
+                atexit(Thandor_LogAtExit);
+            }
+        }
+    }
+    if (g_LogFile == nullptr) {
+        ReleaseSRWLockExclusive(&g_LogLock);
         return;
     }
     va_start(args, format);
-    vfprintf(out, format, args);
+    vfprintf(g_LogFile, format, args);
     va_end(args);
-    fputc('\n', out);
-    fclose(out);
+    fputc('\n', g_LogFile);
+    const ULONGLONG now = GetTickCount64();
+    const bool urgent = (format != nullptr) &&
+                        (strncmp(format, "Ptr32", 5) == 0 || strncmp(format, "crash", 5) == 0 ||
+                         strncmp(format, "low memory at shutdown", 22) == 0 ||
+                         strncmp(format, "hang", 4) == 0);
+    if (urgent || now - g_LogLastFlushMs >= 1000u) {
+        fflush(g_LogFile);
+        g_LogLastFlushMs = now;
+    }
+    ReleaseSRWLockExclusive(&g_LogLock);
 }
 
 /* open-thandor: the player's actions (gameplay/session/player_record.cpp) go to a file of their own next to the
@@ -146,8 +208,8 @@ void Thandor_Log(const char *format, ...)
 void Thandor_LogPlayer(const char *format, ...)
 {
     static char s_PlayerLogPath[MAX_PATH];
-    FILE *out;
     va_list args;
+    AcquireSRWLockExclusive(&g_LogLock);
     if (s_PlayerLogPath[0] == '\0') {
         const char *base = log_path();
         size_t length = strlen(base);
@@ -155,19 +217,36 @@ void Thandor_LogPlayer(const char *format, ...)
             length -= 4;
         }
         if (length + sizeof "_spieler.log" > sizeof s_PlayerLogPath) {
+            ReleaseSRWLockExclusive(&g_LogLock);
             return;
         }
         memcpy(s_PlayerLogPath, base, length);
         strcpy(s_PlayerLogPath + length, "_spieler.log");
     }
-    if ((out = fopen(s_PlayerLogPath, "a")) == nullptr) {
+    if (g_PlayerLogFile == nullptr && s_PlayerLogPath[0] != '\0') {
+        g_PlayerLogFile = fopen(s_PlayerLogPath, "a");
+        if (g_PlayerLogFile != nullptr) {
+            setvbuf(g_PlayerLogFile, g_PlayerLogFileBuf, _IOFBF, sizeof g_PlayerLogFileBuf);
+            if (!g_LogAtExitRegistered) {
+                g_LogAtExitRegistered = true;
+                atexit(Thandor_LogAtExit);
+            }
+        }
+    }
+    if (g_PlayerLogFile == nullptr) {
+        ReleaseSRWLockExclusive(&g_LogLock);
         return;
     }
     va_start(args, format);
-    vfprintf(out, format, args);
+    vfprintf(g_PlayerLogFile, format, args);
     va_end(args);
-    fputc('\n', out);
-    fclose(out);
+    fputc('\n', g_PlayerLogFile);
+    const ULONGLONG now = GetTickCount64();
+    if (now - g_PlayerLogLastFlushMs >= 1000u) {
+        fflush(g_PlayerLogFile);
+        g_PlayerLogLastFlushMs = now;
+    }
+    ReleaseSRWLockExclusive(&g_LogLock);
 }
 
 /* `module+0xoffset` of a code address: the fallback without a symbol (addr2line or tools/data/symbolize.py
@@ -727,6 +806,7 @@ static LONG WINAPI crash_filter(EXCEPTION_POINTERS *info)
 {
     char path[MAX_PATH];
     FILE *out;
+    Thandor_LogFlush();
     raw_crash_dump(info);
     HANDLE process = GetCurrentProcess();
     HANDLE thread = GetCurrentThread();

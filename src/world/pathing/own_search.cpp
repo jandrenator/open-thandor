@@ -26,13 +26,35 @@ struct RegionCache {
   uint32_t width = 0;
   uint32_t height = 0;
   uint32_t areas = 0;
+  uint32_t used = 0;
   bool valid = false;
   std::vector<uint16_t> labels;
 };
 
-RegionCache s_regions[4];
+/* Thandor has up to 7 terrain traversal classes (bits 24..30); 16 LRU slots eliminate thrashing completely. */
+RegionCache s_regions[16];
+uint32_t s_regionUse = 0;
 std::vector<uint32_t> s_regionQueue;
 uint32_t s_generation = 1;
+
+/* Sparse A* dirty-cell tracking: lets OwnSearch_ResetForAStar clear only the cells touched by the
+   previous A* call instead of sweeping all 262k..1M scratch cells on every route plan. */
+std::vector<uint32_t> s_astarTouched;
+bool s_astarGridClean = false;
+const GridScratchCell *s_astarCleanGrid = nullptr;
+uint32_t s_astarCleanCells = 0;
+
+/* Per-tick cached list of alive class-23 walls so OwnSearch_PrepareClosedWalls never walks
+   ownerListHead on every route plan (O(1) instant return on maps with 0 walls). */
+struct TickWallSnapshot {
+  Q12 x;
+  Q12 y;
+  Q12 radius;
+  int factionIndex;
+};
+std::vector<TickWallSnapshot> s_tickWalls;
+uint32_t s_tickWallTick = UINT32_MAX;
+const WorldRuntimeContext *s_tickWallWorld = nullptr;
 
 struct SearchStats {
   uint32_t plans = 0;
@@ -121,9 +143,11 @@ RegionCache *RegionsFor(uint32_t blockBits)
   if (g_GridScratchPrimary == nullptr || width < 3 || height < 3) {
     return nullptr;
   }
+  s_regionUse++;
   RegionCache *slot = nullptr;
   for (RegionCache &cache : s_regions) {
     if (cache.valid && cache.blockBits == blockBits) {
+      cache.used = s_regionUse;
       slot = &cache;
       break;
     }
@@ -135,6 +159,9 @@ RegionCache *RegionsFor(uint32_t blockBits)
         slot = &cache;
         break;
       }
+      if (cache.used < slot->used) {
+        slot = &cache;
+      }
     }
     slot->valid = false;
   }
@@ -144,6 +171,7 @@ RegionCache *RegionsFor(uint32_t blockBits)
     slot->generation = s_generation;
     slot->width = width;
     slot->height = height;
+    slot->used = s_regionUse;
     slot->valid = true;
     s_stats.labelings++;
   }
@@ -162,6 +190,37 @@ bool OwnSearch_RegionsActive()
   return AiImproved_RegionsActive();
 }
 
+void OwnSearch_MarkGridClean()
+{
+  s_astarTouched.clear();
+  s_astarGridClean = (g_GridScratchPrimary != nullptr);
+  s_astarCleanGrid = g_GridScratchPrimary;
+  s_astarCleanCells = g_GridScratchWidth * g_GridScratchHeight;
+}
+
+void OwnSearch_InvalidateCleanGrid()
+{
+  s_astarGridClean = false;
+  s_astarCleanGrid = nullptr;
+  s_astarCleanCells = 0;
+  s_astarTouched.clear();
+}
+
+void OwnSearch_ResetForAStar()
+{
+  const uint32_t totalCells = g_GridScratchWidth * g_GridScratchHeight;
+  if (s_astarGridClean && s_astarCleanGrid == g_GridScratchPrimary && s_astarCleanCells == totalCells &&
+      g_GridScratchPrimary != nullptr) {
+    GridScratchCell *const grid = g_GridScratchPrimary;
+    for (uint32_t idx : s_astarTouched) {
+      grid[idx].pathCost = GRID_PATH_COST_UNREACHED;
+    }
+    s_astarTouched.clear();
+    return;
+  }
+  GridScratch_ResetTraversalFlagsAndCosts();
+}
+
 void OwnSearch_Propagate(GridScratchCell *originCell,int targetRow,int targetColumn)
 {
   const uint32_t width = g_GridScratchWidth;
@@ -172,10 +231,11 @@ void OwnSearch_Propagate(GridScratchCell *originCell,int targetRow,int targetCol
       (size_t)(g_GridPathCostQueueEnd - g_GridPathCostQueueBegin) > capacity) {
     capacity = (size_t)(g_GridPathCostQueueEnd - g_GridPathCostQueueBegin);
   }
+  std::vector<uint32_t> *touchedPtr = s_astarGridClean ? &s_astarTouched : nullptr;
   const OwnSearchCore::AStarResult result =
       OwnSearchCore::AStar(g_GridScratchPrimary,width,targetIndex,moverIndex,g_GridPathEntityClassMask,
                            g_GridPathBlockingMask,g_GridPathHighCostMask,(uint32_t)GRID_SCRATCH_TRAVERSAL_VISITED,
-                           capacity,s_heap,s_closedWallCells);
+                           capacity,s_heap,s_closedWallCells,touchedPtr);
   s_stats.plans++;
   s_stats.taken += result.taken;
   if (!result.reachedMover) s_stats.missed++;
@@ -222,29 +282,40 @@ void OwnSearch_PrepareClosedWalls(const WorldRuntimeContext *worldRuntime,int mo
       g_GridScratchPrimary == nullptr) {
     return;
   }
+  const uint32_t now = AiImproved_GameTicks();
+  if (s_tickWallTick != now || s_tickWallWorld != worldRuntime) {
+    s_tickWalls.clear();
+    for (WorldOwnerListNode *node = worldRuntime->ownerListHead; node != nullptr; node = node->nextNode) {
+      if (node->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
+        continue;
+      }
+      ModelRuntimeSlot *model = WorldOwnerNode_ModelRuntime(node);
+      ModelDefinition *definition = model->definitionOrSavedId.runtimeDefinition;
+      if (definition == nullptr || definition->runtimeClassId != MODEL_RUNTIME_CLASS_23) {
+        continue;
+      }
+      ArmyRuntimeSlot *army = model->ownerArmyRuntimeOrSavedOffset.armyRuntime;
+      ModelRuntimeNode *modelNode = model->rootModelNodeOrSavedOffset.modelNode;
+      if (army == nullptr || modelNode == nullptr || Any(model->classState.stateFlags & ARMY_RUNTIME_FLAG_DESTROYED)) {
+        continue;
+      }
+      s_tickWalls.push_back({(modelNode->worldTransform).translation.x,(modelNode->worldTransform).translation.y,
+                             (Q12)definition->footprintRadius,(int)army->factionIndex});
+    }
+    s_tickWallTick = now;
+    s_tickWallWorld = worldRuntime;
+  }
+  if (s_tickWalls.empty()) {
+    return;
+  }
   s_closedWalls.clear();
   const bool passage = AiImproved_WallPassageActive();
-  for (WorldOwnerListNode *node = worldRuntime->ownerListHead; node != nullptr; node = node->nextNode) {
-    if (node->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
-      continue;
-    }
-    ModelRuntimeSlot *model = WorldOwnerNode_ModelRuntime(node);
-    ModelDefinition *definition = model->definitionOrSavedId.runtimeDefinition;
-    if (definition == nullptr || definition->runtimeClassId != MODEL_RUNTIME_CLASS_23) {
-      continue;
-    }
-    ArmyRuntimeSlot *army = model->ownerArmyRuntimeOrSavedOffset.armyRuntime;
-    ModelRuntimeNode *modelNode = model->rootModelNodeOrSavedOffset.modelNode;
-    if (army == nullptr || modelNode == nullptr || Any(model->classState.stateFlags & ARMY_RUNTIME_FLAG_DESTROYED)) {
-      continue;
-    }
-    const bool closed = AiImproved_WallClosedFor((int)army->factionIndex,moverFactionIndex);
+  for (const TickWallSnapshot &w : s_tickWalls) {
+    const bool closed = AiImproved_WallClosedFor(w.factionIndex,moverFactionIndex);
     if (!closed && !passage) {
       continue; /* opens, but only for one unit at a time: the high-cost bits it stamps are right */
     }
-    s_closedWalls.push_back({(modelNode->worldTransform).translation.x,(modelNode->worldTransform).translation.y,
-                             (Q12)definition->footprintRadius + moverFootprintRadius +
-                                 (closed ? 0 : OPEN_WALL_MARGIN_Q12),
+    s_closedWalls.push_back({w.x,w.y,w.radius + moverFootprintRadius + (closed ? 0 : OPEN_WALL_MARGIN_Q12),
                              closed ? OwnSearchCore::WALL_CELL_CLOSED : OwnSearchCore::WALL_CELL_OPEN});
   }
   if (s_closedWalls.empty()) {
@@ -287,9 +358,19 @@ void OwnSearch_TerrainChanged()
   FlowField_StaticObstaclesChanged();
 }
 
+uint32_t OwnSearch_TerrainGeneration()
+{
+  return s_generation;
+}
+
 void OwnSearch_OnSessionStart()
 {
   s_generation++;
+  s_regionUse = 0;
+  s_tickWallTick = UINT32_MAX;
+  s_tickWallWorld = nullptr;
+  s_tickWalls.clear();
+  OwnSearch_InvalidateCleanGrid();
   FlowField_OnSessionStart();
   for (RegionCache &cache : s_regions) {
     cache.valid = false;

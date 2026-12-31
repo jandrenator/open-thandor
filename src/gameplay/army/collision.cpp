@@ -186,35 +186,54 @@ bool ArmyPlacementCollision_TestPointAgainstRuntimeList
   }
   firstMaskHigh = DepthInterval_BuildBinMask(queryRadiusQ12,worldYQ12);
   firstMaskLow = DepthInterval_BuildBinMask(queryRadiusQ12,worldXQ12);
-  for (; ownerNode != nullptr; ownerNode = ownerNode->nextNode) {
-    if (ownerNode->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
-      continue;
+  auto testNode = [&](WorldOwnerListNode *node) -> bool {
+    if (node->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
+      return false;
     }
-    modelClassId = WorldOwnerNode_ModelRuntime(ownerNode)->definitionOrSavedId.runtimeDefinition->runtimeClassId;
+    modelClassId = WorldOwnerNode_ModelRuntime(node)->definitionOrSavedId.runtimeDefinition->runtimeClassId;
     hit = DepthBinMasks_Overlap
-                      (firstMaskLow,firstMaskHigh,ownerNode->modelDepthBinMaskFar,
-                       ownerNode->modelDepthBinMaskNear);
+                      (firstMaskLow,firstMaskHigh,node->modelDepthBinMaskFar,
+                       node->modelDepthBinMaskNear);
     if (!hit) {
-      continue;
+      return false;
     }
     if (((placementFilterFlags & ARMY_PLACEMENT_MODE_STRUCTURES_ONLY) != 0) &&
         (g_ArmyRuntimeDepthBinClassByModelClass[modelClassId] != ARMY_DEPTH_BIN_CLASS_STRUCTURE)) {
-      continue;
+      return false;
     }
     if ((modelClassId == MODEL_RUNTIME_CLASS_00) || (modelClassId == MODEL_RUNTIME_CLASS_12)) {
-      continue;
+      return false;
     }
     hit = ArmyCollision_TestPointWithinExpandedRuntimeRadius
-                      (queryRadiusQ12,worldXQ12,worldYQ12,WorldOwnerNode_ModelRuntime(ownerNode));
+                      (queryRadiusQ12,worldXQ12,worldYQ12,WorldOwnerNode_ModelRuntime(node));
     if (hit) {
       return true;
     }
     if (modelClassId == MODEL_RUNTIME_CLASS_13) {
       hit = ArmyPlacementCandidate_TestModelAnchorDistance
-                        (queryRadiusQ12,worldXQ12,worldYQ12,WorldOwnerNode_ModelRuntime(ownerNode));
+                        (queryRadiusQ12,worldXQ12,worldYQ12,WorldOwnerNode_ModelRuntime(node));
       if (hit) {
         return true;
       }
+    }
+    return false;
+  };
+  if (thandor::SpatialGrid_IsActiveFor(worldRuntime)) {
+    static std::vector<thandor::SpatialModelCandidate> s_placeCandidates;
+    /* Extra +0x3000 pad covers class-13 factory (1,5) gate anchor offset as well as any footprint radius. */
+    const Q12 reach = queryRadiusQ12 + thandor::SpatialGrid_MaxFootprintRadiusQ12() + 0x3000;
+    thandor::SpatialGrid_QueryBox(worldXQ12 - reach, worldXQ12 + reach, worldYQ12 - reach, worldYQ12 + reach,
+                                  s_placeCandidates, false);
+    for (const thandor::SpatialModelCandidate &cand : s_placeCandidates) {
+      if (testNode(cand.node)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  for (; ownerNode != nullptr; ownerNode = ownerNode->nextNode) {
+    if (testNode(ownerNode)) {
+      return true;
     }
   }
   return false;

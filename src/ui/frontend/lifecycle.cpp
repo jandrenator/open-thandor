@@ -12,6 +12,7 @@
 #include <thandor/thandor.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/ui/frontend/campaign_tab.h>
+#include <thandor/ui/frontend/ai_compendium_panel.h>
 #include <thandor/ui/core/key_bindings_panel.h>
 #include <thandor/version.h>
 
@@ -585,7 +586,8 @@ void FrontendRuntime_ShutdownAndReleaseResources()
   g_CursorVisibilityToken--;
   if (g_FrontendRootNode != nullptr) {
     FrontendTeardown_SaveStatusTextAndHostAddress(&g_FrontendRootNode->frontendRoot.root);
-    /* project code: the key binding panel (module nodes) is unlinked when it is shown on the options page */
+    /* project code: detach dynamic frontend overlays before freeing the frontend root */
+    FrontendCompendiumOverlay_Reset();
     if (KeyBindingsPanel_IsAttached() && UiNode_GetRoot(KeyBindingsPanel_Root()) == &root->base) {
       KeyBindingsPanel_Detach();
     }
@@ -694,6 +696,7 @@ bool FrontendVersionLabel_Layout(FrontendVersionLabelLayout *layout)
 
   if ((frontendRoot == nullptr) || (g_UiRootNode != &frontendRoot->frontendRoot.root) || (g_FrontendActiveRomRecord == nullptr) ||
       (g_FrontendActiveRomRecord->recordId != FRONTEND_ROM_RECORD_MAIN_MENU) ||
+      FrontendCompendiumOverlay_IsOpen() ||
       (UiPageStack_ActivePageIndex(UiLayoutContainerControl_AsPageStack(&frontendRoot->frontendViewModeStack)) != 0) ||
       (UiPageStack_ActivePageIndex(UiLayoutContainerControl_AsPageStack(&frontendRoot->frontendPageStack)) !=
        FRONTEND_PAGE_MAIN)) {

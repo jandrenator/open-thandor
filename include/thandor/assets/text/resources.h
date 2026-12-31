@@ -332,6 +332,12 @@ static_assert(TEXT_ID_MISSION_OBJECTIVE_SHORT_BASE + TEXT_ID_MISSION_OBJECTIVE_S
 #define TEXT_ID_AI_SETTINGS_MODS_BUTTON (TEXT_ID_AI_SETTINGS_BASE + 2) /* "Mods" (v18h, the options page) */
 #define TEXT_ID_AI_SETTINGS_GRAFIK_BUTTON (TEXT_ID_AI_SETTINGS_BASE + 3) /* "Grafik" (the options page, mod "grafik") */
 #define TEXT_ID_INGAME_CHEATS_BUTTON (TEXT_ID_AI_SETTINGS_BASE + 4) /* "Cheats" (in-game ESC menu) */
+#define TEXT_ID_INGAME_DAMAGE_CALC_BUTTON (TEXT_ID_AI_SETTINGS_BASE + 5) /* "Kampfrechner" (in-game ESC menu) */
+#define TEXT_ID_MENU_COMPENDIUM_HINT (TEXT_ID_AI_SETTINGS_BASE + 6) /* "KI-Nachschlagewerk" (3D menu room door) */
+/* Jdnr: AI behaviour column on the "Partei auswaehlen" page (0x7F0410..0x7F041B). */
+#define TEXT_ID_KI_BEHAVIOUR_HEADER (TEXT_ID_AI_SETTINGS_BASE + 0x10) /* "Verhalten" */
+#define TEXT_ID_KI_BEHAVIOUR_BASE (TEXT_ID_AI_SETTINGS_BASE + 0x11)   /* 11 behaviour labels (0..10) */
+inline constexpr int TEXT_ID_KI_BEHAVIOUR_COUNT = 11;
 static_assert(TEXT_ID_CUSTOM_MAPS_HINT_BASE + TEXT_ID_CUSTOM_MAPS_HINT_RESERVED <= TEXT_ID_AI_SETTINGS_BASE,
               "the custom maps hint texts end before the AI settings texts");
 

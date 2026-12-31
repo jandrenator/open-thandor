@@ -9,6 +9,7 @@
    segment updates and the footprint traversal flags around a world point. */
 
 #include <thandor/world/pathing/route.h>
+#include <thandor/world/runtime/spatial_grid.h>
 #include <thandor/gameplay/army/evade.h>
 #include <thandor/thandor.h>
 #include <thandor/platform/debug/hooks.h>
@@ -87,22 +88,27 @@ bool PathingWithoutOwnUnits::Lift(const GameEntityRuntime *mover,int factionInde
   if (lifted || worldRuntime == nullptr || g_GridScratchPrimary == nullptr || (!aiAllowed && !humanAllowed)) {
     return false;
   }
+  /* Only mobile units (and class-23 walls) stamp GRID_SCRATCH_HIGH_DISTANCE_BANDS; static buildings stamp
+     GRID_SCRATCH_LOW_DISTANCE_BANDS and are never lifted. Saving/clearing ONLY high bands avoids wiping and
+     re-stamping 150+ static buildings on every JamPass/cut-off replan! */
   const size_t cells = (size_t)g_GridScratchWidth * g_GridScratchHeight;
   uint32_t *bits = GridScratchCell_StateMaskBits(g_GridScratchPrimary);
   s_liftedDistanceBands.resize(cells);
   for (size_t cell = 0; cell < cells; cell++) {
-    s_liftedDistanceBands[cell] = bits[cell * 2] & GRID_SCRATCH_DISTANCE_BANDS;
-    bits[cell * 2] &= ~GRID_SCRATCH_DISTANCE_BANDS;
+    s_liftedDistanceBands[cell] = bits[cell * 2] & GRID_SCRATCH_HIGH_DISTANCE_BANDS;
+    bits[cell * 2] &= ~GRID_SCRATCH_HIGH_DISTANCE_BANDS;
   }
   for (WorldOwnerListNode *node = worldRuntime->ownerListHead; node != nullptr; node = node->nextNode) {
     if (node->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) continue;
     GameEntityRuntime *entity = WorldOwnerNode_EntityRuntime(node);
     if (entity == mover) continue;
     ModelDefinition *definition = entity->common.ownership.modelDefinition();
+    auto handler = g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.gridInfluenceAdd[definition->runtimeClassId];
+    if (handler == &GridInfluence_AddLowDistanceBands || handler == &GridInfluence_AddNoOp) continue;
     ArmyRuntimeSlot *army = entity->common.ownership.linkedArmyRuntime();
     if (definition->accelerationPerTick != 0 && army != nullptr && (int)army->factionIndex == factionIndex &&
         !Any(army->movementStateFlags & ARMY_MOVEMENT_LOCKED)) continue;
-    g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.gridInfluenceAdd[definition->runtimeClassId](entity);
+    (*handler)(entity);
   }
   lifted = true;
   return true;
@@ -120,7 +126,7 @@ void PathingWithoutOwnUnits::Restore()
   }
   uint32_t *bits = GridScratchCell_StateMaskBits(g_GridScratchPrimary);
   for (size_t cell = 0; cell < cells; cell++) {
-    bits[cell * 2] = (bits[cell * 2] & ~GRID_SCRATCH_DISTANCE_BANDS) | s_liftedDistanceBands[cell];
+    bits[cell * 2] = (bits[cell * 2] & ~GRID_SCRATCH_HIGH_DISTANCE_BANDS) | s_liftedDistanceBands[cell];
   }
 }
 
@@ -332,12 +338,14 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
                         g_GridScratchPrimary + targetRow * g_GridScratchWidth + targetColumn);
     if (segmentBlocked) {
       OwnSearch_PrepareClosedWalls(worldRuntime,(int)armyRuntime->factionIndex,(Q12)modelDefinition->footprintRadius);
-      GridScratch_ResetTraversalFlagsAndCosts();
       if (OwnSearch_AStarActive()) {
-        /* v17v (ki.ini "astar"): the same cost field, found with A* towards the mover */
+        /* v17v (ki.ini "astar"): the same cost field, found with A* towards the mover;
+           sparse O(touched) reset avoids sweeping all 262k..1M scratch cells on every route plan. */
+        OwnSearch_ResetForAStar();
         OwnSearch_Propagate(routeScratchCell,targetRow,targetColumn);
       }
       else {
+        GridScratch_ResetTraversalFlagsAndCosts();
         GridPathCost_PropagateWeightedHexNeighbors
                   (GridPathCost_PropagationPasses(),routeScratchCell,targetRow,targetColumn);
       }
@@ -356,11 +364,12 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
       bool cutOff = startCutOff();
       if (cutOff && withoutOwnUnits.Lift(routeEntityRuntime,(int)armyRuntime->factionIndex,worldRuntime)) {
         /* open-thandor: shut in by its own parked units only? */
-        GridScratch_ResetTraversalFlagsAndCosts();
         if (OwnSearch_AStarActive()) {
+          OwnSearch_ResetForAStar();
           OwnSearch_Propagate(routeScratchCell + scratchWidth,targetRow,targetColumn);
         }
         else {
+          GridScratch_ResetTraversalFlagsAndCosts();
           GridPathCost_PropagateWeightedHexNeighbors
                     (GridPathCost_PropagationPasses(),routeScratchCell + scratchWidth,targetRow,targetColumn);
         }
@@ -380,12 +389,13 @@ EntityPathing_ResolveDestinationAndRebuildRoutes
         cellCenterWorldPosition = GridScratch_CellCenterWorldPosition(reachableRow,reachableColumn);
         targetWorldXQ12 = cellCenterWorldPosition.worldXQ12;
         targetWorldYQ12 = cellCenterWorldPosition.worldYQ12;
-        GridScratch_ResetTraversalFlagsAndCosts();
         /* unlike the first propagation, the origin passed here is the row above the start cell */
         if (OwnSearch_AStarActive()) {
+          OwnSearch_ResetForAStar();
           OwnSearch_Propagate(routeScratchCell,reachableRow,reachableColumn);
         }
         else {
+          GridScratch_ResetTraversalFlagsAndCosts();
           GridPathCost_PropagateWeightedHexNeighbors
                     (GridPathCost_PropagationPasses(),routeScratchCell,reachableRow,reachableColumn);
         }
@@ -529,14 +539,26 @@ EntityPathing_RebuildOverlappingGroupRoutes
   pairSlotsLeft = EntityPathing_PriorityPairCapacity(); /* g_EntityPathingPriorityPairs points at g_EntityPathingPriorityPairStorage */
   g_EntityPathingPriorityPairCount = 0;
   pairCursor = g_EntityPathingPriorityPairs;
-  do {
-    if (ownerNode->ownerClassId == WORLD_OWNER_RUNTIME_MODEL) {
-      candidateEntity = WorldOwnerNode_EntityRuntime(ownerNode);
+  if (thandor::SpatialGrid_IsActiveFor(worldRuntime)) {
+    static std::vector<thandor::SpatialModelCandidate> s_groupCandidates;
+    const Q12 midX = (Q12)(((int64_t)entityWorldX + (int64_t)targetWorldX) >> 1);
+    const Q12 midY = (Q12)(((int64_t)entityWorldY + (int64_t)targetWorldY) >> 1);
+    const Q12 pad = (Q12)searchRadius + thandor::SpatialGrid_MaxFootprintRadiusQ12() + 0x2000;
+    thandor::SpatialGrid_QueryBox(midX - pad, midX + pad, midY - pad, midY + pad, s_groupCandidates, true);
+    for (const thandor::SpatialModelCandidate &cand : s_groupCandidates) {
+      WorldOwnerListNode *candNode = cand.node;
+      if (candNode->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
+        continue;
+      }
+      candidateEntity = WorldOwnerNode_EntityRuntime(candNode);
       candidateDefinition = (candidateEntity->common).ownership.modelDefinition();
+      if (candidateDefinition->accelerationPerTick == 0) {
+        continue;
+      }
       masksOverlap = DepthBinMasks_Overlap
-                         (ownerNode->modelDepthBinMaskFar,ownerNode->modelDepthBinMaskNear,
+                         (candNode->modelDepthBinMaskFar,candNode->modelDepthBinMaskNear,
                           secondMaskLow,secondMaskHigh);
-      if ((masksOverlap) && (candidateDefinition->accelerationPerTick != 0)) {
+      if (masksOverlap) {
         pairCursor->entity = candidateEntity;
         pairCursor->priority = 0;
         g_EntityPathingPriorityPairCount++;
@@ -547,8 +569,29 @@ EntityPathing_RebuildOverlappingGroupRoutes
         }
       }
     }
-    ownerNode = ownerNode->nextNode;
-  } while (ownerNode != nullptr);
+  }
+  else {
+    do {
+      if (ownerNode->ownerClassId == WORLD_OWNER_RUNTIME_MODEL) {
+        candidateEntity = WorldOwnerNode_EntityRuntime(ownerNode);
+        candidateDefinition = (candidateEntity->common).ownership.modelDefinition();
+        masksOverlap = DepthBinMasks_Overlap
+                           (ownerNode->modelDepthBinMaskFar,ownerNode->modelDepthBinMaskNear,
+                            secondMaskLow,secondMaskHigh);
+        if ((masksOverlap) && (candidateDefinition->accelerationPerTick != 0)) {
+          pairCursor->entity = candidateEntity;
+          pairCursor->priority = 0;
+          g_EntityPathingPriorityPairCount++;
+          pairCursor++;
+          pairSlotsLeft--;
+          if (pairSlotsLeft == 0) {
+            break;
+          }
+        }
+      }
+      ownerNode = ownerNode->nextNode;
+    } while (ownerNode != nullptr);
+  }
   if (1 < g_EntityPathingPriorityPairCount) {
     /* Only copy the full scratch grid when >1 unit actually overlaps the route corridor! */
     GridScratch_CopyPrimaryToSecondary();

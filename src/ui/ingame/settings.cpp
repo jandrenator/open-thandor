@@ -9,6 +9,9 @@
 #include <thandor/thandor.h>
 #include <thandor/ui/controls/settings_option.h>
 #include <thandor/ui/ingame/cheats_overlay.h>
+#include <thandor/ui/ingame/damage_calc_overlay.h>
+#include <thandor/core/settings/original_mode.h>
+#include <thandor/gameplay/ai/improved.h>
 
 /* UI action 0x1020 (missionHelpCloseButton; g_InGameUiActionHandlersPage10[32]): closes the mission help
    window by releasing the missionObjectivesButton toggle and running the settings page toggle on it, which
@@ -716,6 +719,7 @@ void InGameSettingsPage_ToggleAndSynchronizeControls(UiSelectableControl *settin
   isSelected = UiSelectableControl_IsSelected(settingsToggle);
   if (!isSelected) {
     InGameCheatsOverlay_Close();
+    InGameDamageCalcOverlay_Close();
     UiPageStack_SetActiveIndex(INGAME_WINDOW_PAGE_NONE,
                                UiLayoutContainerControl_AsPageStack(&image->gameWindowPageStack));
     image->worldView.base.nodeFlags &= ~UI_NODE_SUPPRESSED;
@@ -738,9 +742,11 @@ void InGameSettingsPage_ToggleAndSynchronizeControls(UiSelectableControl *settin
   UiKeyboardFocus_ReleaseNode(&image->worldView.base);
   UiPageStack_SetActiveIndex(INGAME_WINDOW_PAGE_GAME_MENU,
                              UiLayoutContainerControl_AsPageStack(&image->gameWindowPageStack));
-  InGameCheatsOverlay_EnsureMenuButton(
-      &image->gameMenuWindow.base, &image->gameMenuAudioButton,
-      (g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK) == SESSION_NETWORK_ROLE_LOCAL);
+  const bool localSingle = (g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK) == SESSION_NETWORK_ROLE_LOCAL;
+  const bool cheatsWanted = localSingle && !AiImproved_CheatsDisabled();
+  InGameCheatsOverlay_EnsureMenuButton(&image->gameMenuWindow.base, &image->gameMenuAudioButton, cheatsWanted);
+  InGameDamageCalcOverlay_EnsureMenuButton(&image->gameMenuWindow.base, &image->gameMenuAudioButton,
+                                           !OriginalMode_IsOn(), cheatsWanted);
   mapMouseOptions = PersistentSettings_ReadMapMouseOptions();
   UiSelectableControl_SetSelected(ToBits(mapMouseOptions & PERSISTENT_MAP_OPTION_AUTOMATIC_ZOOM_OFF),
                                   &image->autoZoomOffCheckbox.selectable);

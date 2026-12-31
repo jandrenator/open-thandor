@@ -52,7 +52,6 @@ void GridInfluence_AddLowDistanceBands(GameEntityRuntime *entityRuntime)
   modelNode = (entityRuntime->common).ownership.modelNode;
   entityDefinition = entityRuntime->common.ownership.modelDefinition();
   if (entityDefinition->footprintRadius != 0) {
-    FlowField_StaticObstaclesChanged();
     GridInfluence_SetLowDistanceBandsAroundWorldPoint
               (entityDefinition->footprintRadius,
                (modelNode->worldTransform).translation.y,(modelNode->worldTransform).translation.x);
@@ -73,7 +72,6 @@ void GridInfluence_RemoveLowDistanceBands(GameEntityRuntime *entityRuntime)
   modelNode = (entityRuntime->common).ownership.modelNode;
   entityDefinition = entityRuntime->common.ownership.modelDefinition();
   if (entityDefinition->footprintRadius != 0) {
-    FlowField_StaticObstaclesChanged();
     GridInfluence_ClearLowDistanceBandsAroundWorldPoint
               (entityDefinition->footprintRadius,
                (modelNode->worldTransform).translation.y,(modelNode->worldTransform).translation.x);
@@ -176,7 +174,11 @@ static int GridInfluence_SetBandsDiagonalAtomic(FieldGridCellCoordinate centerWo
   const int32_t worldYStep = (DirSign > 0) ? GRID_SCRATCH_ROW_PAIR_WORLD_Y : -GRID_SCRATCH_ROW_PAIR_WORLD_Y;
   while (bandMask != 0) {
     cellWorldYQ12 += worldYStep;
-    std::atomic_ref<uint32_t>(*scratchCell).fetch_or(bandMask * BandBase, std::memory_order_relaxed);
+    const uint32_t bits = bandMask * BandBase;
+    std::atomic_ref<uint32_t> cellRef(*scratchCell);
+    if ((cellRef.load(std::memory_order_relaxed) & bits) != bits) {
+      cellRef.fetch_or(bits, std::memory_order_relaxed);
+    }
     squaredYDistance = (cellWorldYQ12 - centerWorldYQ12) * (cellWorldYQ12 - centerWorldYQ12);
     scratchCell += stepOffset;
     if ((std::atomic_ref<uint32_t>(*scratchCell).load(std::memory_order_relaxed) & GRID_SCRATCH_BLOCKED) != 0) {
@@ -297,7 +299,11 @@ void GridInfluence_ClearDistanceBandsAndRefreshEntities(WorldOwnerListNode *enti
     bool isLow;
   };
   static std::vector<InfluenceStamp> s_stamps;
+  static uint64_t s_lastStaticHash = 0;
+  static uint32_t s_lastStaticCount = 0;
   s_stamps.clear();
+  uint64_t staticHash = 14695981039346656037ULL;
+  uint32_t staticCount = 0;
   for (WorldOwnerListNode *entityNode = entityListHead; entityNode != nullptr; entityNode = entityNode->nextNode) {
     if (entityNode->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
       continue;
@@ -310,18 +316,32 @@ void GridInfluence_ClearDistanceBandsAndRefreshEntities(WorldOwnerListNode *enti
     auto handler = g_ArmyRuntimeOrderHandlerMatrix11Columns24Classes.gridInfluenceAdd[def->runtimeClassId];
     if (handler == &GridInfluence_AddLowDistanceBands || handler == &GridInfluence_AddHighDistanceBands) {
       ModelRuntimeNode *node = (entity->common).ownership.modelNode;
-      if (handler == &GridInfluence_AddHighDistanceBands) {
+      const bool isLow = (handler == &GridInfluence_AddLowDistanceBands);
+      const Q12 wx = (node->worldTransform).translation.x;
+      const Q12 wy = (node->worldTransform).translation.y;
+      if (!isLow) {
         /* GridInfluence_RemoveHighDistanceBands clears the disc around this remembered position */
         ModelRuntimeSlot *linkedRuntime = entity->common.ownership.linkedModelRuntime();
-        linkedRuntime->classLinkState.classState68 = (node->worldTransform).translation.x;
-        linkedRuntime->classLinkState.armyLinkOrState.classState = (node->worldTransform).translation.y;
+        linkedRuntime->classLinkState.classState68 = wx;
+        linkedRuntime->classLinkState.armyLinkOrState.classState = wy;
       }
-      s_stamps.push_back(InfluenceStamp{(node->worldTransform).translation.x, (node->worldTransform).translation.y,
-                                        def->footprintRadius, handler == &GridInfluence_AddLowDistanceBands});
+      else {
+        staticCount++;
+        uint64_t h = (static_cast<uint64_t>(static_cast<uint32_t>(wx)) << 32) ^
+                     (static_cast<uint64_t>(static_cast<uint32_t>(wy)) << 12) ^
+                     static_cast<uint64_t>(def->footprintRadius);
+        staticHash = (staticHash ^ h) * 1099511628211ULL;
+      }
+      s_stamps.push_back(InfluenceStamp{wx, wy, def->footprintRadius, isLow});
     }
     else if (handler != &GridInfluence_AddNoOp) {
       (*handler)(entity);
     }
+  }
+  if (staticHash != s_lastStaticHash || staticCount != s_lastStaticCount) {
+    s_lastStaticHash = staticHash;
+    s_lastStaticCount = staticCount;
+    FlowField_StaticObstaclesChanged();
   }
   const uint32_t stampCount = static_cast<uint32_t>(s_stamps.size());
   const InfluenceStamp *const stamps = s_stamps.data();

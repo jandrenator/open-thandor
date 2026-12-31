@@ -86,6 +86,23 @@ static const uint8_t g_ModelBoundsHitTriangleCorners[12][3] = {
 static bool ModelBounds_PointerHitsProjectedBox(int pointerY,int pointerX,uint8_t clippedCornerMask)
 
 {
+  if (clippedCornerMask == 0) {
+    int minX = g_ModelProjectedBoundsCornerScratch8[0].x;
+    int maxX = minX;
+    int minY = g_ModelProjectedBoundsCornerScratch8[0].y;
+    int maxY = minY;
+    for (int i = 1; i < 8; i++) {
+      const int cx = g_ModelProjectedBoundsCornerScratch8[i].x;
+      const int cy = g_ModelProjectedBoundsCornerScratch8[i].y;
+      if (cx < minX) minX = cx;
+      if (cx > maxX) maxX = cx;
+      if (cy < minY) minY = cy;
+      if (cy > maxY) maxY = cy;
+    }
+    if (pointerX < minX || pointerX > maxX || pointerY < minY || pointerY > maxY) {
+      return false;
+    }
+  }
   int triangleIndex;
   const uint8_t *corners;
 
@@ -121,6 +138,36 @@ bool ModelRuntimeNode_HitTestProjectedBoundsAndChildren
   int childIndex;
 
   resourceView = modelNode->modelPayload.modelResource;
+  /* Conservative screen-space bounding-sphere quick reject for the entire subtree: skips >98% of all
+     1,000-2,500 rendered model nodes on mouse hover without composing matrices or projecting 8 corners. */
+  const int32_t subtreeR = (int32_t)modelNode->subtreeBoundingRadiusQ12;
+  if (subtreeR > 0) {
+    GraphicsFixedVec3 viewCenter;
+    FixedTransform_ApplyPoint(&viewCenter, &modelNode->worldTransform.translation, &g_ViewProjectionMatrixFixed);
+    const int32_t zMin = viewCenter.z - subtreeR;
+    if (zMin > (int32_t)g_ProjectionScaleFixed) {
+      const int32_t zMax = viewCenter.z + subtreeR;
+      GraphicsFixedVec3 c0{viewCenter.x - subtreeR, viewCenter.y - subtreeR, zMin};
+      GraphicsFixedVec3 c1{viewCenter.x + subtreeR, viewCenter.y + subtreeR, zMin};
+      GraphicsFixedVec3 c2{viewCenter.x - subtreeR, viewCenter.y - subtreeR, zMax};
+      GraphicsFixedVec3 c3{viewCenter.x + subtreeR, viewCenter.y + subtreeR, zMax};
+      const GraphicsProjectedPointPair p0 = Graphics_ProjectViewPoint(&c0);
+      const GraphicsProjectedPointPair p1 = Graphics_ProjectViewPoint(&c1);
+      const GraphicsProjectedPointPair p2 = Graphics_ProjectViewPoint(&c2);
+      const GraphicsProjectedPointPair p3 = Graphics_ProjectViewPoint(&c3);
+      const int x0 = p0.projectedX >> Q12_SHIFT, y0 = p0.projectedY >> Q12_SHIFT;
+      const int x1 = p1.projectedX >> Q12_SHIFT, y1 = p1.projectedY >> Q12_SHIFT;
+      const int x2 = p2.projectedX >> Q12_SHIFT, y2 = p2.projectedY >> Q12_SHIFT;
+      const int x3 = p3.projectedX >> Q12_SHIFT, y3 = p3.projectedY >> Q12_SHIFT;
+      const int minX = std::min({x0, x1, x2, x3}) - 4;
+      const int maxX = std::max({x0, x1, x2, x3}) + 4;
+      const int minY = std::min({y0, y1, y2, y3}) - 4;
+      const int maxY = std::max({y0, y1, y2, y3}) + 4;
+      if (pointerX < minX || pointerX > maxX || pointerY < minY || pointerY > maxY) {
+        return false;
+      }
+    }
+  }
   if ((resourceView->boundingRadiusQ12 != 0) &&
      ((resourceView->hitTestFlags20C & MODEL_RESOURCE_DISABLE_PROJECTED_HIT_TEST) == 0)) {
     FixedTransform_Compose
@@ -410,9 +457,23 @@ bool ModelRuntime_RaycastCandidateListNearestFiltered
     const Q12 maxX = std::max(originXQ12, endX) + pad;
     const Q12 minY = std::min(originYQ12, endY) - pad;
     const Q12 maxY = std::max(originYQ12, endY) + pad;
-    thandor::SpatialGrid_QueryBox(minX, maxX, minY, maxY, s_rayCandidates, true);
+    /* Unsorted query + explicit orderIndex tie-breaking: bit-identical to original <= order with zero std::sort! */
+    thandor::SpatialGrid_QueryBox(minX, maxX, minY, maxY, s_rayCandidates, false);
+    int64_t bestOrderIndex = INT64_MIN;
     for (const thandor::SpatialModelCandidate &cand : s_rayCandidates) {
-      testCandidate(WorldNode_View<ModelRuntimeNode>(cand.node));
+      ModelRuntimeNode *candNode = WorldNode_View<ModelRuntimeNode>(cand.node);
+      if (candNode != excludedNode && candNode->ownerClassId == requiredOwnerId &&
+          !Any(candNode->runtimeFlags & MODEL_NODE_FLAG_RAY_TRANSPARENT) &&
+          DepthBinMasks_Overlap(candNode->depthBinMaskFar,candNode->depthBinMaskNear,rayYBinMask,rayXBinMask) &&
+          (skipCandidate == nullptr || !skipCandidate(candNode,skipContext))) {
+        hierarchyDistanceQ12 = ModelNodeRuntime_RaycastHierarchyNearest(candNode,&hierarchyNearestNode);
+        if (hierarchyDistanceQ12 < bestDistanceQ12 ||
+            (hierarchyDistanceQ12 == bestDistanceQ12 && cand.orderIndex > bestOrderIndex)) {
+          bestDistanceQ12 = hierarchyDistanceQ12;
+          bestOrderIndex = cand.orderIndex;
+          nearestModelNode = hierarchyNearestNode;
+        }
+      }
     }
   }
   else {

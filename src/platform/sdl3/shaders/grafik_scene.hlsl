@@ -353,9 +353,32 @@ float4 GrafikSceneFragment(SceneVertexOutput input) : SV_Target0
 
 float4 GrafikSceneAlphaTestFragment(SceneVertexOutput input) : SV_Target0
 {
-    float4 color = Shade(input);
-    if (color.a * 255.0 < 127.5) {
+    /* Depth-only pass (color_write_mask = 0): only final alpha matters! Skip Water(), SoilOnSlope(),
+       CAS sharpening, bevel relief, metallic sheen, and sky fade completely -> exact same depth mask
+       at a fraction of the GPU cost at 5120x2880. */
+    float alpha = input.color.a;
+    if (input.atlas.z != 0xFFFFu) {
+        uint flags = input.atlas.w;
+        bool isWater = (flags & 0x4000u) != 0u;
+        bool opaqueTile = (flags & 0x8000u) != 0u;
+        if (!isWater && !opaqueTile) {
+            int2 origin = int2(input.atlas.xy);
+            int2 fullMask = int2(int(input.atlas.z), int(flags & 0x0FFFu));
+            bool weighted = (flags & 0x1000u) != 0u;
+            if (g_Filter.x >= 1.0) {
+                float2 stepX = ddx(input.texel);
+                float2 stepY = ddy(input.texel);
+                float dummyMip = 0.0;
+                alpha *= Filtered(input.texel, stepX, stepY, input.bounds, origin, fullMask,
+                                  weighted, g_Filter.x, dummyMip).a;
+            }
+            else {
+                alpha *= TexelAt(int2(floor(input.texel)), origin, fullMask, 0, false).a;
+            }
+        }
+    }
+    if (alpha * 255.0 < 127.5) {
         discard;
     }
-    return color;
+    return float4(0.0, 0.0, 0.0, alpha);
 }

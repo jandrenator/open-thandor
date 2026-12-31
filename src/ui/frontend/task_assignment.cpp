@@ -7,7 +7,10 @@
 
 #include <thandor/ui/frontend/task_assignment.h>
 #include <thandor/thandor.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/platform/bootstrap/image.h>
+
+#include <cstring>
 
 /* Module data. */
 
@@ -76,6 +79,204 @@ static bool FrontendTaskAssignmentPage_IsValidFactionIndex(FrontendFactionAssign
     Thandor_Log("faction setup: player faction index %d out of range, skipped",factionIndex);
   }
   return false;
+}
+
+/* ---- Jdnr: AI behaviour column on the "Partei auswaehlen" page (single-player, level >= 2) ----
+   Reuses the unused network participant column (leftOffset 96..288) inside factionRosterTable via dynamically
+   attached static controls so FrontendUiImage's template layout stays untouched. */
+static constexpr UiActionHandlerPageIndex FACTION_BEHAVIOUR_ACTION_PAGE = 0x34;
+static constexpr UiAnchorFractionQ31 FACTION_BEHAVIOUR_ANCHOR_HALF = 0x40000000;
+
+static UiFocusProxyControl s_BehaviourHeader;
+static UiFramedTextButtonControl s_BehaviourButtons[7];
+static UiActionHandlerPage s_BehaviourActionPage = {};
+static bool s_BehaviourNodesReady = false;
+
+static bool FrontendTaskAssignment_BehaviourColumnActive()
+{
+  return ((g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK) == SESSION_NETWORK_ROLE_LOCAL) &&
+         AiImproved_LevelSliderActive() && AiImproved_Level() >= 2;
+}
+
+static int FrontendTaskAssignment_RowColorIndex(FrontendUiImage *ui, int row)
+{
+  const uint32_t offset = g_FrontendTaskAssignmentControlOffsets.factionControls.offsets[row];
+  const uint32_t textId = ui->NodeAt<UiFramedTextButtonControl>(offset)->textResourceId;
+  int colorIdx = (int)(textId - TEXT_ID_FACTION_NAME_BASE);
+  if (colorIdx < 1 || colorIdx > 8) {
+    colorIdx = row + 1;
+  }
+  return colorIdx;
+}
+
+static bool FrontendTaskAssignment_RowTakenByPlayer(int row)
+{
+  const FrontendPlayerRuntimeRecord *player = g_FrontendPlayerRuntimeBlocks;
+  for (uint32_t rem = g_FrontendPlayerRuntimeBlockCount; rem != 0; rem--, player++) {
+    if ((int)player->factionAssignment.factionAssignmentIndex == row + 1) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static void FrontendTaskAssignment_OnCycleBehaviour(void *source)
+{
+  if (!FrontendTaskAssignment_BehaviourColumnActive() || g_FrontendRootNode == nullptr) {
+    return;
+  }
+  for (int row = 0; row < 7; row++) {
+    if (source == &s_BehaviourButtons[row]) {
+      const int colorIdx = FrontendTaskAssignment_RowColorIndex(g_FrontendRootNode, row);
+      const AiBehaviour cur = AiImproved_GetFrontendBehaviour(row + 1, colorIdx);
+      const AiBehaviour next = static_cast<AiBehaviour>(((int)cur + 1) % AI_BEHAVIOUR_COUNT);
+      AiImproved_SetFrontendBehaviour(row + 1, next);
+      s_BehaviourButtons[row].textResourceId = TEXT_ID_KI_BEHAVIOUR_BASE + static_cast<uint32_t>(next);
+      UiNode_InvalidateRoot(&s_BehaviourButtons[row].selectable.base);
+      return;
+    }
+  }
+}
+
+static bool FrontendTaskAssignment_IsBehaviourNode(const UiNodeBase *node)
+{
+  if (node == &s_BehaviourHeader.base) {
+    return true;
+  }
+  for (int row = 0; row < 7; row++) {
+    if (node == &s_BehaviourButtons[row].selectable.base) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static void FrontendTaskAssignment_DetachBehaviourNodes(FrontendUiImage *ui)
+{
+  UiNodeBase *head = ui->factionRosterTable.base.firstChild;
+  if (head == nullptr || head == UI_NODE_NONE) {
+    head = ui->factionRosterTable.pages[0];
+  }
+  if (head != nullptr && head != UI_NODE_NONE) {
+    UiNodeBase *prev = nullptr;
+    UiNodeBase *cur = head;
+    while (cur != nullptr && cur != UI_NODE_NONE) {
+      UiNodeBase *next = cur->nextSibling;
+      if (FrontendTaskAssignment_IsBehaviourNode(cur)) {
+        if (prev != nullptr) {
+          prev->nextSibling = next;
+        }
+        cur->parent = UI_NODE_NONE;
+        cur->nextSibling = UI_NODE_NONE;
+      }
+      else {
+        prev = cur;
+      }
+      cur = next;
+    }
+  }
+  if (g_UiKeyboardFocusNode != nullptr && g_UiKeyboardFocusNode != UI_NODE_NONE &&
+      FrontendTaskAssignment_IsBehaviourNode(g_UiKeyboardFocusNode)) {
+    UiKeyboardFocus_Set(UI_NODE_NONE);
+  }
+}
+
+static void FrontendTaskAssignment_EnsureBehaviourNodes(FrontendUiImage *ui)
+{
+  for (int row = 0; row < 7; row++) {
+    s_BehaviourActionPage.handlers[row] = &FrontendTaskAssignment_OnCycleBehaviour;
+  }
+  UiActionHandlers_SetPage(FACTION_BEHAVIOUR_ACTION_PAGE, &s_BehaviourActionPage);
+
+  FrontendTaskAssignment_DetachBehaviourNodes(ui);
+
+  std::memset(static_cast<void *>(&s_BehaviourHeader), 0, sizeof s_BehaviourHeader);
+  s_BehaviourHeader.base.vtable = &g_UiFocusProxyControlVtable;
+  s_BehaviourHeader.base.parent = &ui->factionRosterTable.base;
+  s_BehaviourHeader.base.nextSibling = &s_BehaviourButtons[0].selectable.base;
+  s_BehaviourHeader.base.firstChild = UI_NODE_NONE;
+  s_BehaviourHeader.base.left = -1;
+  s_BehaviourHeader.base.top = -1;
+  s_BehaviourHeader.base.right = -1;
+  s_BehaviourHeader.base.bottom = -1;
+  s_BehaviourHeader.base.leftOffset = 96;
+  s_BehaviourHeader.base.topOffset = -124;
+  s_BehaviourHeader.base.rightOffset = 288;
+  s_BehaviourHeader.base.bottomOffset = -100;
+  s_BehaviourHeader.base.leftAnchorQ31 = FACTION_BEHAVIOUR_ANCHOR_HALF;
+  s_BehaviourHeader.base.topAnchorQ31 = FACTION_BEHAVIOUR_ANCHOR_HALF;
+  s_BehaviourHeader.base.rightAnchorQ31 = FACTION_BEHAVIOUR_ANCHOR_HALF;
+  s_BehaviourHeader.base.bottomAnchorQ31 = FACTION_BEHAVIOUR_ANCHOR_HALF;
+  s_BehaviourHeader.base.layoutWidth = -1;
+  s_BehaviourHeader.base.layoutHeight = -1;
+  s_BehaviourHeader.labelFlags = 0x00000005;
+  s_BehaviourHeader.text = reinterpret_cast<uint16_t *>(static_cast<uintptr_t>(TEXT_ID_KI_BEHAVIOUR_HEADER));
+
+  for (int row = 0; row < 7; row++) {
+    const uint32_t colourOffset = g_FrontendTaskAssignmentControlOffsets.factionControls.offsets[row];
+    const UiFramedTextButtonControl *colourBtn = ui->NodeAt<UiFramedTextButtonControl>(colourOffset);
+    std::memcpy(static_cast<void *>(&s_BehaviourButtons[row]), colourBtn, sizeof s_BehaviourButtons[row]);
+    s_BehaviourButtons[row].selectable.base.parent = &ui->factionRosterTable.base;
+    s_BehaviourButtons[row].selectable.base.firstChild = UI_NODE_NONE;
+    s_BehaviourButtons[row].selectable.base.nextSibling =
+        (row < 6) ? &s_BehaviourButtons[row + 1].selectable.base : UI_NODE_NONE;
+    s_BehaviourButtons[row].selectable.base.left = -1;
+    s_BehaviourButtons[row].selectable.base.top = -1;
+    s_BehaviourButtons[row].selectable.base.right = -1;
+    s_BehaviourButtons[row].selectable.base.bottom = -1;
+    s_BehaviourButtons[row].selectable.base.leftOffset = 96;
+    s_BehaviourButtons[row].selectable.base.rightOffset = 288;
+    s_BehaviourButtons[row].selectable.base.layoutWidth = -1;
+    s_BehaviourButtons[row].selectable.base.layoutHeight = -1;
+    s_BehaviourButtons[row].selectable.base.nodeFlags = FromBits<UiNodeFlags>(0x20);
+    s_BehaviourButtons[row].selectable.stateFlags = FromBits<UiSelectableStateFlags>(0x00000C80);
+    s_BehaviourButtons[row].selectable.actionId = (FACTION_BEHAVIOUR_ACTION_PAGE << 8) | static_cast<uint32_t>(row);
+    s_BehaviourButtons[row].textResourceId = TEXT_ID_KI_BEHAVIOUR_BASE;
+  }
+
+  UiNodeBase *head = ui->factionRosterTable.base.firstChild;
+  if (head == nullptr || head == UI_NODE_NONE) {
+    head = ui->factionRosterTable.pages[0];
+  }
+  if (head != nullptr && head != UI_NODE_NONE) {
+    UiNodeBase *tail = head;
+    while (tail->nextSibling != nullptr && tail->nextSibling != UI_NODE_NONE) {
+      tail = tail->nextSibling;
+    }
+    tail->nextSibling = &s_BehaviourHeader.base;
+  }
+  s_BehaviourNodesReady = true;
+}
+
+void FrontendTaskAssignmentPage_RefreshBehaviourControls(FrontendUiImage *ui)
+{
+  if (!s_BehaviourNodesReady || ui == nullptr) {
+    return;
+  }
+  if (!FrontendTaskAssignment_BehaviourColumnActive()) {
+    s_BehaviourHeader.base.nodeFlags |= UI_NODE_SUPPRESSED;
+    for (int row = 0; row < 7; row++) {
+      s_BehaviourButtons[row].selectable.base.nodeFlags |= UI_NODE_SUPPRESSED;
+      s_BehaviourButtons[row].selectable.stateFlags |= FRONTEND_CONTROL_INACTIVE;
+    }
+    return;
+  }
+  s_BehaviourHeader.base.nodeFlags &= ~UI_NODE_SUPPRESSED;
+  for (int row = 0; row < 7; row++) {
+    const bool active = g_GameFactionRuntimeImage.tail.factionLifecycleStates[row + 1] == FACTION_RUNTIME_LIFECYCLE_ACTIVE;
+    const bool takenByPlayer = FrontendTaskAssignment_RowTakenByPlayer(row);
+    if (active && !takenByPlayer) {
+      const int colorIdx = FrontendTaskAssignment_RowColorIndex(ui, row);
+      const AiBehaviour beh = AiImproved_GetFrontendBehaviour(row + 1, colorIdx);
+      s_BehaviourButtons[row].textResourceId = TEXT_ID_KI_BEHAVIOUR_BASE + static_cast<uint32_t>(beh);
+      s_BehaviourButtons[row].selectable.base.nodeFlags &= ~UI_NODE_SUPPRESSED;
+      s_BehaviourButtons[row].selectable.stateFlags &= ~FRONTEND_CONTROL_INACTIVE;
+    }
+    else {
+      s_BehaviourButtons[row].selectable.base.nodeFlags |= UI_NODE_SUPPRESSED;
+      s_BehaviourButtons[row].selectable.stateFlags |= FRONTEND_CONTROL_INACTIVE;
+    }
+  }
 }
 
 /* Opens the "Choose faction" page (FRONTEND_PAGE_ACTION_TASK_ASSIGNMENT_PAGE) for the loaded level. The seven
@@ -275,14 +476,17 @@ void FrontendTaskAssignmentPage_Initialize(FrontendTaskAssignmentPageInitView *f
        ->selectable.stateFlags |= UI_SELECTABLE_SELECTED_OR_CHECKED;
   FrontendUi_Image(frontendRootPage)->NodeAt<UiTextButtonControl>(g_FrontendTaskAssignmentControlOffsets.selectionRows.offsets[localPlayerRow])
        ->selectable.base.nodeFlags &= ~UI_NODE_SUPPRESSED;
+  AiImproved_ClearFrontendBehaviours();
+  FrontendTaskAssignment_EnsureBehaviourNodes(ui);
   FrontendTaskAssignmentPage_RefreshFactionAndPlayerControls(&FrontendUi_Image(frontendRootPage)->frontendRoot.root);
   rootVtable = frontendRootPage->rootNode.vtable;
   /* frontendRootPage is the frontend root (FrontendUiImage). */
   if ((g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK) ==
       SESSION_NETWORK_ROLE_LOCAL) {
-    /* local game: roster left/right offsets 96 (no participant column); Back and Next, no Finish */
-    ui->factionRosterTable.base.leftOffset = 96;
-    ui->factionRosterTable.base.rightOffset = 96;
+    /* local game: full-width roster when the AI behaviour column is shown, else original 96/96 centering */
+    const int32_t sideInset = FrontendTaskAssignment_BehaviourColumnActive() ? 0 : 96;
+    ui->factionRosterTable.base.leftOffset = sideInset;
+    ui->factionRosterTable.base.rightOffset = sideInset;
     ui->factionSetupFinishButton.selectable.base.nodeFlags |= UI_NODE_SUPPRESSED;
     ui->factionSetupNextButton.selectable.base.nodeFlags &= ~UI_NODE_SUPPRESSED;
     ui->factionSetupBackButton.selectable.base.nodeFlags &= ~UI_NODE_SUPPRESSED;
@@ -522,6 +726,7 @@ FrontendTaskAssignmentPage_RefreshFactionAndPlayerControls(UiRootNode *taskAssig
   }
   /* the participant column exists only in a network game */
   FrontendUi_Image(taskAssignmentRoot)->rosterParticipantHeader.base.nodeFlags |= UI_NODE_SUPPRESSED;
+  FrontendTaskAssignmentPage_RefreshBehaviourControls(FrontendUi_Image(taskAssignmentRoot));
   playerRecord = g_FrontendPlayerRuntimeBlocks;
   if ((g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK) ==
       SESSION_NETWORK_ROLE_LOCAL) {

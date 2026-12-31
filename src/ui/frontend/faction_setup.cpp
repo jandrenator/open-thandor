@@ -100,6 +100,7 @@ void FrontendFactionSetupAction_ChooseFaction(UiNodeBase *selectionRowControl)
 void FrontendFactionSetupAction_ReturnToMainPage(uint32_t callbackArgument)
 
 {
+  AiImproved_ClearFrontendBehaviours();
   if (CampaignFactions_PageOpen()) {
     /* not in the original: the page of a campaign mission - as the briefing's "Exit" */
     CampaignFactions_Leave();
@@ -168,6 +169,7 @@ void FrontendFactionSetup_CycleFactionColour
       } while (CampaignFactions_PageOpen() && stepsLeft > 0 &&
                CampaignFactions_ColourTaken((int)rowIndex,(int)(nextSelectionTextId - TEXT_ID_FACTION_NAME_BASE)));
       selectionControl->textResourceId = nextSelectionTextId;
+      FrontendTaskAssignmentPage_RefreshBehaviourControls(g_FrontendRootNode);
       return;
     }
     playerRecordCursor++;

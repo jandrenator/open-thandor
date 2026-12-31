@@ -6,6 +6,7 @@
  */
 
 #include <thandor/gameplay/ai/planning.h>
+#include <thandor/world/pathing/own_search.h>
 #include <thandor/gameplay/sandbox/sandbox.h>
 #include <thandor/gameplay/ai/construction.h>
 #include <thandor/thandor.h>
@@ -528,32 +529,55 @@ AiStrategicClassSelection AiStrategicClass_SelectTerrainSuitedBuilding
   int bestCandidateScore;
 
   cellCount = g_GridScratchWidth * g_GridScratchHeight;
-  freeBit24Cells = 0;
-  freeBits25To27Cells = 0;
-  freeBits28To30Cells = 0;
-  remainingCells = cellCount;
-  scratchCell = g_GridScratchPrimary;
-  /* cellCount >= 256: the scratch grid is 4x4 per field cell, field grid sides are >= FIELD_GRID_MIN_SIDE_CELLS */
-  do {
-    cellStateMask = scratchCell->stateMask;
-    if ((cellStateMask & GRID_SCRATCH_TERRAIN_CLASS_BIT24) == 0) {
-      freeBit24Cells++;
-    }
-    if ((cellStateMask & (GRID_SCRATCH_TERRAIN_CLASS_BIT27|GRID_SCRATCH_TERRAIN_CLASS_BIT26|
-                 GRID_SCRATCH_TERRAIN_CLASS_BIT25)) == 0) {
-      freeBits25To27Cells++;
-    }
-    if ((cellStateMask & (GRID_SCRATCH_TERRAIN_CLASS_BIT30|GRID_SCRATCH_TERRAIN_CLASS_BIT29|
-                 GRID_SCRATCH_TERRAIN_CLASS_BIT28)) == 0) {
-      freeBits28To30Cells++;
-    }
-    scratchCell++;
-    remainingCells--;
-  } while (remainingCells != 0);
-  freeBits25To27Percent = (int)(((uint64_t)freeBits25To27Cells * 100) / (uint64_t)cellCount);
-  freeBit24Percent = (int)(((uint64_t)freeBit24Cells * 100) / (uint64_t)cellCount);
-  freeBits28To30Percent = (int)(((uint64_t)freeBits28To30Cells * 100) / (uint64_t)cellCount);
+  /* Static map terrain percentages only change on map load or terrain rebuild: cache per terrain generation! */
+  static const GridScratchCell *s_cachedTerrainGrid = nullptr;
+  static uint32_t s_cachedTerrainCells = 0;
+  static uint32_t s_cachedTerrainGen = UINT32_MAX;
+  static int s_cachedFreeBit24Pct = 0;
+  static int s_cachedFreeBits25To27Pct = 0;
+  static int s_cachedFreeBits28To30Pct = 0;
+  const uint32_t terrainGen = OwnSearch_TerrainGeneration();
+  if (s_cachedTerrainGrid == g_GridScratchPrimary && s_cachedTerrainCells == cellCount &&
+      s_cachedTerrainGen == terrainGen) {
+    freeBit24Percent = s_cachedFreeBit24Pct;
+    freeBits25To27Percent = s_cachedFreeBits25To27Pct;
+    freeBits28To30Percent = s_cachedFreeBits28To30Pct;
+  }
+  else {
+    freeBit24Cells = 0;
+    freeBits25To27Cells = 0;
+    freeBits28To30Cells = 0;
+    remainingCells = cellCount;
+    scratchCell = g_GridScratchPrimary;
+    /* cellCount >= 256: the scratch grid is 4x4 per field cell, field grid sides are >= FIELD_GRID_MIN_SIDE_CELLS */
+    do {
+      cellStateMask = scratchCell->stateMask;
+      if ((cellStateMask & GRID_SCRATCH_TERRAIN_CLASS_BIT24) == 0) {
+        freeBit24Cells++;
+      }
+      if ((cellStateMask & (GRID_SCRATCH_TERRAIN_CLASS_BIT27|GRID_SCRATCH_TERRAIN_CLASS_BIT26|
+                   GRID_SCRATCH_TERRAIN_CLASS_BIT25)) == 0) {
+        freeBits25To27Cells++;
+      }
+      if ((cellStateMask & (GRID_SCRATCH_TERRAIN_CLASS_BIT30|GRID_SCRATCH_TERRAIN_CLASS_BIT29|
+                   GRID_SCRATCH_TERRAIN_CLASS_BIT28)) == 0) {
+        freeBits28To30Cells++;
+      }
+      scratchCell++;
+      remainingCells--;
+    } while (remainingCells != 0);
+    freeBits25To27Percent = (int)(((uint64_t)freeBits25To27Cells * 100) / (uint64_t)cellCount);
+    freeBit24Percent = (int)(((uint64_t)freeBit24Cells * 100) / (uint64_t)cellCount);
+    freeBits28To30Percent = (int)(((uint64_t)freeBits28To30Cells * 100) / (uint64_t)cellCount);
+    s_cachedTerrainGrid = g_GridScratchPrimary;
+    s_cachedTerrainCells = cellCount;
+    s_cachedTerrainGen = terrainGen;
+    s_cachedFreeBit24Pct = freeBit24Percent;
+    s_cachedFreeBits25To27Pct = freeBits25To27Percent;
+    s_cachedFreeBits28To30Pct = freeBits28To30Percent;
+  }
   randomizedTieBits = g_RandomGeneratorState.next();
+  const AiBehaviour factionBehaviour = AiImproved_FactionBehaviour(factionIndex);
   bestCandidateScore = 0;
   selectedToken = 0;
   existingClassCount = 5;
@@ -567,7 +591,8 @@ AiStrategicClassSelection AiStrategicClass_SelectTerrainSuitedBuilding
       bestCandidateScore =
            freeBits28To30Percent * g_AiStrategicClassTerrainWeights[0][0] +
            freeBits25To27Percent * g_AiStrategicClassTerrainWeights[0][1] +
-           freeBit24Percent * g_AiStrategicClassTerrainWeights[0][2] + tieBreakBits;
+           freeBit24Percent * g_AiStrategicClassTerrainWeights[0][2] + tieBreakBits +
+           ((factionBehaviour == AI_BEHAVIOUR_TANK_SPEC || factionBehaviour == AI_BEHAVIOUR_SIEGE) ? 50000 : 0);
     }
   }
   if (!AiPrimaryWorkspace_HasEntryById(ARM_0303_BUILDING_MDL0316)) {
@@ -577,7 +602,8 @@ AiStrategicClassSelection AiStrategicClass_SelectTerrainSuitedBuilding
       randomizedTieBits = randomizedTieBits >> 5;
       candidateScore = freeBits28To30Percent * g_AiStrategicClassTerrainWeights[1][0] +
               freeBits25To27Percent * g_AiStrategicClassTerrainWeights[1][1] +
-              freeBit24Percent * g_AiStrategicClassTerrainWeights[1][2] + tieBreakBits;
+              freeBit24Percent * g_AiStrategicClassTerrainWeights[1][2] + tieBreakBits +
+              (factionBehaviour == AI_BEHAVIOUR_WALKER_SPEC ? 50000 : 0);
       if (bestCandidateScore < candidateScore) {
         selectedToken = ARM_0303_BUILDING_MDL0316;
         bestCandidateScore = candidateScore;
@@ -591,7 +617,8 @@ AiStrategicClassSelection AiStrategicClass_SelectTerrainSuitedBuilding
       randomizedTieBits = randomizedTieBits >> 5;
       candidateScore = freeBits28To30Percent * g_AiStrategicClassTerrainWeights[2][0] +
               freeBits25To27Percent * g_AiStrategicClassTerrainWeights[2][1] +
-              freeBit24Percent * g_AiStrategicClassTerrainWeights[2][2] + tieBreakBits;
+              freeBit24Percent * g_AiStrategicClassTerrainWeights[2][2] + tieBreakBits +
+              (factionBehaviour == AI_BEHAVIOUR_GLIDER_SPEC ? 50000 : 0);
       if (bestCandidateScore < candidateScore) {
         selectedToken = ARM_0304_BUILDING_MDL0324;
         bestCandidateScore = candidateScore;
@@ -615,10 +642,12 @@ AiStrategicClassSelection AiStrategicClass_SelectTerrainSuitedBuilding
     if (!ArmyAssetRegistry_FindEnabledById(ARM_0306_BUILDING_MDL0310)) {
       /* the original also scores ARM_0306 with g_AiStrategicClassTerrainWeights[4] but
          discards the result: ARM_0306 wins only over a negative best score */
-      if (AiImproved_ScoresAirport()) {
+      if (AiImproved_ScoresAirport() || factionBehaviour == AI_BEHAVIOUR_AIR_LORD) {
         /* Improved AI: the airport takes part, scored as if 40 % of the map suited it (its terrain weights are
-           all zero), so it comes after the factories the ground suits better */
-        candidateScore = AI_STRATEGIC_AIRPORT_IMPROVED_SCORE + (int)((randomizedTieBits >> 5) & AI_STRATEGIC_TIE_BREAK_MASK);
+           all zero), so it comes after the factories the ground suits better (ahead of them for Air Lord). */
+        candidateScore = AI_STRATEGIC_AIRPORT_IMPROVED_SCORE +
+                         (int)((randomizedTieBits >> 5) & AI_STRATEGIC_TIE_BREAK_MASK) +
+                         (factionBehaviour == AI_BEHAVIOUR_AIR_LORD ? 50000 : 0);
         if (bestCandidateScore < candidateScore) {
           selectedToken = ARM_0306_BUILDING_MDL0310;
           bestCandidateScore = candidateScore;

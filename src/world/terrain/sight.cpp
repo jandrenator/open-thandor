@@ -67,7 +67,10 @@ struct TerrainProjectedOcclusion_SightPolicy {
             (int64_t)g_TerrainHeightDeltaScaleByStepQ12[scanStep];
     projectedHeightQ20 = FIXED_PRODUCT_SHR(scaledHeightProduct, 12);
     if ((int)thresholdQ20 <= (int)projectedHeightQ20) {
-      std::atomic_ref<uint64_t>(cell->occupancyMask).fetch_or(occupancyMaskBits,std::memory_order_relaxed);
+      std::atomic_ref<uint64_t> maskRef(cell->occupancyMask);
+      if ((maskRef.load(std::memory_order_relaxed) & occupancyMaskBits) != occupancyMaskBits) {
+        maskRef.fetch_or(occupancyMaskBits,std::memory_order_relaxed);
+      }
       horizonQ20 = projectedHeightQ20;
     }
     thresholdQ20 = horizonQ20;

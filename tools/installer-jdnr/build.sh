@@ -31,7 +31,8 @@ mkdir -p "$STAGE/mods" "$STAGE/ki-plaetze" "$STAGE/OpenThandorJdnr" "$STAGE/setu
 
 cp "$DIST/thandor.exe" "$DIST/thandor.sym" "$DIST/SDL3.dll" "$STAGE/"
 x86_64-w64-mingw32-strip --strip-debug "$STAGE/SDL3.dll" "$STAGE/thandor.exe" 2>/dev/null || true
-cp "$ROOT/jdnr/Jdnr-Erklaerungen.txt" "$ROOT/jdnr/SPRACHE-Diplomatie.txt" "$ROOT/jdnr/ki.ini" "$ROOT/jdnr/ki-werte.ini" "$STAGE/"
+cp "$ROOT/jdnr/Jdnr-Erklaerungen.txt" "$ROOT/jdnr/SPRACHE-Diplomatie.txt" "$ROOT/jdnr/ki.ini" "$ROOT/jdnr/ki-werte.ini" \
+   "$ROOT/jdnr/Thandor-Kampfrechner.html" "$STAGE/"
 cp "$ROOT/jdnr/mods/"*.ini "$STAGE/mods/"
 # FILME=<Ordner mit movie1000.flm bis movie1055.flm>: die gesprochenen Meldungen der Mod Diplomatie. Sie sind aus
 # Bildern des Originalspiels gemacht: nicht ins Repo und nicht in den Patch fuer GitHub.

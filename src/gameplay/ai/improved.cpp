@@ -7,6 +7,7 @@
  * Integer arithmetic only, so the decisions stay deterministic.
  */
 
+#include <mutex>
 #include <string>
 #include <stdarg.h>
 #include <math.h>
@@ -16,6 +17,7 @@
 #include <time.h>
 #include <vector>
 #include <thandor/thandor.h>
+#include <thandor/world/pathing/own_search.h>
 #include <thandor/gameplay/ai/construction.h>
 #include <thandor/gameplay/ai/improved.h>
 #include <thandor/gameplay/ai/diplomacy.h>
@@ -275,6 +277,9 @@ struct AiImprovedSettings {
   uint32_t attackPauseSeconds[AI_IMPROVED_LEVEL_MAXIMUM + 1]; /* angriffspause_1..10 */
   int airAlertSeconds;      /* flugzeug_alarm: seconds between air-raid alerts (-1 = off) */
   bool flowField;           /* stroemungsfeld: shared static flow field for large armies */
+  int aggressionPercent;    /* ki_aggressivitaet: 50..200 % briefing slider (100 = level default) */
+  int playerExtractionPercent; /* spieler_foerderung: 50..250 % briefing slider (100 = normal) */
+  AiBehaviour behaviourByColor[8]; /* verhalten_1..8: configured per-color AI doctrine (level >= 2) */
 };
 
 /* The defaults of every setting in one place: AiImproved_LoadSettings starts from these, so a key that ki.ini
@@ -386,6 +391,10 @@ static constexpr AiImprovedSettings AI_IMPROVED_DEFAULT_SETTINGS = {
     {0, 120, 90, 75, 60, 45, 45, 30, 25, 20, 15}, /* attackPauseSeconds[0..10] */
     60,                         /* airAlertSeconds */
     true,                       /* flowField */
+    100,                        /* aggressionPercent: 50..200 % */
+    100,                        /* playerExtractionPercent: 50..250 % */
+    {AI_BEHAVIOUR_BALANCED, AI_BEHAVIOUR_BALANCED, AI_BEHAVIOUR_BALANCED, AI_BEHAVIOUR_BALANCED,
+     AI_BEHAVIOUR_BALANCED, AI_BEHAVIOUR_BALANCED, AI_BEHAVIOUR_BALANCED, AI_BEHAVIOUR_BALANCED},
 };
 
 static AiImprovedSettings g_AiImprovedSettings = AI_IMPROVED_DEFAULT_SETTINGS;
@@ -663,6 +672,34 @@ static void AiImproved_ApplySetting(AiImprovedSettings *settings,const char *key
   }
   else if (!strcmp(key,"stroemungsfeld")) {
     if (AiImproved_ParseBool(value,&flag)) settings->flowField = flag;
+  }
+  else if (!strcmp(key,"ki_aggressivitaet")) {
+    if (AiImproved_ParseInt(value,&number)) {
+      if (number < 50) number = 50;
+      if (number > 200) number = 200;
+      settings->aggressionPercent = number;
+    }
+  }
+  else if (!strcmp(key,"spieler_foerderung")) {
+    if (AiImproved_ParseInt(value,&number)) {
+      if (number < 50) number = 50;
+      if (number > 250) number = 250;
+      settings->playerExtractionPercent = number;
+    }
+  }
+  else if (!strncmp(key,"verhalten_",10)) {
+    const int colorIdx = atoi(key + 10);
+    if (colorIdx >= 1 && colorIdx <= 8) {
+      static const char *const kNames[AI_BEHAVIOUR_COUNT] = {
+          "ausgewogen","versorgungsjaeger","festungsbauer","blitzkrieg","wirtschaft",
+          "himmelsherr","belagerer","panzer","walker","gleiter","zufall"};
+      for (int b = 0; b < AI_BEHAVIOUR_COUNT; b++) {
+        if (!strcmp(value,kNames[b])) {
+          settings->behaviourByColor[colorIdx - 1] = (AiBehaviour)b;
+          break;
+        }
+      }
+    }
   }
   else if (!strcmp(key,"kartendatei")) {
     if (AiImproved_ParseBool(value,&flag)) settings->moduleMapFile = flag;
@@ -3234,9 +3271,13 @@ struct AiImprovedRetryMemory {
 };
 static AiImprovedRetryMemory s_AiImprovedRetries[ARMY_RUNTIME_SLOT_COUNT];
 
+static int s_FrontendBehaviourOverrides[8] = {-1,-1,-1,-1,-1,-1,-1,-1};
+static int s_ResolvedFactionBehaviour[8] = {-1,-1,-1,-1,-1,-1,-1,-1};
+
 void AiImproved_OnSessionStart(bool loadedFromSave)
 {
   g_AiImprovedStartResearchGiven = false;
+  for (int i = 0; i < 8; i++) s_ResolvedFactionBehaviour[i] = -1;
   memset(s_AiImprovedRetries,0,sizeof s_AiImprovedRetries);
   /* the entity lists of the last planning pass belong to the previous session's pools */
   AiPlanning_ClearFactionWorkspaces();
@@ -3352,7 +3393,12 @@ uint32_t AiImproved_AttackWaveDelay(uint32_t orderIndex,uint32_t groupSize)
   if (!AiImproved_Settings().waves) {
     return 0;
   }
-  return orderIndex / AiImproved_AttackWaveSize(groupSize) * AI_IMPROVED_ATTACK_WAVE_TICKS;
+  const uint32_t agg = AiImproved_AggressionPercent();
+  uint32_t waveTicks = (AI_IMPROVED_ATTACK_WAVE_TICKS * 100u + agg / 2u) / agg;
+  if (waveTicks < 20u) {
+    waveTicks = 20u;
+  }
+  return orderIndex / AiImproved_AttackWaveSize(groupSize) * waveTicks;
 }
 
 bool AiImproved_QueueGroupOrder(ArmyRuntimeSlot *armyRuntime,GameEntityRuntime *targetRuntime,
@@ -3399,6 +3445,54 @@ static bool AiImproved_FactionHasQueuedWaves(int factionIndex)
   return false;
 }
 
+uint32_t AiImproved_AggressionPercent()
+{
+  if (!AiImproved_SinglePlayer() || OriginalMode_IsOn() || !g_AiModsMainActive) {
+    return 100u;
+  }
+  int pct = AiImproved_Settings().aggressionPercent;
+  if (pct < 50) pct = 50;
+  if (pct > 200) pct = 200;
+  return (uint32_t)pct;
+}
+
+uint32_t AiImproved_PlayerExtractionPercent()
+{
+  if (!AiImproved_SinglePlayer() || OriginalMode_IsOn() || !g_AiModsMainActive) {
+    return 100u;
+  }
+  int pct = AiImproved_Settings().playerExtractionPercent;
+  if (pct < 50) pct = 50;
+  if (pct > 250) pct = 250;
+  return (uint32_t)pct;
+}
+
+void AiImproved_SetBriefingAggressionPercent(int percent, bool persist)
+{
+  if (percent < 50) percent = 50;
+  if (percent > 200) percent = 200;
+  AiImproved_Settings();
+  g_AiImprovedSettings.aggressionPercent = percent;
+  if (persist) {
+    char buf[16];
+    snprintf(buf, sizeof buf, "%d", percent);
+    AiImproved_IniSetValue("ki_aggressivitaet", buf);
+  }
+}
+
+void AiImproved_SetBriefingPlayerExtractionPercent(int percent, bool persist)
+{
+  if (percent < 50) percent = 50;
+  if (percent > 250) percent = 250;
+  AiImproved_Settings();
+  g_AiImprovedSettings.playerExtractionPercent = percent;
+  if (persist) {
+    char buf[16];
+    snprintf(buf, sizeof buf, "%d", percent);
+    AiImproved_IniSetValue("spieler_foerderung", buf);
+  }
+}
+
 uint32_t AiImproved_AttackPauseTicks()
 {
   if (!AiImproved_IsActive() || !AiImproved_Settings().attackPause) {
@@ -3408,7 +3502,254 @@ uint32_t AiImproved_AttackPauseTicks()
   if (lvl < 1 || lvl > AI_IMPROVED_LEVEL_MAXIMUM) {
     return 0;
   }
-  return AiImproved_Settings().attackPauseSeconds[lvl] * AI_IMPROVED_TICKS_PER_SECOND;
+  const uint32_t baseTicks = AiImproved_Settings().attackPauseSeconds[lvl] * AI_IMPROVED_TICKS_PER_SECOND;
+  const uint32_t agg = AiImproved_AggressionPercent();
+  return (baseTicks * 100u + agg / 2u) / agg;
+}
+
+static const char *AiImproved_BehaviourLogName(AiBehaviour behaviour)
+{
+  static const char *const kNames[AI_BEHAVIOUR_COUNT] = {
+      "Ausgewogen","Versorgungsjaeger","Festungsbauer","Blitzkrieg","Wirtschaft/Tech",
+      "Himmelsherr","Belagerer","Panzer-Spez.","Walker-Spez.","Gleiter-Spez.","Zufall"};
+  const int idx = (int)behaviour;
+  return (idx >= 0 && idx < AI_BEHAVIOUR_COUNT) ? kNames[idx] : "Ausgewogen";
+}
+
+AiBehaviour AiImproved_ConfiguredBehaviourForColor(int colorIndex)
+{
+  if (colorIndex < 1 || colorIndex > 8) {
+    return AI_BEHAVIOUR_BALANCED;
+  }
+  return AiImproved_Settings().behaviourByColor[colorIndex - 1];
+}
+
+void AiImproved_ClearFrontendBehaviours()
+{
+  for (int i = 0; i < 8; i++) {
+    s_FrontendBehaviourOverrides[i] = -1;
+  }
+}
+
+void AiImproved_SetFrontendBehaviour(int factionSlot, AiBehaviour behaviour)
+{
+  if (factionSlot < 0) {
+    AiImproved_ClearFrontendBehaviours();
+    return;
+  }
+  if (factionSlot < 1 || factionSlot > 7) {
+    return;
+  }
+  int b = (int)behaviour;
+  if (b < 0 || b >= AI_BEHAVIOUR_COUNT) {
+    b = AI_BEHAVIOUR_BALANCED;
+  }
+  s_FrontendBehaviourOverrides[factionSlot] = b;
+}
+
+AiBehaviour AiImproved_GetFrontendBehaviour(int factionSlot, int colorIndex)
+{
+  if (factionSlot >= 1 && factionSlot <= 7 && s_FrontendBehaviourOverrides[factionSlot] >= 0) {
+    return (AiBehaviour)s_FrontendBehaviourOverrides[factionSlot];
+  }
+  return AiImproved_ConfiguredBehaviourForColor(colorIndex);
+}
+
+AiBehaviour AiImproved_FactionBehaviour(FactionRuntimeIndex factionIndex)
+{
+  if (!AiImproved_IsActive() || AiImproved_Level() < 2 || factionIndex < 1 || factionIndex > 7 ||
+      !AiImproved_IsAiFaction(factionIndex)) {
+    return AI_BEHAVIOUR_BALANCED;
+  }
+  if (s_ResolvedFactionBehaviour[factionIndex] >= 0) {
+    return (AiBehaviour)s_ResolvedFactionBehaviour[factionIndex];
+  }
+  const int colorIndex = (int)g_GameFactionRuntimeImage.records[factionIndex].colorIndex;
+  AiBehaviour chosen = AiImproved_GetFrontendBehaviour((int)factionIndex, colorIndex);
+  const bool wasRandom = (chosen == AI_BEHAVIOUR_RANDOM);
+  if (wasRandom) {
+    const uint32_t seed = AiImproved_WallSeed();
+    const uint32_t pick = (seed * 31u + (uint32_t)factionIndex * 17u + (uint32_t)colorIndex * 7u) %
+                          (uint32_t)AI_BEHAVIOUR_RANDOM;
+    chosen = (AiBehaviour)pick;
+  }
+  s_ResolvedFactionBehaviour[factionIndex] = (int)chosen;
+  AiImproved_Log("Partei %d (Farbe %d): KI-Verhalten %s%s", (int)factionIndex, colorIndex,
+                 AiImproved_BehaviourLogName(chosen), wasRandom ? " (aus Zufall gewaehlt)" : "");
+  return chosen;
+}
+
+static bool AiImproved_IsSupplyOrHqAsset(uint32_t assetId)
+{
+  return assetId == ARM_0300_BUILDING_MDL0301 || assetId == ARM_0392_BUILDING_MDL0309 ||
+         assetId == ARM_0310_BUILDING_MDL0305 || assetId == ARM_0330_BUILDING_MDL0303 ||
+         assetId == ARM_0331_BUILDING_MDL0308 || assetId == ARM_0332_BUILDING_MDL0302 ||
+         assetId == ARM_0333_BUILDING_MDL0307;
+}
+
+static bool AiImproved_IsSiegeUnitAsset(uint32_t assetId)
+{
+  return assetId == ARM_0012_UNIT_MDL0101 || assetId == ARM_0060_UNIT_MDL0111 ||
+         assetId == ARM_0101_UNIT_MDL0113 || assetId == ARM_0103_UNIT_MDL0113 ||
+         assetId == ARM_0220_UNIT_MDL0133 || assetId == ARM_0223_UNIT_MDL0133 ||
+         assetId == ARM_0260_UNIT_MDL0152 || assetId == ARM_0280_UNIT_MDL0151 ||
+         assetId == ARM_0283_UNIT_MDL0151;
+}
+
+static bool AiImproved_IsHeavyCombatUnitAsset(uint32_t assetId)
+{
+  return (assetId >= ARM_0080_UNIT_MDL0112 && assetId <= ARM_0087_UNIT_MDL0112) ||
+         (assetId >= ARM_0100_UNIT_MDL0113 && assetId <= ARM_0103_UNIT_MDL0113) ||
+         (assetId >= ARM_0150_UNIT_MDL0122 && assetId <= ARM_0156_UNIT_MDL0122) ||
+         (assetId >= ARM_0200_UNIT_MDL0131 && assetId <= ARM_0206_UNIT_MDL0131) ||
+         (assetId >= ARM_0220_UNIT_MDL0133 && assetId <= ARM_0223_UNIT_MDL0133) ||
+         (assetId >= ARM_0280_UNIT_MDL0151 && assetId <= ARM_0283_UNIT_MDL0151);
+}
+
+bool AiImproved_AssetAllowedForLevel(uint32_t assetId)
+{
+  if (!AiImproved_IsActive() || AiImproved_Level() < 8) {
+    return true;
+  }
+  /* Always allow pioneer, repair units, radar units, non-turret buildings, heavy/AA turrets, radar tower, laser coil. */
+  if (assetId == ARM_0050_UNIT_MDL0103 || assetId == ARM_0038_UNIT_MDL0102 || assetId == ARM_0088_UNIT_MDL0112 ||
+      assetId == ARM_0139_UNIT_MDL0121 || assetId == ARM_0207_UNIT_MDL0131 || assetId == ARM_0274_UNIT_MDL0152 ||
+      assetId == ARM_0104_UNIT_MDL0113 || assetId == ARM_0284_UNIT_MDL0151 ||
+      assetId == ARM_0340_BUILDING_MDL0314 || assetId == ARM_0345_BUILDING_MDL0315 ||
+      assetId == ARM_0362_BUILDING_MDL0314 || assetId == ARM_0366_BUILDING_MDL0314 ||
+      (assetId >= ARM_0350_BUILDING_MDL0322 && assetId <= ARM_0352_BUILDING_MDL0322)) {
+    return true;
+  }
+  const int level = AiImproved_Level();
+  /* Turrets: level 8 drops light turrets (370..377); levels 9 & 10 keep only heavy (350..352) + AA (362, 366). */
+  if (assetId >= ARM_0370_BUILDING_MDL0312 && assetId <= ARM_0377_BUILDING_MDL0312) {
+    return false;
+  }
+  if (level >= AI_IMPROVED_LEVEL_APOCALYPSE &&
+      assetId >= ARM_0360_BUILDING_MDL0314 && assetId <= ARM_0366_BUILDING_MDL0314) {
+    return false; /* 362 & 366 already allowed above */
+  }
+  if (assetId >= ARM_0300_BUILDING_MDL0301) {
+    return true;
+  }
+  /* Level 8: drop lightest starter units (Wiesel, Moskito, Kraehe, Delfin). */
+  if ((assetId >= ARM_0001_UNIT_MDL0100 && assetId <= ARM_0003_UNIT_MDL0100) ||
+      (assetId >= ARM_0170_UNIT_MDL0130 && assetId <= ARM_0172_UNIT_MDL0130) ||
+      assetId == ARM_0240_UNIT_MDL0143 ||
+      (assetId >= ARM_0250_UNIT_MDL0150 && assetId <= ARM_0252_UNIT_MDL0150)) {
+    return false;
+  }
+  /* Level 9 & 10: drop Tier-1 chassis (Dingo, Dachs, Emu, Libelle). */
+  if (level >= AI_IMPROVED_LEVEL_APOCALYPSE) {
+    if ((assetId >= ARM_0010_UNIT_MDL0101 && assetId <= ARM_0019_UNIT_MDL0101) ||
+        (assetId >= ARM_0060_UNIT_MDL0111 && assetId <= ARM_0067_UNIT_MDL0111) ||
+        (assetId >= ARM_0110_UNIT_MDL0120 && assetId <= ARM_0117_UNIT_MDL0120) ||
+        (assetId >= ARM_0180_UNIT_MDL0132 && assetId <= ARM_0188_UNIT_MDL0132)) {
+      return false;
+    }
+  }
+  /* Level 10: also drop medium Wolf & Orang, leaving top-tier Panther/Goliath/Gorilla/Hornisse/Adler/Orkan/Taifun. */
+  if (level >= AI_IMPROVED_LEVEL_TWILIGHT) {
+    if ((assetId >= ARM_0030_UNIT_MDL0102 && assetId <= ARM_0039_UNIT_MDL0102) ||
+        (assetId >= ARM_0130_UNIT_MDL0121 && assetId <= ARM_0141_UNIT_MDL0121)) {
+      return false; /* repair variants 38 & 139 already allowed above */
+    }
+  }
+  return true;
+}
+
+int AiImproved_BehaviourUnitScorePercent(FactionRuntimeIndex factionIndex, uint32_t assetId, int chassisClass)
+{
+  const AiBehaviour behaviour = AiImproved_FactionBehaviour(factionIndex);
+  const bool isTurret = assetId >= ARM_0340_BUILDING_MDL0314 && assetId < ARM_0380_BUILDING_MDL0329;
+  const bool isAircraft = (assetId >= ARM_0240_UNIT_MDL0143 && assetId < ARM_0250_UNIT_MDL0150) || chassisClass == 5;
+  switch (behaviour) {
+  case AI_BEHAVIOUR_SUPPLY_HUNTER:
+    if (isAircraft) return 130;
+    if (chassisClass == 4) return 140;
+    if (chassisClass == 1) return 130;
+    if (assetId >= ARM_0080_UNIT_MDL0112 && assetId <= ARM_0087_UNIT_MDL0112) return 120;
+    if (AiImproved_IsSiegeUnitAsset(assetId)) return 80;
+    return 100;
+  case AI_BEHAVIOUR_FORTRESS:
+    if (isTurret) return 160;
+    if (AiImproved_IsSiegeUnitAsset(assetId) || AiImproved_IsHeavyCombatUnitAsset(assetId)) return 125;
+    if (chassisClass == 1) return 75;
+    return 100;
+  case AI_BEHAVIOUR_BLITZKRIEG:
+    if (isTurret) return 70;
+    if (chassisClass == 1 || chassisClass == 4) return 145;
+    if (assetId >= ARM_0080_UNIT_MDL0112 && assetId <= ARM_0087_UNIT_MDL0112) return 135;
+    if (AiImproved_IsSiegeUnitAsset(assetId)) return 70;
+    return 100;
+  case AI_BEHAVIOUR_ECONOMY_TECH:
+    if (AiImproved_IsHeavyCombatUnitAsset(assetId)) return 145;
+    if (chassisClass == 1) return 75;
+    return 100;
+  case AI_BEHAVIOUR_AIR_LORD:
+    if (isAircraft) return 200;
+    if (assetId == ARM_0362_BUILDING_MDL0314 || assetId == ARM_0366_BUILDING_MDL0314 ||
+        assetId == ARM_0030_UNIT_MDL0102 || assetId == ARM_0080_UNIT_MDL0112 ||
+        assetId == ARM_0153_UNIT_MDL0122 || assetId == ARM_0206_UNIT_MDL0131) return 120;
+    return isTurret ? 100 : 85;
+  case AI_BEHAVIOUR_SIEGE:
+    if (AiImproved_IsSiegeUnitAsset(assetId)) return 220;
+    if (AiImproved_IsHeavyCombatUnitAsset(assetId)) return 120;
+    if (chassisClass == 1) return 75;
+    return 100;
+  case AI_BEHAVIOUR_TANK_SPEC:
+    if (chassisClass == 2) return 220;
+    if (chassisClass == 1 || chassisClass == 3 || chassisClass == 4) return 55;
+    return 100;
+  case AI_BEHAVIOUR_WALKER_SPEC:
+    if (chassisClass == 3) return 220;
+    if (chassisClass == 1 || chassisClass == 2 || chassisClass == 4) return 55;
+    return 100;
+  case AI_BEHAVIOUR_GLIDER_SPEC:
+    if (chassisClass == 4) return 220;
+    if (chassisClass == 1 || chassisClass == 2 || chassisClass == 3) return 55;
+    return 100;
+  default:
+    return 100;
+  }
+}
+
+uint32_t AiImproved_StorageTargetCount(bool tritium)
+{
+  if (!AiImproved_IsActive() || AiImproved_Level() < 2) {
+    return 0;
+  }
+  const uint32_t extractors = (uint32_t)AiPrimaryWorkspace_CountAssignedEntriesById(
+      tritium ? ARM_0332_BUILDING_MDL0302 : ARM_0330_BUILDING_MDL0303);
+  uint32_t target = (uint32_t)AiImproved_Level() * extractors;
+  if (target > 20u) {
+    target = 20u;
+  }
+  return target;
+}
+
+uint32_t AiImproved_AttackPauseTicksForFaction(FactionRuntimeIndex factionIndex)
+{
+  const uint32_t base = AiImproved_AttackPauseTicks();
+  if (base == 0) {
+    return 0;
+  }
+  uint32_t pct = 100u;
+  switch (AiImproved_FactionBehaviour(factionIndex)) {
+  case AI_BEHAVIOUR_BLITZKRIEG:    pct = 50u; break;
+  case AI_BEHAVIOUR_SUPPLY_HUNTER: pct = 75u; break;
+  case AI_BEHAVIOUR_AIR_LORD:      pct = 85u; break;
+  case AI_BEHAVIOUR_SIEGE:         pct = 120u; break;
+  case AI_BEHAVIOUR_ECONOMY_TECH:  pct = 135u; break;
+  case AI_BEHAVIOUR_FORTRESS:      pct = 150u; break;
+  default:                         pct = 100u; break;
+  }
+  return (base * pct + 50u) / 100u;
+}
+
+bool AiImproved_BehaviourEarlyAirport(FactionRuntimeIndex factionIndex)
+{
+  return AiImproved_FactionBehaviour(factionIndex) == AI_BEHAVIOUR_AIR_LORD;
 }
 
 bool AiImproved_GroupAttackPaused(FactionRuntimeIndex factionIndex)
@@ -3489,8 +3830,8 @@ static void AiImproved_ReleaseQueuedOrders()
     }
     g_AiImprovedQueuedOrders[index] = g_AiImprovedQueuedOrders[--g_AiImprovedQueuedOrderCount];
     if (orderFaction >= 1 && orderFaction <= 7 && !AiImproved_FactionHasQueuedWaves(orderFaction)) {
-      /* All waves of this faction's sequence have now launched: start the per-level post-wave pause now. */
-      const uint32_t pauseTicks = AiImproved_AttackPauseTicks();
+      /* All waves of this faction's sequence have now launched: start the per-level & behaviour post-wave pause now. */
+      const uint32_t pauseTicks = AiImproved_AttackPauseTicksForFaction(orderFaction);
       AiImprovedFactionMemory &mem = g_AiImprovedFactionMemory[orderFaction];
       mem.attackSequenceEndTick = now;
       if (pauseTicks != 0) {
@@ -5616,7 +5957,7 @@ static constexpr uint32_t AI_IMPROVED_TWILIGHT_SIGHT_Q12 = 44 * (uint32_t)Q12_ON
 static constexpr uint32_t AI_IMPROVED_TWILIGHT_PLAYER_RADAR_Q12 = 40 * (uint32_t)Q12_ONE / 4;
 /* a unit this close to one that already looked far this step sees with its own eyes (the far look costs time) */
 static constexpr int64_t AI_IMPROVED_TWILIGHT_SIGHT_SHARED_Q12 = 3 * (int64_t)Q12_ONE / 2;
-static constexpr uint32_t AI_IMPROVED_TWILIGHT_LOOKOUTS = 256;
+static constexpr uint32_t AI_IMPROVED_TWILIGHT_LOOKOUTS = 512;
 
 static bool AiImproved_IsRadarAsset(uint32_t armyAssetId);
 static bool AiImproved_IsDefenceBuilding(PckArmyAssetIdCatalog armyAssetId);
@@ -5655,7 +5996,10 @@ uint32_t AiImproved_SightRadius(const ArmyRuntimeSlot *army,Q12 worldX,Q12 world
   static Lookout s_lookouts[8][AI_IMPROVED_TWILIGHT_LOOKOUTS];
   static uint32_t s_count[8];
   static uint32_t s_tick[8];
+  static std::mutex s_lookoutLocks[8];
   const uint32_t tick = (uint32_t)g_GameFactionRuntimeImage.tail.simulationTick;
+  /* AiImproved_SightRadius runs concurrently inside ParallelFor on tickPhase 7: lock per faction! */
+  std::lock_guard<std::mutex> lock(s_lookoutLocks[factionIndex]);
   if (s_tick[factionIndex] != tick) {
     s_tick[factionIndex] = tick;
     s_count[factionIndex] = 0;
@@ -5666,7 +6010,9 @@ uint32_t AiImproved_SightRadius(const ArmyRuntimeSlot *army,Q12 worldX,Q12 world
       s_count[factionIndex] = 0;
       break;
     }
-    if (AiImproved_ManhattanQ12(worldX,worldY,lookout.x,lookout.y) < AI_IMPROVED_TWILIGHT_SIGHT_SHARED_Q12) return own;
+    if (AiImproved_ManhattanQ12(worldX,worldY,lookout.x,lookout.y) < AI_IMPROVED_TWILIGHT_SIGHT_SHARED_Q12) {
+      return own;
+    }
   }
   if (s_count[factionIndex] < AI_IMPROVED_TWILIGHT_LOOKOUTS) {
     s_lookouts[factionIndex][s_count[factionIndex]++] = Lookout{army,worldX,worldY};
@@ -6648,12 +6994,32 @@ static bool AiImproved_MoverCanReach(ArmyRuntimeSlot *mover,Q12 targetX,Q12 targ
     startColumn = nearestColumn;
   }
   {
+    if (OwnSearch_RegionsActive()) {
+      int rTargetRow = (int)targetRow;
+      int rTargetCol = (int)targetColumn;
+      if (OwnSearch_RetargetIfSeparated((uint32_t)g_GridPathBlockingMask,startRow,startColumn,&rTargetRow,&rTargetCol)) {
+        Q12 endX;
+        Q12 endY;
+        AiImproved_ScratchCellCenter(rTargetRow,rTargetCol,&endX,&endY);
+        *outEndX = endX;
+        *outEndY = endY;
+        reachable = AiImproved_DistanceSquared(endX,endY,targetX,targetY) <= reachQ12 * reachQ12;
+        goto restore;
+      }
+    }
     const uint32_t scratchWidth = g_GridScratchWidth;
     GridScratchCell *startCell = g_GridScratchPrimary + (int32_t)(startRow * scratchWidth) + startColumn;
     GridScratchCell *targetCell = g_GridScratchPrimary + (int32_t)(targetRow * scratchWidth) + targetColumn;
     if (GridPathLine_TestHexSegmentBlocked(g_GridPathHighCostMask,startRow,startColumn,startCell,targetCell)) {
-      GridScratch_ResetTraversalFlagsAndCosts();
-      GridPathCost_PropagateWeightedHexNeighbors(GridPathCost_PropagationPasses(),startCell,targetRow,targetColumn);
+      const bool useAStar = OwnSearch_AStarActive();
+      if (useAStar) {
+        OwnSearch_ResetForAStar();
+        OwnSearch_Propagate(startCell,targetRow,targetColumn);
+      }
+      else {
+        GridScratch_ResetTraversalFlagsAndCosts();
+        GridPathCost_PropagateWeightedHexNeighbors(GridPathCost_PropagationPasses(),startCell,targetRow,targetColumn);
+      }
       GridScratchCell *rowAbove = startCell - scratchWidth;
       auto isCutOff = [&]() {
         return (GRID_PATH_COST_MAX_REACHED < rowAbove[scratchWidth].pathCost) &&
@@ -6668,8 +7034,14 @@ static bool AiImproved_MoverCanReach(ArmyRuntimeSlot *mover,Q12 targetX,Q12 targ
         /* from level 5 on: the own parked units do not count, as in the real route (PathingWithoutOwnUnits) */
         if (withoutOwnUnits.Lift(entity,(int)mover->factionIndex,
                                  g_InGameRuntimeRoot != nullptr ? &g_InGameRuntimeRoot->worldRuntime : nullptr)) {
-          GridScratch_ResetTraversalFlagsAndCosts();
-          GridPathCost_PropagateWeightedHexNeighbors(GridPathCost_PropagationPasses(),startCell,targetRow,targetColumn);
+          if (useAStar) {
+            OwnSearch_ResetForAStar();
+            OwnSearch_Propagate(startCell,targetRow,targetColumn);
+          }
+          else {
+            GridScratch_ResetTraversalFlagsAndCosts();
+            GridPathCost_PropagateWeightedHexNeighbors(GridPathCost_PropagationPasses(),startCell,targetRow,targetColumn);
+          }
         }
         /* Re-check after lifting own units: only mark unreachable if STILL cut off by static obstacles! */
         if (isCutOff()) {
@@ -6685,7 +7057,9 @@ static bool AiImproved_MoverCanReach(ArmyRuntimeSlot *mover,Q12 targetX,Q12 targ
           reachable = AiImproved_DistanceSquared(endX,endY,targetX,targetY) <= reachQ12 * reachQ12;
         }
       }
-      GridScratch_ResetTraversalFlagsAndCosts();
+      if (!useAStar) {
+        GridScratch_ResetTraversalFlagsAndCosts();
+      }
     }
   }
 restore:
@@ -6991,7 +7365,7 @@ void AiImproved_OnGroupAttack(FactionRuntimeIndex factionIndex,ArmyRuntimeSlot *
     AiImprovedFactionMemory &mem = g_AiImprovedFactionMemory[factionIndex];
     mem.lastGroupAttackTick = now;
     mem.attackSequenceEndTick = now + maxWaveDelayTicks;
-    const uint32_t pauseTicks = AiImproved_AttackPauseTicks();
+    const uint32_t pauseTicks = AiImproved_AttackPauseTicksForFaction(factionIndex);
     mem.nextGroupAttackTick = pauseTicks != 0 ? (now + maxWaveDelayTicks + pauseTicks) : 0;
     mem.attacksSinceStatus++;
   }
@@ -7175,7 +7549,7 @@ uint32_t AiImproved_UnitListCapacity()
 {
   uint32_t cap = AI_WORKSPACE01_CAPACITY;
   if (AiImproved_Level() >= AI_IMPROVED_LEVEL_TWILIGHT) cap = AI_WORKSPACE01_CAPACITY_TOP;
-  else if (AiImproved_Level() > AI_IMPROVED_LEVEL_HELL) cap = AI_WORKSPACE01_CAPACITY_HIGH;
+  else if (AiImproved_Level() >= AI_IMPROVED_LEVEL_HELL) cap = AI_WORKSPACE01_CAPACITY_HIGH;
   const int custom = AiImproved_Settings().maxUnitsSetting;
   if (custom > (int)cap) {
     cap = std::min<uint32_t>((uint32_t)custom,AI_WORKSPACE01_CAPACITY_TOP);
@@ -7216,6 +7590,40 @@ uint32_t AiImproved_ArmyUnitLimit()
     return hellLimit;
   }
   return limit;
+}
+
+bool AiImproved_CheatsDisabled()
+{
+  return AiImproved_SinglePlayer() && !OriginalMode_IsOn() && AiImproved_Level() >= AI_IMPROVED_LEVEL_TWILIGHT;
+}
+
+/* Per-behaviour adjustment of the level's army limit (levels 2..9 only; level 10 Ragnarök stays untouched at full cap). */
+uint32_t AiImproved_ArmyUnitLimitForFaction(FactionRuntimeIndex factionIndex)
+{
+  const uint32_t base = AiImproved_ArmyUnitLimit();
+  if (!AiImproved_IsActive() || AiImproved_Level() < 2 || AiImproved_Level() >= AI_IMPROVED_LEVEL_TWILIGHT) {
+    return base;
+  }
+  uint32_t pct = 100u;
+  switch (AiImproved_FactionBehaviour(factionIndex)) {
+  case AI_BEHAVIOUR_FORTRESS:      pct = 65u;  break;
+  case AI_BEHAVIOUR_AIR_LORD:      pct = 80u;  break;
+  case AI_BEHAVIOUR_SIEGE:         pct = 85u;  break;
+  case AI_BEHAVIOUR_TANK_SPEC:     pct = 95u;  break;
+  case AI_BEHAVIOUR_SUPPLY_HUNTER: pct = 110u; break;
+  case AI_BEHAVIOUR_ECONOMY_TECH:
+  case AI_BEHAVIOUR_GLIDER_SPEC:   pct = 115u; break;
+  case AI_BEHAVIOUR_BLITZKRIEG:    pct = 125u; break;
+  default:                         pct = 100u; break;
+  }
+  if (pct == 100u) {
+    return base;
+  }
+  uint32_t scaled = (base * pct + 50u) / 100u;
+  if (scaled < 6u) scaled = 6u;
+  const uint32_t listCap = AiImproved_UnitListCapacity();
+  if (scaled > listCap) scaled = listCap;
+  return scaled;
 }
 
 bool AiImproved_IdleFactoriesActive()
@@ -7279,6 +7687,26 @@ uint32_t AiImproved_GroupAttackStrength(FactionRuntimeIndex factionIndex,uint32_
       units = levelUnits;
     }
   }
+  /* Briefing aggression slider (50..200 %) and per-faction behaviour doctrine. */
+  {
+    const uint32_t agg = AiImproved_AggressionPercent();
+    if (agg != 100u) {
+      units = (units * 100u + agg / 2u) / agg;
+      if (units < 2u) units = 2u;
+    }
+    uint32_t behPct = 100u;
+    switch (AiImproved_FactionBehaviour(factionIndex)) {
+    case AI_BEHAVIOUR_BLITZKRIEG:    behPct = 75u; break;
+    case AI_BEHAVIOUR_SUPPLY_HUNTER: behPct = 80u; break;
+    case AI_BEHAVIOUR_FORTRESS:
+    case AI_BEHAVIOUR_ECONOMY_TECH:  behPct = 125u; break;
+    default:                         behPct = 100u; break;
+    }
+    if (behPct != 100u) {
+      units = (units * behPct + 50u) / 100u;
+      if (units < 2u) units = 2u;
+    }
+  }
   /* A small army (early game, heavy losses) attacks with three quarters of what it has, at least two units,
      instead of waiting for a group it cannot reach. */
   uint32_t reachable = ownUnitCount * 3 / 4;
@@ -7314,17 +7742,22 @@ uint32_t AiImproved_ScaleAiExtraction(uint32_t gameSpeedQ8)
    each upgrade worth +35 % (level 1, 2), +50 % (3, 4), +75 % (5, 6) or +100 % (7) of the base */
 uint32_t AiImproved_HumanExtractionShare(int factionIndex,uint32_t share,bool tritium)
 {
-  if (share <= 128 || !AiImproved_ExtractionScaled() || !AiImproved_Settings().humanUpgradeBonus ||
-      !AiImproved_IsHumanFaction(factionIndex)) {
-    return share;
+  uint32_t result = share;
+  if (share > 128 && AiImproved_ExtractionScaled() && AiImproved_Settings().humanUpgradeBonus &&
+      AiImproved_IsHumanFaction(factionIndex) && AiImproved_Level() < AI_IMPROVED_LEVEL_APOCALYPSE) {
+    const uint32_t upgrades = tritium ? (share >= 192 ? 2u : 1u) : (share >= 160 ? 2u : 1u);
+    static const uint32_t s_BonusPercent[AI_IMPROVED_LEVEL_MAXIMUM + 1] = {0,35,35,50,50,75,75,100,150,0,0};
+    result = 128 + 128 * upgrades * s_BonusPercent[AiImproved_Level()] / 100;
   }
-  /* level 9: no bonus, the original's yield */
-  if (AiImproved_Level() >= AI_IMPROVED_LEVEL_APOCALYPSE) {
-    return share;
+  /* Briefing player extraction slider (50..250 %): scales human Xenite & Tritium output in single-player. */
+  if (AiImproved_SinglePlayer() && !OriginalMode_IsOn() && AiImproved_IsHumanFaction(factionIndex)) {
+    const uint32_t playerPct = AiImproved_PlayerExtractionPercent();
+    if (playerPct != 100u) {
+      result = (result * playerPct + 50u) / 100u;
+      if (result < 1u) result = 1u;
+    }
   }
-  const uint32_t upgrades = tritium ? (share >= 192 ? 2u : 1u) : (share >= 160 ? 2u : 1u);
-  static const uint32_t s_BonusPercent[AI_IMPROVED_LEVEL_MAXIMUM + 1] = {0,35,35,50,50,75,75,100,150,0,0};
-  return 128 + 128 * upgrades * s_BonusPercent[AiImproved_Level()] / 100;
+  return result;
 }
 
 /* Largest number of class-2 (shot) points in one node of the serialized model tree below node. */
@@ -7567,8 +8000,15 @@ static int64_t AiImproved_ScoreGroupTarget(ModelRuntimeSlot *target,Q12 targetX,
   /* v17g (the user's wish of 16.11.2026: radar first): a radar sees far into the faction's moves */
   {
     const ArmyRuntimeSlot *targetArmy = target->ownerArmyRuntimeOrSavedOffset.armyRuntime;
-    if (targetArmy != nullptr && AiImproved_IsRadarAsset((uint32_t)targetArmy->armyAssetId)) {
-      score = score * AI_IMPROVED_RADAR_TARGET_BONUS;
+    if (targetArmy != nullptr) {
+      if (AiImproved_IsRadarAsset((uint32_t)targetArmy->armyAssetId)) {
+        score = score * AI_IMPROVED_RADAR_TARGET_BONUS;
+      }
+      if (collectedCount != 0 && collectedArmies[0] != nullptr &&
+          AiImproved_FactionBehaviour(collectedArmies[0]->factionIndex) == AI_BEHAVIOUR_SUPPLY_HUNTER &&
+          AiImproved_IsSupplyOrHqAsset((uint32_t)targetArmy->armyAssetId)) {
+        score = score * 3;
+      }
     }
   }
   return score < 1 ? 1 : score;
@@ -7965,15 +8405,28 @@ bool AiImproved_TowerCapReached(FactionRuntimeIndex factionIndex)
     return false;
   }
   const uint32_t towers = AiImproved_CountPlacedDefenceBuildings() + AiImproved_CountPendingDefenceBuildings();
+  uint32_t cap = AiImproved_TowerCap();
+  if (AiImproved_Level() >= 2 && AiImproved_Level() < AI_IMPROVED_LEVEL_TWILIGHT) {
+    switch (AiImproved_FactionBehaviour(factionIndex)) {
+    case AI_BEHAVIOUR_FORTRESS:      cap = cap * 3u / 2u; break;
+    case AI_BEHAVIOUR_SIEGE:         cap = cap * 115u / 100u; break;
+    case AI_BEHAVIOUR_ECONOMY_TECH:  cap = cap * 110u / 100u; break;
+    case AI_BEHAVIOUR_BLITZKRIEG:    cap = std::max<uint32_t>(6u, cap * 60u / 100u); break;
+    case AI_BEHAVIOUR_SUPPLY_HUNTER: cap = std::max<uint32_t>(8u, cap * 80u / 100u); break;
+    case AI_BEHAVIOUR_AIR_LORD:
+    case AI_BEHAVIOUR_GLIDER_SPEC:   cap = std::max<uint32_t>(9u, cap * 85u / 100u); break;
+    default: break;
+    }
+  }
   AiImprovedFactionMemory *factionMemory = &g_AiImprovedFactionMemory[factionIndex];
-  if (towers < AiImproved_TowerCap()) {
+  if (towers < cap) {
     factionMemory->towerCapLogged = 0;
     return false;
   }
   if (factionMemory->towerCapLogged == 0) {
     factionMemory->towerCapLogged = 1;
     AiImproved_Log("Partei %d: Turmlimit erreicht (%u Tuerme, hoechstens %u), kein weiterer Turm",factionIndex,
-                   towers,AiImproved_TowerCap());
+                   towers,cap);
   }
   return true;
 }
@@ -8039,11 +8492,24 @@ uint32_t AiImproved_ProactiveTowerLimit(FactionRuntimeIndex factionIndex)
     return 0;
   }
   uint32_t limit = g_AiImprovedLevelParameters[AiImproved_Level()].proactiveTowers;
+  const AiBehaviour behaviour = AiImproved_FactionBehaviour(factionIndex);
+  if (AiImproved_Level() >= 2 && AiImproved_Level() < AI_IMPROVED_LEVEL_TWILIGHT && limit < AI_IMPROVED_TOWERS_UNLIMITED) {
+    switch (behaviour) {
+    case AI_BEHAVIOUR_FORTRESS:      limit = limit * 8u / 5u + 2u; break;
+    case AI_BEHAVIOUR_SIEGE:         limit = limit * 115u / 100u + 1u; break;
+    case AI_BEHAVIOUR_ECONOMY_TECH:  limit = limit * 110u / 100u; break;
+    case AI_BEHAVIOUR_BLITZKRIEG:    limit = std::max<uint32_t>(2u, limit * 55u / 100u); break;
+    case AI_BEHAVIOUR_SUPPLY_HUNTER: limit = std::max<uint32_t>(3u, limit * 75u / 100u); break;
+    case AI_BEHAVIOUR_AIR_LORD:
+    case AI_BEHAVIOUR_GLIDER_SPEC:   limit = std::max<uint32_t>(3u, limit * 85u / 100u); break;
+    default: break;
+    }
+  }
   if (AiImproved_DefenceMode(factionIndex)) {
     limit += AI_IMPROVED_THREAT_EXTRA_TOWERS;
   }
   /* v18n turmlimit: the level's number for the base, the remote sources together up to the same number (1 tower
-     each, 3 where the faction was attacked), all together at most three times the level's number */
+     each, 3 where the faction was attacked), all together bounded by the behaviour-adjusted tower cap */
   if (AiImproved_IsActive() && AiImproved_Module(AI_MODULE_TOWER_LIMIT)) {
     const uint32_t levelTowers = g_AiImprovedLevelParameters[AiImproved_Level()].proactiveTowers;
     uint32_t standing = 0;
@@ -8052,7 +8518,20 @@ uint32_t AiImproved_ProactiveTowerLimit(FactionRuntimeIndex factionIndex)
     uint32_t remote = standing + missing;
     if (remote > levelTowers) remote = levelTowers;
     limit += remote;
-    if (limit > AiImproved_TowerCap()) limit = AiImproved_TowerCap();
+    uint32_t cap = AiImproved_TowerCap();
+    if (AiImproved_Level() >= 2 && AiImproved_Level() < AI_IMPROVED_LEVEL_TWILIGHT) {
+      switch (behaviour) {
+      case AI_BEHAVIOUR_FORTRESS:      cap = cap * 3u / 2u; break;
+      case AI_BEHAVIOUR_SIEGE:         cap = cap * 115u / 100u; break;
+      case AI_BEHAVIOUR_ECONOMY_TECH:  cap = cap * 110u / 100u; break;
+      case AI_BEHAVIOUR_BLITZKRIEG:    cap = std::max<uint32_t>(6u, cap * 60u / 100u); break;
+      case AI_BEHAVIOUR_SUPPLY_HUNTER: cap = std::max<uint32_t>(8u, cap * 80u / 100u); break;
+      case AI_BEHAVIOUR_AIR_LORD:
+      case AI_BEHAVIOUR_GLIDER_SPEC:   cap = std::max<uint32_t>(9u, cap * 85u / 100u); break;
+      default: break;
+      }
+    }
+    if (limit > cap) limit = cap;
     return limit;
   }
   /* one more tower for each remote mine or pump without a defence building of its own */
@@ -8064,7 +8543,13 @@ uint32_t AiImproved_ProactiveTowerLimit(FactionRuntimeIndex factionIndex)
 
 uint32_t AiImproved_DefenceWeightFactor(FactionRuntimeIndex factionIndex)
 {
-  return AiImproved_DefenceMode(factionIndex) ? AI_IMPROVED_THREAT_TOWER_WEIGHT : 1;
+  if (AiImproved_DefenceMode(factionIndex)) {
+    return AI_IMPROVED_THREAT_TOWER_WEIGHT;
+  }
+  if (AiImproved_FactionBehaviour(factionIndex) == AI_BEHAVIOUR_FORTRESS) {
+    return 2;
+  }
+  return 1;
 }
 
 static uint32_t AiImproved_CountTowersNear(Q12 worldX,Q12 worldY,int64_t radiusQ12)
@@ -9950,9 +10435,51 @@ static bool AiImproved_ResearchFinished(const ModelDefinition *definition,Factio
   return any;
 }
 
+/* Demolish one completely researched laboratory (never while researching) to free Energy & building space.
+   From level 2 on this runs even without an Energy shortage (including starting laboratories on levels 9 & 10). */
+static void AiImproved_DemolishFinishedLabIfReady(FactionRuntimeIndex factionIndex, bool energyShort)
+{
+  if (!AiImproved_IsActive() || AiImproved_Level() < 2 || !AiImproved_Module(AI_MODULE_ENERGY) ||
+      factionIndex < 1 || factionIndex > 7 || !AiImproved_IsAiFaction(factionIndex)) {
+    return;
+  }
+  AiImprovedFactionMemory *memory = &g_AiImprovedFactionMemory[factionIndex];
+  const uint32_t now = AiImproved_GameTicks();
+  const uint32_t pauseTicks = (energyShort || AiImproved_EndlessEnergy(factionIndex)) ?
+      (30u * AI_IMPROVED_TICKS_PER_SECOND) : (60u * AI_IMPROVED_TICKS_PER_SECOND);
+  if (memory->laboratoryDemolishedTick != 0 &&
+      AiImproved_TicksSince(now,memory->laboratoryDemolishedTick) < (int32_t)pauseTicks) {
+    return;
+  }
+  const GameFactionRuntimeRecord *record = &g_GameFactionRuntimeImage.records[factionIndex];
+  const uint32_t demand = record->suppliedEnergyDemandQ4 + record->unpoweredEnergyDemandQ4;
+  AiStructureWorkspaceEntry *entry = g_AiWorkspace00Structures;
+  for (uint32_t i = 0; i < g_AiWorkspace00Count; i++, entry++) {
+    ModelRuntimeSlot *structure = entry->runtimeSlotAddressOrZero;
+    if (structure == nullptr || !AiImproved_IsLaboratory((uint32_t)entry->armyAssetId) ||
+        Any(structure->classState.stateFlags & (ARMY_MODEL_STATE_DISMANTLING | ARMY_MODEL_STATE_DISMANTLED |
+                                                ARMY_RUNTIME_FLAG_DESTROYED | ENTITY_RUNTIME_FLAG_RESEARCH_RUNNING |
+                                                ENTITY_RUNTIME_FLAG_RESEARCH_ASSIGNED)) ||
+        !AiImproved_ResearchFinished(structure->definitionOrSavedId.runtimeDefinition,factionIndex)) {
+      continue;
+    }
+    structure->classState.stateFlags = structure->classState.stateFlags | ARMY_MODEL_STATE_DISMANTLING;
+    memory->laboratoryDemolishedTick = now == 0 ? 1 : now;
+    const ModelRuntimeNode *node = structure->rootModelNodeOrSavedOffset.modelNode;
+    AiImproved_Log("Partei %d: %sLabor ARM %u bei %d/%d ist fertig erforscht und wird abgerissen (spart %u MW)",
+                   factionIndex, energyShort ? "zu wenig Energie, " : "Bauplatz/Strom sparen: ",
+                   (unsigned)entry->armyAssetId,(int)(node->worldTransform.translation.x / Q12_ONE),
+                   (int)(node->worldTransform.translation.y / Q12_ONE),
+                   AiImproved_AssetEnergyLoadQ4((uint32_t)entry->armyAssetId) / 16);
+    (void)demand;
+    return;
+  }
+}
+
 void AiImproved_BalanceEnergy(FactionRuntimeIndex factionIndex)
 {
-  /* level 9: Energy never runs out and nothing is left to research, so neither a power plant nor a laboratory */
+  /* level 9 & 10: Energy never runs out and nothing is left to research, so neither power plants nor labs;
+     still demolish finished starting laboratories to free building space. */
   if (AiImproved_EndlessEnergy(factionIndex)) {
     AiImproved_RemoveCandidates(ARM_0310_BUILDING_MDL0305);
     for (uint32_t id = ARM_0320_BUILDING_MDL0311; id <= ARM_0323_BUILDING_MDL0328; id++) {
@@ -9960,6 +10487,7 @@ void AiImproved_BalanceEnergy(FactionRuntimeIndex factionIndex)
         AiImproved_RemoveCandidates((PckArmyAssetIdCatalog)id);
       }
     }
+    AiImproved_DemolishFinishedLabIfReady(factionIndex, false);
     return;
   }
   if (!AiImproved_IsActive() || !AiImproved_Module(AI_MODULE_ENERGY) || factionIndex < 1 || factionIndex > 7 ||
@@ -9982,6 +10510,8 @@ void AiImproved_BalanceEnergy(FactionRuntimeIndex factionIndex)
     }
     i++;
   }
+  /* From level 2 on, demolish completely researched laboratories even without Energy shortage. */
+  AiImproved_DemolishFinishedLabIfReady(factionIndex, record->unpoweredEnergyDemandQ4 != 0);
 
   /* can Energy grow? */
   if (AiImproved_CountRequestedAssets(ARM_0310_BUILDING_MDL0305) != 0) {
@@ -10050,31 +10580,9 @@ void AiImproved_BalanceEnergy(FactionRuntimeIndex factionIndex)
                    record->energyGenerationCapacityQ4 / 16,(int)(spareQ4 / 16),why,held,heldId);
   }
 
-  /* 2. Energy short: a laboratory with nothing left to research goes, one every two minutes */
-  if (record->unpoweredEnergyDemandQ4 == 0 ||
-      (memory->laboratoryDemolishedTick != 0 &&
-       AiImproved_TicksSince(now,memory->laboratoryDemolishedTick) < (int32_t)AI_IMPROVED_LAB_DEMOLISH_PAUSE_TICKS)) {
-    return;
-  }
-  AiStructureWorkspaceEntry *entry = g_AiWorkspace00Structures;
-  for (uint32_t i = 0; i < g_AiWorkspace00Count; i++, entry++) {
-    ModelRuntimeSlot *structure = entry->runtimeSlotAddressOrZero;
-    if (structure == nullptr || !AiImproved_IsLaboratory((uint32_t)entry->armyAssetId) ||
-        Any(structure->classState.stateFlags & (ARMY_MODEL_STATE_DISMANTLING | ARMY_MODEL_STATE_DISMANTLED |
-                                                ARMY_RUNTIME_FLAG_DESTROYED | ENTITY_RUNTIME_FLAG_RESEARCH_RUNNING |
-                                                ENTITY_RUNTIME_FLAG_RESEARCH_ASSIGNED)) ||
-        !AiImproved_ResearchFinished(structure->definitionOrSavedId.runtimeDefinition,factionIndex)) {
-      continue;
-    }
-    structure->classState.stateFlags = structure->classState.stateFlags | ARMY_MODEL_STATE_DISMANTLING;
-    memory->laboratoryDemolishedTick = now == 0 ? 1 : now;
-    const ModelRuntimeNode *node = structure->rootModelNodeOrSavedOffset.modelNode;
-    AiImproved_Log("Partei %d: zu wenig Energie (%u von %u), Labor ARM %u bei %d/%d ist fertig erforscht und wird "
-                   "abgerissen (spart %u)",factionIndex,demand / 16,record->energyGenerationCapacityQ4 / 16,
-                   (unsigned)entry->armyAssetId,(int)(node->worldTransform.translation.x / Q12_ONE),
-                   (int)(node->worldTransform.translation.y / Q12_ONE),
-                   AiImproved_AssetEnergyLoadQ4((uint32_t)entry->armyAssetId) / 16);
-    return;
+  /* 2. Energy short: already checked via AiImproved_DemolishFinishedLabIfReady above; run once more on urgent shortage. */
+  if (record->unpoweredEnergyDemandQ4 != 0) {
+    AiImproved_DemolishFinishedLabIfReady(factionIndex, true);
   }
 }
 
@@ -10639,6 +11147,40 @@ uint32_t AiImproved_AirAndCoilQuota()
   return AiImproved_ExtrasActive() ? (uint32_t)AiImproved_Level() + 1 : 0;
 }
 
+uint32_t AiImproved_AirAndCoilQuotaForFaction(FactionRuntimeIndex factionIndex, bool aircraft)
+{
+  const uint32_t base = AiImproved_AirAndCoilQuota();
+  if (base == 0 || base >= AI_IMPROVED_QUOTA_UNLIMITED) {
+    return base;
+  }
+  const AiBehaviour behaviour = AiImproved_FactionBehaviour(factionIndex);
+  if (aircraft) {
+    if (behaviour == AI_BEHAVIOUR_AIR_LORD) {
+      const uint32_t boosted = base * 2u;
+      return boosted < 6u ? 6u : (boosted > 24u ? 24u : boosted);
+    }
+    if (behaviour == AI_BEHAVIOUR_SUPPLY_HUNTER) {
+      const uint32_t boosted = (base * 3u + 1u) / 2u;
+      return boosted > 20u ? 20u : boosted;
+    }
+    if (behaviour == AI_BEHAVIOUR_FORTRESS || behaviour == AI_BEHAVIOUR_SIEGE) {
+      return std::max<uint32_t>(1u, base * 2u / 3u);
+    }
+    return base;
+  }
+  if (behaviour == AI_BEHAVIOUR_FORTRESS) {
+    const uint32_t boosted = base * 2u;
+    return boosted > 24u ? 24u : boosted;
+  }
+  if (behaviour == AI_BEHAVIOUR_BLITZKRIEG) {
+    return std::max<uint32_t>(1u, base / 2u);
+  }
+  if (behaviour == AI_BEHAVIOUR_AIR_LORD) {
+    return std::max<uint32_t>(1u, base * 2u / 3u);
+  }
+  return base;
+}
+
 static bool AiImproved_IsAircraftAsset(uint32_t armyAssetId)
 {
   return armyAssetId >= AI_IMPROVED_AIRCRAFT_FIRST_ASSET && armyAssetId <= AI_IMPROVED_AIRCRAFT_LAST_ASSET;
@@ -10858,9 +11400,12 @@ uint32_t AiImproved_AircraftWanted(FactionRuntimeIndex factionIndex)
   if (AiImproved_IsActive() && !AiImproved_Module(AI_MODULE_AIRCRAFT)) {
     return 0; /* v17k: module "flugzeuge = aus" */
   }
-  const uint32_t quota = AiImproved_AirAndCoilQuota();
+  const uint32_t quota = AiImproved_AirAndCoilQuotaForFaction(factionIndex, true);
   const uint32_t own = AiImproved_CountOwnAircraft();
-  const uint32_t lockTicks = AiImproved_AircraftLockTicks();
+  uint32_t lockTicks = AiImproved_AircraftLockTicks();
+  if (lockTicks != 0 && AiImproved_FactionBehaviour(factionIndex) == AI_BEHAVIOUR_AIR_LORD) {
+    lockTicks /= 2u;
+  }
   if (lockTicks != 0 && quota != 0 && factionIndex >= 1 && factionIndex <= 7) {
     AiImprovedFactionMemory *memory = &g_AiImprovedFactionMemory[factionIndex];
     const uint32_t now = AiImproved_GameTicks();
@@ -10889,7 +11434,7 @@ uint32_t AiImproved_LaserCoilsWanted(FactionRuntimeIndex factionIndex)
   if (AiImproved_IsActive() && !AiImproved_Module(AI_MODULE_LASER_COILS)) {
     return 0; /* v17k: module "laserspulen = aus" */
   }
-  const uint32_t quota = AiImproved_AirAndCoilQuota();
+  const uint32_t quota = AiImproved_AirAndCoilQuotaForFaction(factionIndex, false);
   bool waiting = false;
   const uint32_t own = AiImproved_CountOwnBuildings(ARM_0345_BUILDING_MDL0315,&waiting);
   if (waiting || AiImproved_TowerRoomGone()) {
@@ -10903,15 +11448,25 @@ uint32_t AiImproved_LaserCoilsWanted(FactionRuntimeIndex factionIndex)
     const bool heavyFactory = AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0302_BUILDING_MDL0300) +
                               AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0303_BUILDING_MDL0316) +
                               AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0304_BUILDING_MDL0324) != 0;
-    return economy && heavyFactory && own < 1 + AiImproved_CountPlacedDefenceBuildings() / 2 ? 1 : 0;
+    const uint32_t extra = AiImproved_FactionBehaviour(factionIndex) == AI_BEHAVIOUR_FORTRESS ? 2u : 1u;
+    return economy && heavyFactory && own < extra + AiImproved_CountPlacedDefenceBuildings() / 2 ? 1 : 0;
   }
   return quota > own ? quota - own : 0;
 }
 
 bool AiImproved_LaserCoilPlacementWanted(PckArmyAssetIdCatalog armyAssetId)
 {
-  return armyAssetId == ARM_0345_BUILDING_MDL0315 && AiImproved_ExtrasActive() &&
-         (uint32_t)AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0345_BUILDING_MDL0315) < AiImproved_AirAndCoilQuota();
+  if (armyAssetId != ARM_0345_BUILDING_MDL0315 || !AiImproved_ExtrasActive()) {
+    return false;
+  }
+  uint32_t quota = AiImproved_AirAndCoilQuota();
+  if (g_AiWorkspaceOwnedAsset300Runtime != nullptr) {
+    const ArmyRuntimeSlot *hqArmy = g_AiWorkspaceOwnedAsset300Runtime->ownerArmyRuntimeOrSavedOffset.armyRuntime;
+    if (hqArmy != nullptr) {
+      quota = AiImproved_AirAndCoilQuotaForFaction(hqArmy->factionIndex, false);
+    }
+  }
+  return (uint32_t)AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0345_BUILDING_MDL0315) < quota;
 }
 
 /* v17h: radar towers (ARM 340, TEC 183). The tower purchase picks the best tower by its weapons (weight profile A), so
@@ -11020,6 +11575,10 @@ static bool AiImproved_AircraftTarget(FactionRuntimeIndex factionIndex,Q12 fromX
     const bool careful = AiImproved_Level() < AI_IMPROVED_AIR_ALL_BUILDINGS_LEVEL;
     if (careful && structure && assetId >= ARM_0340_BUILDING_MDL0314 && assetId < ARM_0380_BUILDING_MDL0329) {
       score += 20 * (int64_t)Q12_ONE; /* a tower */
+    }
+    if (structure && AiImproved_FactionBehaviour(factionIndex) == AI_BEHAVIOUR_SUPPLY_HUNTER &&
+        AiImproved_IsSupplyOrHqAsset(assetId)) {
+      score -= 40 * (int64_t)Q12_ONE;
     }
     AiRuntimeWorkspaceEntry *other = g_AiWorkspace02VisibleHostiles;
     for (uint32_t k = 0; careful && k < g_AiWorkspace02Count; k++, other++) {
@@ -12658,10 +13217,14 @@ void AiImproved_AddLevelExtrasCandidates(FactionRuntimeIndex factionIndex)
   /* the airport, once Arms Factories is researched and another factory stands; a hangar holds six aircraft, so
      levels 6 and 7 (7 and 8 aircraft) keep a second one */
   bool airportWaiting = false;
-  uint32_t airportsWanted = (AiImproved_AirAndCoilQuota() + AI_IMPROVED_HANGAR_AIRCRAFT - 1) / AI_IMPROVED_HANGAR_AIRCRAFT;
+  const uint32_t airQuota = AiImproved_AirAndCoilQuotaForFaction(factionIndex, true);
+  uint32_t airportsWanted = (airQuota + AI_IMPROVED_HANGAR_AIRCRAFT - 1) / AI_IMPROVED_HANGAR_AIRCRAFT;
   if (AiImproved_Level() >= AI_IMPROVED_LEVEL_APOCALYPSE) {
     /* no limit: another airport whenever the hangars are full */
     airportsWanted = AiImproved_CountOwnAircraft() / AI_IMPROVED_HANGAR_AIRCRAFT + 1;
+    if (AiImproved_BehaviourEarlyAirport(factionIndex) && airportsWanted < 2u) {
+      airportsWanted = 2u;
+    }
   }
   if (!Technology_IsUnlockedForFaction(TEC_001_ARMS_FACTORIES,factionIndex) &&
       AiImproved_BuildingEnabled(ARM_0306_BUILDING_MDL0310) && AiImproved_Module(AI_MODULE_AIRCRAFT) &&
@@ -12688,7 +13251,7 @@ void AiImproved_AddLevelExtrasCandidates(FactionRuntimeIndex factionIndex)
         heavyPossible = heavyPossible || AiImproved_BuildingEnabled((PckArmyAssetIdCatalog)id);
       }
     }
-    if (AiImproved_IsActive() && heavyPossible && heavyFactories == 0) {
+    if (AiImproved_IsActive() && heavyPossible && heavyFactories == 0 && !AiImproved_BehaviourEarlyAirport(factionIndex)) {
       factories = 0;
     }
     if (factories != 0 && (factoriesWaiting == 0 || AiImproved_Level() > AI_IMPROVED_LEVEL_HELL)) {
@@ -13390,9 +13953,19 @@ static void AiImproved_PlanMainFactory(FactionRuntimeIndex factionIndex)
   }
   AiImprovedFactionMemory *factionMemory = &g_AiImprovedFactionMemory[factionIndex];
   const uint32_t now = AiImproved_GameTicks();
-  const uint32_t counter = AiImproved_MainFactoryCounterKind(factionMemory);
+  const AiBehaviour behaviour = AiImproved_FactionBehaviour(factionIndex);
+  uint32_t forcedKind = 0;
+  if (behaviour == AI_BEHAVIOUR_TANK_SPEC && AiImproved_BuildingEnabled(ARM_0302_BUILDING_MDL0300)) forcedKind = 1;
+  else if (behaviour == AI_BEHAVIOUR_WALKER_SPEC && AiImproved_BuildingEnabled(ARM_0303_BUILDING_MDL0316)) forcedKind = 2;
+  else if (behaviour == AI_BEHAVIOUR_GLIDER_SPEC && AiImproved_BuildingEnabled(ARM_0304_BUILDING_MDL0324)) forcedKind = 3;
+  const uint32_t counter = forcedKind != 0 ? forcedKind : AiImproved_MainFactoryCounterKind(factionMemory);
   if (counter == 0) {
     return;
+  }
+  if (forcedKind != 0 && factionMemory->mainKind != forcedKind) {
+    factionMemory->mainKind = forcedKind;
+    factionMemory->mainSinceTick = 0;
+    factionMemory->mainUnits = 0;
   }
   if (factionMemory->mainKind == 0) {
     /* a heavy factory the faction already has stays its main factory */
@@ -13459,10 +14032,10 @@ static void AiImproved_PlanMainFactory(FactionRuntimeIndex factionIndex)
       if (score > proposedScore) proposedScore = score;
     }
   }
-  /* the second heavy factory (the user's wish of 02.12.2026: of the same or another kind, only with Energy): the
-     better kind against what was seen when it differs from the main factory, else the kind that beats what beats
-     the main factory (Panzer -> Walker, Walker -> Gleiter, Gleiter -> Panzer), else the main factory's kind */
-  uint32_t secondKind = counter != factionMemory->mainKind ? counter : (factionMemory->mainKind % 3) + 1;
+  /* the second heavy factory (the user's wish of 02.12.2026: of the same or another kind, only with Energy):
+     for specialist doctrines, keep a second factory of their own kind; otherwise counter or next kind. */
+  uint32_t secondKind = forcedKind != 0 ? forcedKind :
+      (counter != factionMemory->mainKind ? counter : (factionMemory->mainKind % 3) + 1);
   if (!AiImproved_BuildingEnabled(s_AiImprovedMainFactories[secondKind])) secondKind = factionMemory->mainKind;
   /* no heavy factory of a third kind */
   for (uint32_t kind = 1; kind <= 3; kind++) {

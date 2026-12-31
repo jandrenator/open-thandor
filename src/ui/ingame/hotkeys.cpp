@@ -14,6 +14,8 @@
 #include <thandor/platform/debug/hooks.h>
 #include <thandor/ui/ingame/key_bindings_overlay.h>
 #include <thandor/ui/ingame/cheats_overlay.h>
+#include <thandor/ui/ingame/damage_calc_overlay.h>
+#include <thandor/gameplay/ai/improved.h>
 #include <thandor/ui/ingame/objective_overlay.h>
 
 /* Module data. */
@@ -95,8 +97,8 @@ bool InGameHotkeys_DispatchCommandByFlags(UiKeyboardStateMask modifierFlags,UiAc
   InGameUiImage *image = InGameUi_Image(inGameRoot);
   bool localSession = !Any(g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK);
 
-  /* project change: no hotkey while the key binding or cheats overlay is open */
-  if (InGameKeyBindingsOverlay_IsOpen() || InGameCheatsOverlay_IsOpen()) {
+  /* project change: no hotkey while the key binding, cheats or damage calc overlay is open */
+  if (InGameKeyBindingsOverlay_IsOpen() || InGameCheatsOverlay_IsOpen() || InGameDamageCalcOverlay_IsOpen()) {
     return false;
   }
 
@@ -124,18 +126,18 @@ bool InGameHotkeys_DispatchCommandByFlags(UiKeyboardStateMask modifierFlags,UiAc
     ObjectiveOverlay_ToggleSetting();
     break;
   case InGameHotkeyAction::CheatToggleFastBuild: /* Ctrl+Alt+Z, cheat: toggle fast build and research */
-    if (Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_CHEATS_ENABLED)) {
+    if (!AiImproved_CheatsDisabled() && Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_CHEATS_ENABLED)) {
       g_UiCommandRuntimeFlags = g_UiCommandRuntimeFlags ^ UI_COMMAND_RUNTIME_FLAG_CHEAT_FAST_BUILD;
     }
     break;
   case InGameHotkeyAction::CheatAddXenite: /* Ctrl+Alt+X, cheat: +1000 Xenite (xeniteCurrentQ4 += 1000 << Q4_SHIFT) */
-    if (Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_CHEATS_ENABLED)) {
+    if (!AiImproved_CheatsDisabled() && Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_CHEATS_ENABLED)) {
       g_GameFactionRuntimeImage.records[reinterpret_cast<WorldRuntimeContext *>(
            &image->worldView)->activeFactionRuntimeIndex].xeniteCurrentQ4 += 1000 << Q4_SHIFT;
     }
     break;
   case InGameHotkeyAction::CheatAddEnergy: /* Ctrl+Alt+E, cheat: +100 energy supply and capacity (Q4) */
-    if (Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_CHEATS_ENABLED)) {
+    if (!AiImproved_CheatsDisabled() && Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_CHEATS_ENABLED)) {
       g_GameFactionRuntimeImage.records[reinterpret_cast<WorldRuntimeContext *>(
            &image->worldView)->activeFactionRuntimeIndex].baselineEnergySupplyQ4 += 100 << Q4_SHIFT;
       g_GameFactionRuntimeImage.records[reinterpret_cast<WorldRuntimeContext *>(

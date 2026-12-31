@@ -6,6 +6,7 @@
  */
 
 #include <thandor/gameplay/army/drive_own.h>
+#include <thandor/world/runtime/spatial_grid.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -418,18 +419,45 @@ bool OwnDrive_TestArrived(ArmyMovementRuntime *movementRuntime,Q12 *outWorldXQ12
     return false;
   }
   bool arrived = false;
-  /* an own or allied standing unit occupies the target */
-  for (int slot = 0; slot < ARMY_RUNTIME_SLOT_COUNT && !arrived; slot++) {
-    ArmyRuntimeSlot *other = &g_ArmyRuntimeSlots[slot];
-    if (other == army || !IsMobile(other) || Any(other->movementStateFlags & ARMY_MOVEMENT_ACTIVE) ||
-        !SameOrAllied((int)army->factionIndex,(int)other->factionIndex)) {
-      continue;
+  /* an own or allied standing unit occupies the target: use SpatialGrid O(1) box query when active! */
+  WorldRuntimeContext *worldRuntime = g_InGameRuntimeRoot != nullptr ? &g_InGameRuntimeRoot->worldRuntime : nullptr;
+  if (worldRuntime != nullptr && thandor::SpatialGrid_IsActiveFor(worldRuntime)) {
+    static std::vector<thandor::SpatialModelCandidate> s_arriveCandidates;
+    const Q12 maxReach = (Q12)definition->footprintRadius + thandor::SpatialGrid_MaxFootprintRadiusQ12() + 0x400;
+    thandor::SpatialGrid_QueryBox(tx - maxReach, tx + maxReach, ty - maxReach, ty + maxReach,
+                                  s_arriveCandidates, false);
+    for (const thandor::SpatialModelCandidate &cand : s_arriveCandidates) {
+      if (cand.node->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
+        continue;
+      }
+      ArmyRuntimeSlot *other = WorldOwnerNode_EntityRuntime(cand.node)->common.ownership.linkedArmyRuntime();
+      if (other == nullptr || other == army || !IsMobile(other) ||
+          Any(other->movementStateFlags & ARMY_MOVEMENT_ACTIVE) ||
+          !SameOrAllied((int)army->factionIndex,(int)other->factionIndex)) {
+        continue;
+      }
+      ModelDefinition *otherDefinition = DefinitionOf(other);
+      const int64_t reach = (int64_t)definition->footprintRadius + otherDefinition->footprintRadius + 0x400;
+      if (DistanceSquared(PosX(other),PosY(other),tx,ty) <= reach * reach) {
+        arrived = true;
+        s_stats.arrivedOccupied++;
+        break;
+      }
     }
-    ModelDefinition *otherDefinition = DefinitionOf(other);
-    const int64_t reach = (int64_t)definition->footprintRadius + otherDefinition->footprintRadius + 0x400;
-    if (DistanceSquared(PosX(other),PosY(other),tx,ty) <= reach * reach) {
-      arrived = true;
-      s_stats.arrivedOccupied++;
+  }
+  else {
+    for (int slot = 0; slot < ARMY_RUNTIME_SLOT_COUNT && !arrived; slot++) {
+      ArmyRuntimeSlot *other = &g_ArmyRuntimeSlots[slot];
+      if (other == army || !IsMobile(other) || Any(other->movementStateFlags & ARMY_MOVEMENT_ACTIVE) ||
+          !SameOrAllied((int)army->factionIndex,(int)other->factionIndex)) {
+        continue;
+      }
+      ModelDefinition *otherDefinition = DefinitionOf(other);
+      const int64_t reach = (int64_t)definition->footprintRadius + otherDefinition->footprintRadius + 0x400;
+      if (DistanceSquared(PosX(other),PosY(other),tx,ty) <= reach * reach) {
+        arrived = true;
+        s_stats.arrivedOccupied++;
+      }
     }
   }
   if (!arrived) {

@@ -273,21 +273,41 @@ static ArmyAssetRecordPrefix *AiArmyCandidate_SelectAssetWithVariety
   int bestRawScore = 0;
   uint32_t count = g_AiWorkspace11Count;
   if (count > (uint32_t)AI_WORKSPACE11_CAPACITY) count = AI_WORKSPACE11_CAPACITY;
-  for (uint32_t i = 0; i < count; i++) {
-    ArmyAssetRecordPrefix *asset = g_AiWorkspace11ProducibleAssets[i];
-    int candidateScore = 0;
-    /* v17f: repair units come from their own quota (AiArmyCandidate_AddQuotaAssets), not as fighters */
-    if ((AiPurchase_FullAssetRecord(asset)->flags & 1) != 0 &&
-        !(AiImproved_RepairRulesActive() && AiImproved_IsRepairAsset((uint32_t)asset->registryId)) &&
-        !AiImproved_BuildVariantHidden((uint32_t)asset->registryId)) { /* no bare chassis (Jan, 24.12.2026) */
-      candidateScore = AiArmyCandidate_ComputeFactionWeightedScore(scoreWeights,factionIndex,
-                                                                   AiPurchase_FullAssetRecord(asset));
+  /* Two-pass level filter (level 8..10): prefer allowed higher-tier assets; fall back if mission restricts them. */
+  bool enforceLevelFilter = AiImproved_Level() >= 8;
+  for (int pass = 0; pass < 2; pass++) {
+    bestRawAsset = nullptr;
+    bestRawScore = 0;
+    for (uint32_t i = 0; i < count; i++) {
+      ArmyAssetRecordPrefix *asset = g_AiWorkspace11ProducibleAssets[i];
+      int candidateScore = 0;
+      const uint32_t id = (uint32_t)asset->registryId;
+      /* v17f: repair units come from their own quota (AiArmyCandidate_AddQuotaAssets), not as fighters */
+      if ((AiPurchase_FullAssetRecord(asset)->flags & 1) != 0 &&
+          !(AiImproved_RepairRulesActive() && AiImproved_IsRepairAsset(id)) &&
+          !AiImproved_BuildVariantHidden(id) && /* no bare chassis (Jan, 24.12.2026) */
+          (!enforceLevelFilter || AiImproved_AssetAllowedForLevel(id))) {
+        candidateScore = AiArmyCandidate_ComputeFactionWeightedScore(scoreWeights,factionIndex,
+                                                                     AiPurchase_FullAssetRecord(asset));
+        if (candidateScore > 0) {
+          const int chassisClass = id < ARM_0300_BUILDING_MDL0301 ? AiPurchase_AssetChassisClass(asset,factionIndex) : 0;
+          const int behPct = AiImproved_BehaviourUnitScorePercent(factionIndex,id,chassisClass);
+          if (behPct != 100) {
+            candidateScore = (int)((int64_t)candidateScore * behPct / 100);
+            if (candidateScore < 1) candidateScore = 1;
+          }
+        }
+      }
+      g_AiPurchaseVarietyRawScores[i] = candidateScore;
+      if (bestRawScore < candidateScore) {
+        bestRawScore = candidateScore;
+        bestRawAsset = asset;
+      }
     }
-    g_AiPurchaseVarietyRawScores[i] = candidateScore;
-    if (bestRawScore < candidateScore) {
-      bestRawScore = candidateScore;
-      bestRawAsset = asset;
+    if (bestRawScore > 0 || !enforceLevelFilter) {
+      break;
     }
+    enforceLevelFilter = false;
   }
   *outRawScore = bestRawScore;
   if (bestRawScore <= 0 || bestRawAsset->registryId >= ARM_0300_BUILDING_MDL0301) {
@@ -310,7 +330,8 @@ static ArmyAssetRecordPrefix *AiArmyCandidate_SelectAssetWithVariety
     }
     int64_t varietyScore = (int64_t)rawScore * 4 / (4 + (int64_t)AiImproved_CountOwnUnitsOfAsset(asset->registryId));
     int chassisClass = AiPurchase_AssetChassisClass(asset,factionIndex);
-    if (ownUnits >= 4 && chassisClass >= 1 && chassisClass <= 6 &&
+    const int behPct = AiImproved_BehaviourUnitScorePercent(factionIndex,(uint32_t)asset->registryId,chassisClass);
+    if (behPct < 150 && ownUnits >= 4 && chassisClass >= 1 && chassisClass <= 6 &&
         (int64_t)(classCounts[chassisClass] + 1) * 5 > (int64_t)(ownUnits + 1) * 2) {
       varietyScore = varietyScore / 3;
     }
@@ -516,7 +537,7 @@ void AiArmyCandidate_AddBestDefenseAsset(FactionRuntimeIndex factionIndex,WorldR
       (bestArmyAsset->registryId < ARM_0380_BUILDING_MDL0329)) {
     weightRange = weightRange * AiImproved_DefenceWeightFactor(factionIndex);
   }
-  if ((299 < bestArmyAsset->registryId) || (g_AiWorkspace01Count < AiImproved_ArmyUnitLimit())) {
+  if ((299 < bestArmyAsset->registryId) || (g_AiWorkspace01Count < AiImproved_ArmyUnitLimitForFaction(factionIndex))) {
     AiCandidateWorkspace_AddOrAccumulateWeightedEntry(bestArmyAsset->registryId,weightRange,1);
   }
   /* Improved AI (Testversion 5): the best scored object above was nearly always a unit, so outside the defence
@@ -528,19 +549,27 @@ void AiArmyCandidate_AddBestDefenseAsset(FactionRuntimeIndex factionIndex,WorldR
        AiImproved_ProactiveTowerLimit(factionIndex))) {
     ArmyAssetRecordPrefix *bestTower = nullptr;
     int bestTowerScore = 0;
-    armyAssetRegistryCursor = g_AiWorkspace11ProducibleAssets;
-    for (remainingEntries = g_AiWorkspace11Count; remainingEntries != 0; remainingEntries--, armyAssetRegistryCursor++) {
-      ArmyAssetRecordPrefix *asset = *armyAssetRegistryCursor;
-      if ((asset->registryId < ARM_0340_BUILDING_MDL0314) || (asset->registryId >= ARM_0380_BUILDING_MDL0329) ||
-          ((AiPurchase_FullAssetRecord(asset)->flags & 1) == 0)) {
-        continue;
+    bool enforceTowerFilter = AiImproved_Level() >= 8;
+    for (int pass = 0; pass < 2; pass++) {
+      armyAssetRegistryCursor = g_AiWorkspace11ProducibleAssets;
+      for (remainingEntries = g_AiWorkspace11Count; remainingEntries != 0; remainingEntries--, armyAssetRegistryCursor++) {
+        ArmyAssetRecordPrefix *asset = *armyAssetRegistryCursor;
+        if ((asset->registryId < ARM_0340_BUILDING_MDL0314) || (asset->registryId >= ARM_0380_BUILDING_MDL0329) ||
+            ((AiPurchase_FullAssetRecord(asset)->flags & 1) == 0) ||
+            (enforceTowerFilter && !AiImproved_AssetAllowedForLevel((uint32_t)asset->registryId))) {
+          continue;
+        }
+        candidateScore = AiArmyCandidate_ComputeFactionWeightedScore
+                           (&g_AiArmyCandidateScoreWeightsVariantA15,factionIndex,AiPurchase_FullAssetRecord(asset));
+        if (bestTowerScore < candidateScore) {
+          bestTowerScore = candidateScore;
+          bestTower = asset;
+        }
       }
-      candidateScore = AiArmyCandidate_ComputeFactionWeightedScore
-                         (&g_AiArmyCandidateScoreWeightsVariantA15,factionIndex,AiPurchase_FullAssetRecord(asset));
-      if (bestTowerScore < candidateScore) {
-        bestTowerScore = candidateScore;
-        bestTower = asset;
+      if (bestTower != nullptr || !enforceTowerFilter) {
+        break;
       }
+      enforceTowerFilter = false;
     }
     if (bestTower != nullptr && !AiImproved_TowerCapReached(factionIndex) &&
         AiImproved_TowerEnergyFits(factionIndex,bestTower)) {
@@ -565,7 +594,7 @@ void AiArmyCandidate_AddBestExplorationAsset(FactionRuntimeIndex factionIndex,Wo
   ArmyAssetRecordPrefix *bestArmyAsset = nullptr;
   ArmyAssetRecordPrefix **armyAssetRegistryCursor;
   
-  if (((g_AiWorkspace05Count != 0) && (g_AiWorkspace11Count != 0)) && (g_AiWorkspace01Count < AiImproved_ArmyUnitLimit()))
+  if (((g_AiWorkspace05Count != 0) && (g_AiWorkspace11Count != 0)) && (g_AiWorkspace01Count < AiImproved_ArmyUnitLimitForFaction(factionIndex)))
   {
     bestScore = 0;
     if (AiImproved_IsActive()) {
@@ -751,7 +780,7 @@ struct AiTowerReplacement {
   bool bought;
 };
 static AiTowerReplacement s_towerReplacement[8];
-static constexpr uint32_t AI_PURCHASE_TOWER_REPLACE_RESERVE_Q4 = 500 * 16;
+static constexpr uint32_t AI_PURCHASE_TOWER_REPLACE_RESERVE_Q4 = 250 * 16;
 static constexpr uint32_t AI_PURCHASE_TOWER_REPLACE_TIMEOUT_TICKS = 5 * 60 * 20;
 
 static int AiPurchase_TowerRank(uint32_t id)
@@ -760,6 +789,12 @@ static int AiPurchase_TowerRank(uint32_t id)
   if (id >= 360 && id < 370) return 2;
   if (id >= 350 && id < 360) return 3;
   return 0;
+}
+
+/* Flakgeschuetz (ARM 362) and ThermoRaketen (ARM 366) stay protected as anti-air defences during tower renewal. */
+static bool AiPurchase_IsProtectedAntiAirTower(uint32_t id)
+{
+  return id == ARM_0362_BUILDING_MDL0314 || id == ARM_0366_BUILDING_MDL0314;
 }
 
 static bool AiPurchase_BeingDismantled(const ModelRuntimeSlot *structure)
@@ -816,13 +851,15 @@ void AiArmyCandidate_AddTowerReplacement(FactionRuntimeIndex factionIndex)
       return;
     }
   }
+  const uint32_t replacePause = (AiImproved_Level() >= 5 || AiImproved_FactionBehaviour(factionIndex) == AI_BEHAVIOUR_FORTRESS) ?
+      (30u * 20u) : (45u * 20u);
   if (job.oldTower == nullptr && s_towerReplacedTick[factionIndex] != 0 && now >= s_towerReplacedTick[factionIndex] &&
-      now - s_towerReplacedTick[factionIndex] < AI_PURCHASE_TOWER_REPLACE_PAUSE_TICKS) {
-    return; /* two minutes between two replacements */
+      now - s_towerReplacedTick[factionIndex] < replacePause) {
+    return;
   }
-  /* only in peace, with a running economy, and never beside another tower that waits for its place */
-  if (requested || g_GameFactionRuntimeImage.records[factionIndex].primaryAnchorCooldown != 0 ||
-      AiImproved_DefenceMode(factionIndex) || !AiPrimaryWorkspace_HasEntryById(ARM_0330_BUILDING_MDL0303)) {
+  /* with a running economy, outside active defence mode, and never beside another tower waiting for its place */
+  if (requested || AiImproved_DefenceMode(factionIndex) ||
+      (!AiPrimaryWorkspace_HasEntryById(ARM_0330_BUILDING_MDL0303) && !AiImproved_EndlessResources(factionIndex))) {
     return;
   }
   ArmyAssetRecordPrefix *best = nullptr;
@@ -830,18 +867,27 @@ void AiArmyCandidate_AddTowerReplacement(FactionRuntimeIndex factionIndex)
   uint32_t bestCost = 0;
   uint32_t count = g_AiWorkspace11Count;
   if (count > (uint32_t)AI_WORKSPACE11_CAPACITY) count = AI_WORKSPACE11_CAPACITY;
-  for (uint32_t i = 0; i < count; i++) {
-    ArmyAssetRecordPrefix *asset = g_AiWorkspace11ProducibleAssets[i];
-    const int rank = AiPurchase_TowerRank((uint32_t)asset->registryId);
-    if (rank == 0 || (AiPurchase_FullAssetRecord(asset)->flags & 1) == 0 || !AiPurchase_HasIdleProducer(asset)) {
-      continue;
+  bool enforceLevelFilter = AiImproved_Level() >= 8;
+  for (int pass = 0; pass < 2; pass++) {
+    for (uint32_t i = 0; i < count; i++) {
+      ArmyAssetRecordPrefix *asset = g_AiWorkspace11ProducibleAssets[i];
+      const uint32_t id = (uint32_t)asset->registryId;
+      const int rank = AiPurchase_TowerRank(id);
+      if (rank == 0 || (AiPurchase_FullAssetRecord(asset)->flags & 1) == 0 || !AiPurchase_HasIdleProducer(asset) ||
+          (enforceLevelFilter && !AiImproved_AssetAllowedForLevel(id))) {
+        continue;
+      }
+      const uint32_t cost = AiPurchase_FullAssetRecord(asset)->xeniteCostQ4;
+      if (rank > bestRank || (rank == bestRank && cost > bestCost)) {
+        best = asset;
+        bestRank = rank;
+        bestCost = cost;
+      }
     }
-    const uint32_t cost = AiPurchase_FullAssetRecord(asset)->xeniteCostQ4;
-    if (rank > bestRank || (rank == bestRank && cost > bestCost)) {
-      best = asset;
-      bestRank = rank;
-      bestCost = cost;
+    if (best != nullptr || !enforceLevelFilter) {
+      break;
     }
+    enforceLevelFilter = false;
   }
   if (best == nullptr) {
     return;
@@ -851,7 +897,11 @@ void AiArmyCandidate_AddTowerReplacement(FactionRuntimeIndex factionIndex)
     int oldRank = bestRank;
     AiStructureWorkspaceEntry *entry = g_AiWorkspace00Structures;
     for (uint32_t i = 0; i < g_AiWorkspace00Count; i++, entry++) {
-      const int rank = AiPurchase_TowerRank((uint32_t)entry->armyAssetId);
+      const uint32_t id = (uint32_t)entry->armyAssetId;
+      if (AiPurchase_IsProtectedAntiAirTower(id)) {
+        continue; /* keep Flakgeschuetz & ThermoRaketen for air defence */
+      }
+      const int rank = AiPurchase_TowerRank(id);
       if (entry->runtimeSlotAddressOrZero != nullptr && rank != 0 && rank < oldRank &&
           !AiPurchase_BeingDismantled(entry->runtimeSlotAddressOrZero)) {
         old = entry;
@@ -866,8 +916,9 @@ void AiArmyCandidate_AddTowerReplacement(FactionRuntimeIndex factionIndex)
   probe.entityIdAndMultiplicity = (uint32_t)best->registryId;
   probe.weightedScoreAndKind = 1;
   const uint32_t cost = (uint32_t)AiCandidateWorkspace_GetEntryXeniteCost(&probe);
+  const uint32_t reserve = AiImproved_EndlessResources(factionIndex) ? 0u : AI_PURCHASE_TOWER_REPLACE_RESERVE_Q4;
   if ((uint64_t)g_GameFactionRuntimeImage.records[factionIndex].xeniteCurrentQ4 <
-      (uint64_t)cost + AI_PURCHASE_TOWER_REPLACE_RESERVE_Q4) {
+      (uint64_t)cost + reserve) {
     return;
   }
   uint32_t weight = g_AiKnowledgeData->parameters.specialSite14aBaseWeight;
@@ -932,7 +983,7 @@ void AiArmyCandidate_AddBestAttackAsset(FactionRuntimeIndex factionIndex,WorldRu
   ArmyAssetRecordPrefix *bestArmyAsset = nullptr;
   ArmyAssetRecordPrefix **armyAssetRegistryCursor;
   
-  if (((g_AiWorkspace07Count != 0) && (g_AiWorkspace11Count != 0)) && (g_AiWorkspace01Count < AiImproved_ArmyUnitLimit()))
+  if (((g_AiWorkspace07Count != 0) && (g_AiWorkspace11Count != 0)) && (g_AiWorkspace01Count < AiImproved_ArmyUnitLimitForFaction(factionIndex)))
   {
     bestScore = 0;
     if (AiImproved_IsActive()) {
@@ -1019,8 +1070,8 @@ void AiArmyCandidate_AddIdleFactoryAssets(FactionRuntimeIndex factionIndex)
                                      g_AiKnowledgeData->parameters.armyVariantCBaseWeight / 2;
   uint32_t classCounts[8];
   const uint32_t ownUnits = AiPurchase_CountOwnUnitClasses(factionIndex,classCounts);
-  uint32_t armyRoom = (g_AiWorkspace01Count < AiImproved_ArmyUnitLimit()) ?
-                      AiImproved_ArmyUnitLimit() - g_AiWorkspace01Count : 0;
+  const uint32_t unitLimit = AiImproved_ArmyUnitLimitForFaction(factionIndex);
+  uint32_t armyRoom = (g_AiWorkspace01Count < unitLimit) ? unitLimit - g_AiWorkspace01Count : 0;
   if (baseArmy && armyRoom > AiImproved_BaseArmyUnits() - g_AiWorkspace01Count) {
     armyRoom = AiImproved_BaseArmyUnits() - g_AiWorkspace01Count;
   }
@@ -1030,35 +1081,48 @@ void AiArmyCandidate_AddIdleFactoryAssets(FactionRuntimeIndex factionIndex)
   while (armyRoom != 0) {
     ArmyAssetRecordPrefix *bestAsset = nullptr;
     int64_t bestScore = 0;
-    for (uint32_t i = 0; i < count; i++) {
-      ArmyAssetRecordPrefix *asset = g_AiWorkspace11ProducibleAssets[i];
-      const uint32_t id = (uint32_t)asset->registryId;
-      const uint32_t factoryMask = asset[1].selectionDetailTemplateVariantIndex & ARMY_ASSET_FLAGS_BUILT_BY_FACTORY;
-      if (id >= ARM_0300_BUILDING_MDL0301 || (AiPurchase_FullAssetRecord(asset)->flags & 1) == 0 ||
-          factoryMask == 0 || (factoryMask & listedMask) != 0 ||
-          (asset[1].selectionDetailTemplateVariantIndex &
-           (ARMY_ASSET_FLAG_BUILT_BY_CLASS11 | ARMY_ASSET_FLAG_BUILT_AT_AIRCRAFT_PAD)) != 0 ||
-          id == ARM_0050_UNIT_MDL0103 || id == ARM_0104_UNIT_MDL0113 ||
-          (id >= ARM_0240_UNIT_MDL0143 && id < ARM_0250_UNIT_MDL0150) ||
-          (AiImproved_RepairRulesActive() && AiImproved_IsRepairAsset(id)) ||
-          AiImproved_BuildVariantHidden(id)) { /* v17v: no bare chassis for the base army or a full storage */
-        continue;
+    bool enforceLevelFilter = AiImproved_Level() >= 8;
+    for (int pass = 0; pass < 2; pass++) {
+      for (uint32_t i = 0; i < count; i++) {
+        ArmyAssetRecordPrefix *asset = g_AiWorkspace11ProducibleAssets[i];
+        const uint32_t id = (uint32_t)asset->registryId;
+        const uint32_t factoryMask = asset[1].selectionDetailTemplateVariantIndex & ARMY_ASSET_FLAGS_BUILT_BY_FACTORY;
+        if (id >= ARM_0300_BUILDING_MDL0301 || (AiPurchase_FullAssetRecord(asset)->flags & 1) == 0 ||
+            factoryMask == 0 || (factoryMask & listedMask) != 0 ||
+            (asset[1].selectionDetailTemplateVariantIndex &
+             (ARMY_ASSET_FLAG_BUILT_BY_CLASS11 | ARMY_ASSET_FLAG_BUILT_AT_AIRCRAFT_PAD)) != 0 ||
+            id == ARM_0050_UNIT_MDL0103 || id == ARM_0104_UNIT_MDL0113 ||
+            (id >= ARM_0240_UNIT_MDL0143 && id < ARM_0250_UNIT_MDL0150) ||
+            (AiImproved_RepairRulesActive() && AiImproved_IsRepairAsset(id)) ||
+            AiImproved_BuildVariantHidden(id) || /* v17v: no bare chassis for the base army or a full storage */
+            (enforceLevelFilter && !AiImproved_AssetAllowedForLevel(id))) {
+          continue;
+        }
+        int rawScore = AiArmyCandidate_ComputeFactionWeightedScore(&g_AiArmyCandidateScoreWeightsVariantC15,
+                                                                   factionIndex,AiPurchase_FullAssetRecord(asset));
+        if (rawScore <= 0 || !AiPurchase_HasIdleProducer(asset)) {
+          continue;
+        }
+        const int chassisClass = AiPurchase_AssetChassisClass(asset,factionIndex);
+        const int behPct = AiImproved_BehaviourUnitScorePercent(factionIndex,id,chassisClass);
+        if (behPct != 100) {
+          rawScore = (int)((int64_t)rawScore * behPct / 100);
+          if (rawScore < 1) rawScore = 1;
+        }
+        int64_t varietyScore = (int64_t)rawScore * 4 / (4 + (int64_t)AiImproved_CountOwnUnitsOfAsset(asset->registryId));
+        if (behPct < 150 && ownUnits >= 4 && chassisClass >= 1 && chassisClass <= 6 &&
+            (int64_t)(classCounts[chassisClass] + 1) * 5 > (int64_t)(ownUnits + 1) * 2) {
+          varietyScore = varietyScore / 3;
+        }
+        if (bestScore < varietyScore) {
+          bestScore = varietyScore;
+          bestAsset = asset;
+        }
       }
-      const int rawScore = AiArmyCandidate_ComputeFactionWeightedScore(&g_AiArmyCandidateScoreWeightsVariantC15,
-                                                                       factionIndex,AiPurchase_FullAssetRecord(asset));
-      if (rawScore <= 0 || !AiPurchase_HasIdleProducer(asset)) {
-        continue;
+      if (bestAsset != nullptr || !enforceLevelFilter) {
+        break;
       }
-      int64_t varietyScore = (int64_t)rawScore * 4 / (4 + (int64_t)AiImproved_CountOwnUnitsOfAsset(asset->registryId));
-      const int chassisClass = AiPurchase_AssetChassisClass(asset,factionIndex);
-      if (ownUnits >= 4 && chassisClass >= 1 && chassisClass <= 6 &&
-          (int64_t)(classCounts[chassisClass] + 1) * 5 > (int64_t)(ownUnits + 1) * 2) {
-        varietyScore = varietyScore / 3;
-      }
-      if (bestScore < varietyScore) {
-        bestScore = varietyScore;
-        bestAsset = asset;
-      }
+      enforceLevelFilter = false;
     }
     if (bestAsset == nullptr) {
       break;
@@ -1088,6 +1152,8 @@ void AiArmyCandidate_AddQuotaAssets(FactionRuntimeIndex factionIndex)
   }
   ArmyAssetRecordPrefix *bestAircraft = nullptr;
   int bestAircraftScore = -1;
+  ArmyAssetRecordPrefix *fallbackAircraft = nullptr;
+  int fallbackAircraftScore = -1;
   bool laserCoilBuyable = false;
   bool radarUnitBuyable = false;
   /* v17f: the repair unit a free factory can build now: Panther before Wolf before Orang (armour), ground units
@@ -1104,9 +1170,15 @@ void AiArmyCandidate_AddQuotaAssets(FactionRuntimeIndex factionIndex)
     if (aircraftWanted != 0 && id >= ARM_0240_UNIT_MDL0143 && id < ARM_0250_UNIT_MDL0150) {
       int score = AiArmyCandidate_ComputeFactionWeightedScore(&g_AiArmyCandidateScoreWeightsVariantC15,factionIndex,
                                                               AiPurchase_FullAssetRecord(asset));
-      if (score > bestAircraftScore) {
-        bestAircraftScore = score;
-        bestAircraft = asset;
+      if (AiImproved_AssetAllowedForLevel(id)) {
+        if (score > bestAircraftScore) {
+          bestAircraftScore = score;
+          bestAircraft = asset;
+        }
+      }
+      else if (score > fallbackAircraftScore) {
+        fallbackAircraftScore = score;
+        fallbackAircraft = asset;
       }
     }
     if (laserCoilsWanted != 0 && id == ARM_0345_BUILDING_MDL0315) {
@@ -1125,24 +1197,32 @@ void AiArmyCandidate_AddQuotaAssets(FactionRuntimeIndex factionIndex)
       }
     }
   }
-  const uint32_t quota = AiImproved_AirAndCoilQuota();
-  if (bestAircraft != nullptr && g_AiWorkspace01Count < AiImproved_ArmyUnitLimit()) {
-    AiCandidateWorkspace_AddOrAccumulateWeightedEntry(bestAircraft->registryId,
-                                                      /* v17: half the attack weight (was three quarters) */
-                                                      g_AiKnowledgeData->parameters.armyVariantCBaseWeight / 2,1);
-    AiImproved_NoteQuotaCandidate(factionIndex,(uint32_t)bestAircraft->registryId,quota - aircraftWanted,quota);
+  if (bestAircraft == nullptr) {
+    bestAircraft = fallbackAircraft;
+  }
+  const uint32_t airQuota = AiImproved_AirAndCoilQuotaForFaction(factionIndex, true);
+  const uint32_t coilQuota = AiImproved_AirAndCoilQuotaForFaction(factionIndex, false);
+  const uint32_t unitLimit = AiImproved_ArmyUnitLimitForFaction(factionIndex);
+  if (bestAircraft != nullptr && g_AiWorkspace01Count < unitLimit) {
+    const uint32_t airWeight = (AiImproved_FactionBehaviour(factionIndex) == AI_BEHAVIOUR_AIR_LORD) ?
+        g_AiKnowledgeData->parameters.armyVariantCBaseWeight :
+        g_AiKnowledgeData->parameters.armyVariantCBaseWeight / 2;
+    AiCandidateWorkspace_AddOrAccumulateWeightedEntry(bestAircraft->registryId, airWeight, 1);
+    AiImproved_NoteQuotaCandidate(factionIndex,(uint32_t)bestAircraft->registryId,
+                                  airQuota > aircraftWanted ? airQuota - aircraftWanted : 0u, airQuota);
   }
   if (laserCoilBuyable) {
     AiCandidateWorkspace_AddOrAccumulateWeightedEntry(ARM_0345_BUILDING_MDL0315,
                                                       g_AiKnowledgeData->parameters.armyVariantABaseWeight * 3 / 2,1);
-    AiImproved_NoteQuotaCandidate(factionIndex,ARM_0345_BUILDING_MDL0315,quota - laserCoilsWanted,quota);
+    AiImproved_NoteQuotaCandidate(factionIndex,ARM_0345_BUILDING_MDL0315,
+                                  coilQuota > laserCoilsWanted ? coilQuota - laserCoilsWanted : 0u, coilQuota);
   }
-  if (radarUnitBuyable && g_AiWorkspace01Count < AiImproved_ArmyUnitLimit()) {
+  if (radarUnitBuyable && g_AiWorkspace01Count < unitLimit) {
     AiCandidateWorkspace_AddOrAccumulateWeightedEntry(ARM_0104_UNIT_MDL0113,
                                                       g_AiKnowledgeData->parameters.armyVariantCBaseWeight,1);
   }
   /* v17f: the repair units with the defence weight (they work in the base) */
-  if (bestRepair != nullptr && g_AiWorkspace01Count < AiImproved_ArmyUnitLimit()) {
+  if (bestRepair != nullptr && g_AiWorkspace01Count < unitLimit) {
     AiCandidateWorkspace_AddOrAccumulateWeightedEntry(bestRepair->registryId,
                                                       g_AiKnowledgeData->parameters.armyVariantABaseWeight,1);
   }
@@ -1353,31 +1433,61 @@ void AiStructureCandidate_AddResourceStorage
   if (AiPrimaryWorkspace_HasUnassignedEntryById(candidateArmyAssetId)) {
     return;
   }
+  if (AiImproved_EndlessResources(factionIndex)) {
+    return; /* level 10 has endless resources and does not need extra storage buildings */
+  }
   knowledgeData = g_AiKnowledgeData;
+  const bool economyTech = AiImproved_FactionBehaviour(factionIndex) == AI_BEHAVIOUR_ECONOMY_TECH;
   if (candidateArmyAssetId == ARM_0331_BUILDING_MDL0308) {
     storageLimit = g_GameFactionRuntimeImage.records[factionIndex].xeniteStorageLimitQ4;
     hasPrerequisite = AiPrimaryWorkspace_HasEntryById(ARM_0330_BUILDING_MDL0303);
-    if (hasPrerequisite && (storageLimit != 0) &&
-        (storageLimit < AiStructureCandidate_StorageCap(knowledgeData->parameters.structure14bPrerequisite14aCountLimit,
-                                                        ARM_0330_BUILDING_MDL0303))) {
+    const uint32_t targetCount = AiImproved_StorageTargetCount(false);
+    if (hasPrerequisite && (storageLimit != 0)) {
       xeniteCurrent = g_GameFactionRuntimeImage.records[factionIndex].xeniteCurrentQ4;
-      if (storageLimit == xeniteCurrent) {
-        baseWeight = baseWeight << 2;
+      if (targetCount != 0) {
+        const uint32_t existing = (uint32_t)AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0331_BUILDING_MDL0308);
+        const uint32_t extractors = (uint32_t)AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0330_BUILDING_MDL0303);
+        const uint32_t gap = knowledgeData->parameters.structure14bCountGapLimit * (economyTech ? 2u : 1u);
+        if (existing < targetCount) {
+          if (storageLimit <= xeniteCurrent) {
+            baseWeight = baseWeight << 2;
+          }
+          if (storageLimit <= xeniteCurrent || storageLimit - xeniteCurrent < gap || existing < extractors) {
+            AiCandidateWorkspace_AddOrAccumulateWeightedEntry(ARM_0331_BUILDING_MDL0308,baseWeight,1);
+          }
+        }
       }
-      if (storageLimit - xeniteCurrent < knowledgeData->parameters.structure14bCountGapLimit) {
-        AiCandidateWorkspace_AddOrAccumulateWeightedEntry(ARM_0331_BUILDING_MDL0308,baseWeight,1);
+      else if (storageLimit < AiStructureCandidate_StorageCap(knowledgeData->parameters.structure14bPrerequisite14aCountLimit,
+                                                              ARM_0330_BUILDING_MDL0303)) {
+        if (storageLimit == xeniteCurrent) {
+          baseWeight = baseWeight << 2;
+        }
+        if (storageLimit - xeniteCurrent < knowledgeData->parameters.structure14bCountGapLimit) {
+          AiCandidateWorkspace_AddOrAccumulateWeightedEntry(ARM_0331_BUILDING_MDL0308,baseWeight,1);
+        }
       }
     }
     return;
   }
   storageLimit = g_GameFactionRuntimeImage.records[factionIndex].tritiumStorageLimitQ4;
   hasPrerequisite = AiPrimaryWorkspace_HasEntryById(ARM_0332_BUILDING_MDL0302);
-  if (hasPrerequisite && (storageLimit != 0) &&
-      (storageLimit < AiStructureCandidate_StorageCap(knowledgeData->parameters.structure14dPrerequisite14cCountLimit,
-                                                      ARM_0332_BUILDING_MDL0302)) &&
-      (storageLimit - g_GameFactionRuntimeImage.records[factionIndex].tritiumCurrentQ4 <
-       knowledgeData->parameters.structure14dCountGapLimit)) {
-    AiCandidateWorkspace_AddOrAccumulateWeightedEntry(candidateArmyAssetId,baseWeight,1);
+  const uint32_t tritTargetCount = AiImproved_StorageTargetCount(true);
+  if (hasPrerequisite && (storageLimit != 0)) {
+    const uint32_t tritCurrent = g_GameFactionRuntimeImage.records[factionIndex].tritiumCurrentQ4;
+    if (tritTargetCount != 0) {
+      const uint32_t existing = (uint32_t)AiPrimaryWorkspace_CountAssignedEntriesById(candidateArmyAssetId);
+      const uint32_t extractors = (uint32_t)AiPrimaryWorkspace_CountAssignedEntriesById(ARM_0332_BUILDING_MDL0302);
+      const uint32_t gap = knowledgeData->parameters.structure14dCountGapLimit * (economyTech ? 2u : 1u);
+      if (existing < tritTargetCount &&
+          (storageLimit <= tritCurrent || storageLimit - tritCurrent < gap || existing < extractors)) {
+        AiCandidateWorkspace_AddOrAccumulateWeightedEntry(candidateArmyAssetId,baseWeight,1);
+      }
+    }
+    else if (storageLimit < AiStructureCandidate_StorageCap(knowledgeData->parameters.structure14dPrerequisite14cCountLimit,
+                                                            ARM_0332_BUILDING_MDL0302) &&
+             storageLimit - tritCurrent < knowledgeData->parameters.structure14dCountGapLimit) {
+      AiCandidateWorkspace_AddOrAccumulateWeightedEntry(candidateArmyAssetId,baseWeight,1);
+    }
   }
   terrainFeatureEntry = g_AiWorkspace08TerrainFeatureSites;
   for (remainingEntries = g_AiWorkspace08Count; remainingEntries != 0; remainingEntries--, terrainFeatureEntry++) {

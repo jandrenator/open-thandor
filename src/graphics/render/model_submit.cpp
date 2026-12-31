@@ -90,8 +90,14 @@ void ModelRender_DrawMeshGroupsWithTemporaryTransform
   }
   meshRecord = reinterpret_cast<ModelMeshHeader *>(reinterpret_cast<ModelMeshGroupHeader *>(meshGroup) + 1);
   nodeMeshGroupMask = (modelNode->modelPayload).meshGroupMask;
+  /* Hoisted out of per-mesh loop: modelNode's transform & view directions are identical across meshes in the group. */
+  bool viewDirsReady = false;
   for (; remainingMeshCount != 0; remainingMeshCount--) {
     if ((meshRecord->groupMask & nodeMeshGroupMask) != 0) {
+      if (!viewDirsReady) {
+        ModelRender_PrepareViewDirections(modelNode);
+        viewDirsReady = true;
+      }
       ModelRender_SubmitMeshTriangles
                 (facingThresholdQ12,(ModelMeshGroupAddress32)meshRecord,modelNode);
     }
@@ -137,8 +143,13 @@ void ModelRender_DrawMeshGroupsAlternatePath(ModelMeshGroupAddress32 meshGroup,M
   }
   meshRecord = reinterpret_cast<ModelMeshHeader *>(reinterpret_cast<ModelMeshGroupHeader *>(meshGroup) + 1);
   nodeMeshGroupMask = (modelNode->modelPayload).meshGroupMask;
+  bool viewDirsReady = false;
   for (; remainingMeshCount != 0; remainingMeshCount--) {
     if ((meshRecord->groupMask & nodeMeshGroupMask) != 0) {
+      if (!viewDirsReady) {
+        ModelRender_PrepareViewDirections(modelNode);
+        viewDirsReady = true;
+      }
       ModelRender_SubmitMeshTrianglesAlternatePath((ModelMeshGroupAddress32)meshRecord,modelNode);
     }
     meshRecord = reinterpret_cast<ModelMeshHeader *>(reinterpret_cast<uint8_t *>(meshRecord) + meshRecord->byteSize);
@@ -377,7 +388,6 @@ void ModelRender_SubmitMeshTriangles
   GraphicsTriangleInput *recordCursor;
 
   remainingCount = reinterpret_cast<ModelMeshHeader *>(meshGroup)->vertexCount;
-  ModelRender_PrepareViewDirections(modelNode);
   recordCursor = reinterpret_cast<GraphicsTriangleInput *>(reinterpret_cast<ModelMeshHeader *>(meshGroup) + 1);
   for (; remainingCount != 0; remainingCount--) {
     recordCursor->subresourceIndex = MODEL_VERTEX_NOT_PROJECTED; /* vertex +0x30: projected X */
@@ -399,7 +409,6 @@ void ModelRender_SubmitMeshTrianglesAlternatePath(ModelMeshGroupAddress32 meshGr
   GraphicsTriangleInput *recordCursor;
 
   remainingCount = reinterpret_cast<ModelMeshHeader *>(meshGroup)->vertexCount;
-  ModelRender_PrepareViewDirections(modelNode);
   recordCursor = reinterpret_cast<GraphicsTriangleInput *>(reinterpret_cast<ModelMeshHeader *>(meshGroup) + 1);
   for (; remainingCount != 0; remainingCount--) {
     recordCursor->subresourceIndex = MODEL_VERTEX_NOT_PROJECTED; /* vertex +0x30: projected X */

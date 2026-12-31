@@ -244,6 +244,9 @@ static void InGameTick_RunSimulationStep(InGameRuntimeRoot *inGameRoot)
   /* open-thandor: the AI game clock of the improved AI / repairs / grace period (game ticks, saved) */
   AiImproved_OnSimulationStep((uint32_t)g_InGameSimulationStepTicks);
   worldRuntime = &inGameRoot->worldRuntime;
+  /* Build live O(1) spatial model index BEFORE evade and keep it active through WorldJob (AI placement):
+     enables ArmyEvade_OccupiedByOtherMobile, placement probes, collision, combat targeting, and raycasts. */
+  thandor::SpatialGrid_BeginStep(worldRuntime);
   /* open-thandor: the units that were asked to make way last step step aside now (gameplay/army/evade.h) */
   ArmyEvade_OnSimulationStep((uint32_t)g_InGameSimulationStepTicks,worldRuntime);
   /* open-thandor: the player's stock line of the action record every five minutes (gameplay/session/player_record.h) */
@@ -253,8 +256,6 @@ static void InGameTick_RunSimulationStep(InGameRuntimeRoot *inGameRoot)
   /* open-thandor v18 (ki.ini "gegenseite"): the start message and the camera on the own base */
   EnemySide_OnSimulationStep();
   tickPhase = g_GameFactionRuntimeImage.tail.simulationTick & 7;
-  /* Build live O(1) spatial model index for collision, yield, combat targeting, and raycasts */
-  thandor::SpatialGrid_BeginStep(worldRuntime);
   /* per-entity update of every model, shot and effect, dispatched by owner class */
   for (worldNode = worldRuntime->ownerListHead; worldNode != nullptr; worldNode = worldNode->nextNode) {
     (*(&g_RuntimeMaintenanceCallbackPhases.primaryUpdate.army)[worldNode->ownerClassId])(worldRuntime,worldNode);
@@ -262,11 +263,11 @@ static void InGameTick_RunSimulationStep(InGameRuntimeRoot *inGameRoot)
       thandor::SpatialGrid_SyncNode(worldNode);
     }
   }
-  thandor::SpatialGrid_EndStep();
   if (g_GameFactionRuntimeImage.tail.simulationTick % 20 == 0) {
     InGameConditionRuntime_UpdateScheduledRecords();
   }
   InGameTick_RunWorldJob(inGameRoot,tickPhase);
+  thandor::SpatialGrid_EndStep();
   DebugHook_SimulationStepEnd();
 }
 

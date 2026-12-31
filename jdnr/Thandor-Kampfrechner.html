@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thandor – Kampfwerte &amp; Gefechtsrechner (Originaldaten)</title>
+<style>
+:root{
+  --bg:#e9ece6; --panel:#f6f7f3; --ink:#1d2320; --muted:#56605a; --line:#c9cfc6;
+  --accent:#5c6b1f; --accent-ink:#f4f6e8; --chip:#dfe3d8; --bar:#9aa86a; --zebra:#eff1ec;
+  --catA:#3f6b55; --catB:#8a5a14; --catC:#8b2f2a; --dual:#2d5a7b;
+  --display:"Bahnschrift","Segoe UI Semibold","Arial Narrow",sans-serif;
+  --body:"Segoe UI",system-ui,-apple-system,sans-serif;
+  --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#141716; --panel:#1c201e; --ink:#e3e6df; --muted:#9aa39c; --line:#2f3531;
+  --accent:#c9b458; --accent-ink:#1b1a10; --chip:#252a27; --bar:#7d7a3f; --zebra:#191c1b;
+  --catA:#7fbf9c; --catB:#e0a752; --catC:#e9837b; --dual:#7eb4de; color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.55}
+.wrap{max-width:1220px;margin:0 auto;padding:28px 18px 64px;display:grid;gap:32px}
+header{display:grid;gap:10px;padding-bottom:16px;border-bottom:2px solid var(--ink)}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+h1{font-family:var(--display);font-weight:600;font-size:clamp(26px,4.6vw,40px);line-height:1.06;margin:0}
+h2{font-family:var(--display);font-weight:600;font-size:22px;margin:0}
+p{margin:0;max-width:78ch}
+.muted{color:var(--muted)}
+section{display:grid;gap:12px;min-width:0}
+.calc{background:var(--panel);border:1px solid var(--line);box-shadow:inset 4px 0 0 var(--accent);padding:18px 18px 18px 22px;display:grid;gap:14px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
+.row-wide{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
+.subpanel{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:12px;display:grid;gap:10px}
+.sublabel{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+label.inline{display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--ink);font-size:13.5px}
+select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:7px 9px;width:100%}
+select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.result{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:baseline;padding-top:4px;border-top:1px solid var(--line)}
+.big{font-family:var(--display);font-size:clamp(32px,5.5vw,50px);font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
+.facts{display:flex;flex-wrap:wrap;gap:6px 18px;font-family:var(--mono);font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.facts b{color:var(--ink);font-weight:600}
+.badge{display:inline-block;font:600 11px var(--mono);padding:2px 7px;border-radius:3px;background:var(--chip);color:var(--dual);border:1px solid currentColor;margin-left:8px;vertical-align:2px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg button{font:500 13px var(--body);padding:6px 11px;border:0;background:var(--chip);color:var(--ink);cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.ctrls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
+th,td{padding:7px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{font:500 12px var(--mono);letter-spacing:.04em;color:var(--muted);background:var(--panel);position:sticky;top:0}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--panel);z-index:1}
+tbody tr:nth-child(even) td{background:var(--zebra)}
+tr.grp td{background:var(--bg)!important;font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:left}
+.cat{font:600 11px var(--mono);padding:1px 6px;border-radius:3px;border:1.5px solid currentColor}
+.cat.A{color:var(--catA)}.cat.B{color:var(--catB)}.cat.C{color:var(--catC)}
+.barc{display:inline-flex;align-items:center;gap:8px;justify-content:flex-end}
+.bar{display:inline-block;height:6px;background:var(--bar);border-radius:3px}
+td.hi{font-weight:600}
+.note{font-size:13px;color:var(--muted);max-width:86ch}
+footer{font-size:13px;color:var(--muted);max-width:86ch}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="eyebrow">Thandor – Die Invasion · 100 % Originaldaten (inkl. Doppelbewaffnung &amp; ThJaNDoR-KI-Stufen)</div>
+  <h1>Thandor Kampfwerte &amp; Gefechtsrechner</h1>
+  <p class="muted">Nur Original-Einheiten, -Gebäude, -Türme und -Waffen direkt aus <code>DATEN.PCK</code> / <code>PATCH00.PCK</code>. Unterstützt echte <b>Doppelbewaffnung</b> (z.&nbsp;B. Emu, Orang, Gorilla, Libelle, Hornisse), Gebäude-/Turmziele sowie die ThJaNDoR-Panzerungsmultiplikatoren der Stufen 0–10.</p>
+</header>
+
+<section aria-labelledby="h-calc">
+  <h2 id="h-calc">Gefechtsrechner <span id="dualBadge" class="badge" style="display:none">Doppelbewaffnung</span></h2>
+  <div class="calc">
+    <div class="row-wide">
+      <div class="subpanel">
+        <div class="sublabel">Angreifer (Einzel- oder Doppelbewaffnung)</div>
+        <label for="cpreset">Schnellwahl Original-Einheit (optional)<select id="cpreset"></select></label>
+        <div class="row">
+          <label for="cw1">Waffe 1 (Primär)<select id="cw1"></select></label>
+          <label for="cws1">Stufe Waffe 1
+            <select id="cws1">
+              <option value="0">Grundstufe</option>
+              <option value="1">Stufe I (Reichweite)</option>
+              <option value="2">Stufe II (Schaden +50 %)</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label for="cw2">Waffe 2 (Doppelbewaffnung)<select id="cw2"></select></label>
+          <label for="cws2">Stufe Waffe 2
+            <select id="cws2">
+              <option value="0">Grundstufe</option>
+              <option value="1">Stufe I (Reichweite)</option>
+              <option value="2">Stufe II (Schaden +50 %)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="subpanel">
+        <div class="sublabel">Ziel (Fahrzeug, Gebäude oder Geschützturm)</div>
+        <div class="row">
+          <label for="cu">Ziel-Objekt<select id="cu"></select></label>
+          <label for="cus">Panzerungsstufe Ziel
+            <select id="cus">
+              <option value="0">Grundstufe</option>
+              <option value="1">Stufe A / +</option>
+              <option value="2">Stufe B / ++</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label for="cai">KI-Panzerung (ThJaNDoR-Stufe)
+            <select id="cai">
+              <option value="0">Spieler / Stufe 0–5 (1,0×)</option>
+              <option value="6">Stufe 6 – Jötunn (alle 1,3×)</option>
+              <option value="7">Stufe 7 – Fenrir (Fahrz. 1× / Geb. &amp; Türme 2×)</option>
+              <option value="8">Stufe 8 – Jörmungandr (1,5× / 2,5× / 3×)</option>
+              <option value="9">Stufe 9 – Surtur (2,5× / 3,5× / 4×)</option>
+              <option value="10">Stufe 10 – Ragnarök (5× / 7× / 8×)</option>
+            </select>
+          </label>
+          <label for="ctw">Montierte Waffe auf dem Ziel (optional)<select id="ctw"></select></label>
+        </div>
+      </div>
+    </div>
+
+    <div class="result">
+      <div>
+        <div class="big" id="ct">–</div>
+        <div class="muted" id="csub" style="font-size:13px">bis zur Zerstörung (Dauerfeuer, 20 Takte/s)</div>
+      </div>
+      <div class="facts" id="cf"></div>
+    </div>
+  </div>
+  <p class="note">Gerechnet bei normaler Spielgeschwindigkeit (20 Takte/s), jeder Schuss trifft. Bei <b>Doppelbewaffnung</b> (z.&nbsp;B. <i>WLK-3 Gorilla: 2× Lasergeschütz</i> oder <i>WLK-2 Orang: Zwillingskanone + Kanone</i>) feuern beide Waffenslots unabhängig parallel – ihr Schaden pro Sekunde addiert sich exakt. Korrektur gegenüber älteren Tabellen: <code>MDL 211</code> ist der <b>Ionenstrahler</b> (Kat. A) und <code>MDL 230</code> ist der <b>Ionenwerfer</b> (Kat. B).</p>
+</section>
+
+<section aria-labelledby="h-u">
+  <h2 id="h-u">Original-Einheiten, Gebäude &amp; Türme</h2>
+  <p class="muted">Alle Original-Fahrgestelle (Panzerung ohne Waffe in drei Stufen) sowie alle Original-Gebäude und Geschütztürme direkt aus <code>DATEN.PCK</code>.</p>
+  <div class="tbl"><table id="tu"></table></div>
+</section>
+
+<section aria-labelledby="h-w">
+  <h2 id="h-w">Original-Waffen</h2>
+  <div class="ctrls">
+    <div class="seg" id="ws" role="group" aria-label="Waffenstufe">
+      <button type="button" data-v="0" aria-pressed="true">Grundstufe</button>
+      <button type="button" data-v="1" aria-pressed="false">Stufe I</button>
+      <button type="button" data-v="2" aria-pressed="false">Stufe II</button>
+    </div>
+    <div class="seg" id="wm" role="group" aria-label="Anzeige">
+      <button type="button" data-v="hit" aria-pressed="true">Schaden pro Treffer</button>
+      <button type="button" data-v="dps" aria-pressed="false">Schaden pro Sekunde</button>
+    </div>
+  </div>
+  <div class="tbl"><table id="tw"></table></div>
+  <p class="note">Die Spalten rechts zeigen den Schaden gegen alle acht Zielklassen des Spiels. Raketen- und Flammenwaffen feuern ihre Läufe als Salve und laden anschließend nach; „Schuss/s“ ist der Durchschnitt über eine ganze Salve. Das Reparaturmodul heilt (negative Werte). Bei Doppelbewaffnung verdoppelt sich die Feuerrate bzw. addieren sich beide Waffenslots.</p>
+</section>
+
+<footer>Quelle: <code>DATEN.PCK</code>, <code>MODELLE.PCK</code>, <code>ENGINE.PCK</code> und <code>PATCH00.PCK</code> deiner Original-Thandor-Installation (ohne nicht-originale Entwurfseinheiten/-waffen). Alle Berechnungen laufen vollständig lokal im Browser.</footer>
+</div>
+
+<script>
+const D = {
+  units: [
+    // Leichte Fahrzeuge (cls 1 = Radfahrzeuge)
+    {id:100, name:"Jeep Wiesel", group:"Leichte Fahrzeuge", cls:1, kind:"unit", speed:168, accel:123, vis:15.0, build:7, xen:200, slots:"1× Kat. A", stages:[{hp:1500},{hp:2000},{hp:2600}]},
+    {id:101, name:"PSW Dingo", group:"Leichte Fahrzeuge", cls:1, kind:"unit", speed:144, accel:82, vis:16.0, build:13, xen:300, slots:"1× Kat. A", stages:[{hp:3000},{hp:4100},{hp:5200}]},
+    {id:103, name:"Pionierfahrzeug", group:"Leichte Fahrzeuge", cls:1, kind:"unit", speed:84, accel:41, vis:15.0, build:20, xen:1000, slots:"unbewaffnet", stages:[{hp:4000},{hp:5500},{hp:7000}]},
+    {id:102, name:"PW Wolf", group:"Leichte Fahrzeuge", cls:1, kind:"unit", speed:108, accel:82, vis:17.0, build:15, xen:500, slots:"1× Kat. B", stages:[{hp:5000},{hp:6800},{hp:8700}]},
+    // Panzer (cls 2 = Panzer)
+    {id:111, name:"PNZ-3 Dachs", group:"Panzer", cls:2, kind:"unit", speed:96, accel:82, vis:16.0, build:14, xen:500, slots:"1× Kat. A", stages:[{hp:6000},{hp:8200},{hp:10500}]},
+    {id:112, name:"PNZ-5 Panther", group:"Panzer", cls:2, kind:"unit", speed:84, accel:61, vis:18.0, build:18, xen:800, slots:"1× Kat. B", stages:[{hp:10000},{hp:13500},{hp:17500}]},
+    {id:113, name:"PNZ-9 Goliath", group:"Panzer", cls:2, kind:"unit", speed:72, accel:41, vis:19.0, build:27, xen:1000, slots:"1× Kat. C", stages:[{hp:15000},{hp:21000},{hp:26000}]},
+    // Walker (cls 3 = Walker) – alle mit Doppelbewaffnung!
+    {id:120, name:"WLK-1 Emu", group:"Walker", cls:3, kind:"unit", speed:132, accel:102, vis:20.0, build:14, xen:500, slots:"2× Kat. A (Doppel)", stages:[{hp:4200},{hp:5800},{hp:7500}]},
+    {id:121, name:"WLK-2 Orang", group:"Walker", cls:3, kind:"unit", speed:108, accel:25, vis:22.0, build:19, xen:800, slots:"Kat. B + Kat. A (Doppel)", stages:[{hp:7800},{hp:10500},{hp:14000}]},
+    {id:122, name:"WLK-3 Gorilla", group:"Walker", cls:3, kind:"unit", speed:96, accel:25, vis:25.0, build:22, xen:1000, slots:"2× Kat. B (Doppel)", stages:[{hp:11500},{hp:15500},{hp:20000}]},
+    // Gleiter (cls 4 = Gleiter) – Libelle & Hornisse mit Doppelbewaffnung!
+    {id:130, name:"GLT-1 Moskito", group:"Gleiter", cls:4, kind:"unit", speed:240, accel:10, vis:16.0, build:8, xen:200, slots:"1× Kat. A", stages:[{hp:2500},{hp:3200},{hp:4200}]},
+    {id:132, name:"GLT-2 Libelle", group:"Gleiter", cls:4, kind:"unit", speed:240, accel:10, vis:18.0, build:13, xen:400, slots:"2× Kat. A (Doppel)", stages:[{hp:3600},{hp:4900},{hp:6200}]},
+    {id:131, name:"GLT-3 Hornisse", group:"Gleiter", cls:4, kind:"unit", speed:192, accel:10, vis:20.0, build:20, xen:600, slots:"2× Kat. B / B+A (Doppel)", stages:[{hp:7200},{hp:9800},{hp:12500}]},
+    {id:133, name:"GLT-3 Hornisse (Hummel / schwer)", group:"Gleiter", cls:4, kind:"unit", speed:180, accel:10, vis:20.0, build:26, xen:800, slots:"1× Kat. C", stages:[{hp:9600},{hp:13200},{hp:16800}]},
+    // Schiffe (cls 6 = Schiffe)
+    {id:150, name:"Delfin-Klasse", group:"Schiffe", cls:6, kind:"unit", speed:216, accel:164, vis:15.0, build:7, xen:200, slots:"1× Kat. A", stages:[{hp:2500},{hp:3400},{hp:4400}]},
+    {id:152, name:"Orkan-Klasse", group:"Schiffe", cls:6, kind:"unit", speed:144, accel:82, vis:18.0, build:13, xen:650, slots:"1× Kat. A/B", stages:[{hp:10000},{hp:13500},{hp:17500}]},
+    {id:151, name:"Taifun-Klasse", group:"Schiffe", cls:6, kind:"unit", speed:168, accel:144, vis:24.0, build:22, xen:1000, slots:"1× Kat. C", stages:[{hp:15000},{hp:21000},{hp:26000}]},
+    {id:153, name:"Landungsboot (Taifun-Transporter)", group:"Schiffe", cls:6, kind:"unit", speed:144, accel:null, vis:18.0, build:33, xen:1000, slots:"unbewaffnet", stages:[{hp:6000},{hp:8200},{hp:10500}]},
+    // Flugzeuge (cls 5 = Flugzeuge)
+    {id:143, name:"SP-F Krähe", group:"Flugzeuge", cls:5, kind:"unit", speed:384, accel:164, vis:16.0, build:18, xen:500, slots:"Aufklärer", stages:[{hp:1000},{hp:1400},{hp:1750}]},
+    {id:142, name:"B-12 Habicht", group:"Flugzeuge", cls:5, kind:"unit", speed:192, accel:164, vis:12.0, build:22, xen:700, slots:"Bomber", stages:[{hp:2000},{hp:2700},{hp:3500}]},
+    {id:141, name:"B-18 Adler", group:"Flugzeuge", cls:5, kind:"unit", speed:192, accel:164, vis:12.0, build:26, xen:1000, slots:"Schwerer Bomber", stages:[{hp:4000},{hp:5500},{hp:7000}]},
+    // Geschütztürme (cls 7 = Gebäude, kind = "turret" für KI-Stufen-Turmpanzerung)
+    {id:312, name:"Leichter Geschützturm", group:"Geschütztürme", cls:7, kind:"turret", speed:null, accel:null, vis:null, build:null, xen:null, slots:"1× Kat. A", stages:[{hp:6500},{hp:9000},{hp:11500}]},
+    {id:314, name:"Geschützturm (mittel)", group:"Geschütztürme", cls:7, kind:"turret", speed:null, accel:null, vis:null, build:null, xen:null, slots:"1× Kat. B / Radar", stages:[{hp:10500},{hp:14500},{hp:18000}]},
+    {id:322, name:"Schwerer Geschützturm", group:"Geschütztürme", cls:7, kind:"turret", speed:null, accel:null, vis:null, build:null, xen:null, slots:"1× Kat. C", stages:[{hp:16000},{hp:22000},{hp:28000}]},
+    {id:315, name:"Laserspule (Sockel)", group:"Geschütztürme", cls:7, kind:"turret", speed:null, accel:null, vis:null, build:null, xen:null, slots:"Laserspule", stages:[{hp:14000},{hp:19000},{hp:24500}]},
+    // Gebäude & Mauern (cls 7 = Gebäude, kind = "building")
+    {id:301, name:"Hauptquartier", group:"Gebäude & Mauern", cls:7, kind:"building", speed:null, accel:null, vis:null, build:null, xen:null, slots:"MG", stages:[{hp:40000},{hp:40000},{hp:40000}]},
+    {id:300, name:"Schwere Fabrik / Hafen / Flughafen", group:"Gebäude & Mauern", cls:7, kind:"building", speed:null, accel:null, vis:null, build:null, xen:null, slots:"–", stages:[{hp:20000},{hp:20000},{hp:20000}]},
+    {id:318, name:"Leichte Waffenfabrik", group:"Gebäude & Mauern", cls:7, kind:"building", speed:null, accel:null, vis:null, build:null, xen:null, slots:"–", stages:[{hp:10000},{hp:10000},{hp:10000}]},
+    {id:305, name:"Kraftwerk", group:"Gebäude & Mauern", cls:7, kind:"building", speed:null, accel:null, vis:null, build:null, xen:null, slots:"–", stages:[{hp:10000},{hp:10000},{hp:10000}]},
+    {id:326, name:"Forschungslabor (alle Typen)", group:"Gebäude & Mauern", cls:7, kind:"building", speed:null, accel:null, vis:null, build:null, xen:null, slots:"–", stages:[{hp:12000},{hp:12000},{hp:12000}]},
+    {id:303, name:"Xenit-Mine / Tritium-Pumpe", group:"Gebäude & Mauern", cls:7, kind:"building", speed:null, accel:null, vis:null, build:null, xen:null, slots:"–", stages:[{hp:15000},{hp:15000},{hp:15000}]},
+    {id:308, name:"Xenit-Silo / Tritium-Tank", group:"Gebäude & Mauern", cls:7, kind:"building", speed:null, accel:null, vis:null, build:null, xen:null, slots:"–", stages:[{hp:3000},{hp:3000},{hp:3000}]},
+    {id:323, name:"AR-R Silo", group:"Gebäude & Mauern", cls:7, kind:"building", speed:null, accel:null, vis:null, build:null, xen:null, slots:"–", stages:[{hp:7000},{hp:7000},{hp:7000}]},
+    {id:320, name:"Panzersperre", group:"Gebäude & Mauern", cls:7, kind:"building", speed:null, accel:null, vis:null, build:null, xen:null, slots:"–", stages:[{hp:6500},{hp:6500},{hp:6500}]},
+    {id:319, name:"Mauer", group:"Gebäude & Mauern", cls:7, kind:"building", speed:null, accel:null, vis:null, build:null, xen:null, slots:"–", stages:[{hp:10000},{hp:10000},{hp:10000}]},
+    {id:329, name:"Hohe Mauer", group:"Gebäude & Mauern", cls:7, kind:"building", speed:null, accel:null, vis:null, build:null, xen:null, slots:"–", stages:[{hp:15000},{hp:15000},{hp:15000}]}
+  ],
+  weapons: [
+    // Kategorie A (10 Originalwaffen; 211 = Ionenstrahler korrigiert!)
+    {id:223, name:"MG", cat:"A", stages:[
+      {hp:500, reload:13, barrels:1, rate:1.54, dmg:[100,150,100,80,120,100,100,100], range:18.0, xen:50},
+      {hp:1000, reload:13, barrels:1, rate:1.54, dmg:[100,150,100,80,120,100,100,100], range:23.4, xen:50},
+      {hp:1000, reload:13, barrels:1, rate:1.54, dmg:[150,150,100,80,120,100,100,100], range:23.4, xen:50}]},
+    {id:216, name:"Doppel-MG", cat:"A", stages:[
+      {hp:600, reload:18, barrels:2, rate:2.22, dmg:[100,150,80,70,120,100,80,100], range:18.0, xen:70},
+      {hp:1200, reload:18, barrels:2, rate:2.22, dmg:[100,150,80,70,120,100,80,100], range:23.4, xen:70},
+      {hp:1200, reload:18, barrels:2, rate:2.22, dmg:[150,225,120,105,180,150,120,150], range:23.4, xen:70}]},
+    {id:224, name:"Laser", cat:"A", stages:[
+      {hp:600, reload:14, barrels:1, rate:1.43, dmg:[130,90,60,220,128,200,70,64], range:23.4, xen:50},
+      {hp:1200, reload:14, barrels:1, rate:1.43, dmg:[130,90,60,220,128,200,70,64], range:27.0, xen:50},
+      {hp:1200, reload:14, barrels:1, rate:1.43, dmg:[195,135,90,330,192,300,105,96], range:27.0, xen:50}]},
+    {id:210, name:"Dual-Laser", cat:"A", stages:[
+      {hp:1000, reload:11, barrels:1, rate:1.82, dmg:[130,100,70,230,136,220,80,70], range:23.4, xen:100},
+      {hp:1300, reload:11, barrels:1, rate:1.82, dmg:[130,100,70,230,136,220,80,70], range:27.0, xen:100},
+      {hp:1600, reload:11, barrels:1, rate:1.82, dmg:[195,150,105,345,204,330,120,105], range:27.0, xen:100}]},
+    {id:211, name:"Ionenstrahler", cat:"A", stages:[
+      {hp:1000, reload:36, barrels:1, rate:0.56, dmg:[500,386,386,242,216,600,386,440], range:26.2, xen:70},
+      {hp:2000, reload:36, barrels:1, rate:0.56, dmg:[500,386,386,242,216,600,386,440], range:33.0, xen:70},
+      {hp:2000, reload:36, barrels:1, rate:0.56, dmg:[750,579,579,363,324,900,579,660], range:33.0, xen:70}]},
+    {id:219, name:"Kanone", cat:"A", stages:[
+      {hp:2500, reload:66, barrels:1, rate:0.30, dmg:[1000,772,772,500,500,900,772,840], range:19.5, xen:150},
+      {hp:3500, reload:66, barrels:1, rate:0.30, dmg:[1000,772,772,500,500,900,772,840], range:23.4, xen:150},
+      {hp:3500, reload:66, barrels:1, rate:0.30, dmg:[1500,1158,1158,750,750,1350,1158,1260], range:23.4, xen:150}]},
+    {id:222, name:"Flak", cat:"A", stages:[
+      {hp:700, reload:26, barrels:1, rate:0.77, dmg:[100,120,100,198,400,2000,100,100], range:30.0, xen:50},
+      {hp:1400, reload:26, barrels:1, rate:0.77, dmg:[100,120,100,198,400,2000,100,100], range:33.8, xen:50},
+      {hp:1400, reload:26, barrels:1, rate:0.77, dmg:[150,180,150,297,600,3000,150,150], range:33.8, xen:50}]},
+    {id:214, name:"Raketenwerfer", cat:"A", stages:[
+      {hp:1000, reload:166, barrels:3, rate:0.36, dmg:[600,516,738,570,332,600,600,398], range:19.5, xen:100},
+      {hp:1400, reload:166, barrels:3, rate:0.36, dmg:[600,516,738,570,332,600,600,398], range:22.5, xen:100},
+      {hp:1800, reload:166, barrels:3, rate:0.36, dmg:[900,774,1107,855,498,900,900,597], range:22.5, xen:100}]},
+    {id:232, name:"Lenk-Raketen", cat:"A", stages:[
+      {hp:1000, reload:120, barrels:2, rate:0.33, dmg:[700,832,500,900,1100,1400,556,300], range:19.5, xen:100},
+      {hp:1400, reload:120, barrels:2, rate:0.33, dmg:[700,832,500,900,1100,1400,556,300], range:22.5, xen:100},
+      {hp:1800, reload:120, barrels:2, rate:0.33, dmg:[1050,1248,750,1350,1650,2100,834,450], range:22.5, xen:100}]},
+    {id:218, name:"Mörser", cat:"A", stages:[
+      {hp:1000, reload:60, barrels:1, rate:0.33, dmg:[800,1500,1600,1296,960,600,600,1454], range:15.5, xen:50},
+      {hp:2000, reload:60, barrels:1, rate:0.33, dmg:[800,1500,1600,1296,960,600,600,1454], range:16.4, xen:50},
+      {hp:2000, reload:60, barrels:1, rate:0.33, dmg:[1200,2250,2400,1944,1440,900,900,2181], range:17.3, xen:50}]},
+    {id:217, name:"Haubitze", cat:"A", stages:[
+      {hp:1000, reload:80, barrels:1, rate:0.25, dmg:[1100,600,600,640,480,800,800,1584], range:42.2, xen:100},
+      {hp:2000, reload:80, barrels:1, rate:0.25, dmg:[1100,600,600,640,480,800,800,1584], range:42.2, xen:100},
+      {hp:2000, reload:80, barrels:1, rate:0.25, dmg:[1650,900,900,960,720,1200,1200,2376], range:42.2, xen:100}]},
+    // Kategorie B (9 Originalwaffen; 230 = Ionenwerfer korrigiert!)
+    {id:200, name:"Maschinenkanone (MK)", cat:"B", stages:[
+      {hp:800, reload:5, barrels:1, rate:4.00, dmg:[70,120,70,100,134,70,56,60], range:23.4, xen:100},
+      {hp:1600, reload:5, barrels:1, rate:4.00, dmg:[70,120,70,100,134,70,56,60], range:28.8, xen:100},
+      {hp:1600, reload:5, barrels:1, rate:4.00, dmg:[105,180,105,150,201,105,84,90], range:28.8, xen:100}]},
+    {id:201, name:"Zwillingskanone", cat:"B", stages:[
+      {hp:3500, reload:100, barrels:1, rate:0.20, dmg:[1800,3570,1784,1084,1500,1800,1800,1666], range:24.0, xen:200},
+      {hp:5000, reload:100, barrels:1, rate:0.20, dmg:[1800,3570,1784,1084,1500,1800,1800,1666], range:28.8, xen:200},
+      {hp:5000, reload:100, barrels:1, rate:0.20, dmg:[2700,5355,2676,1626,2250,2700,2700,2499], range:28.8, xen:200}]},
+    {id:202, name:"Flakgeschütz", cat:"B", stages:[
+      {hp:2500, reload:20, barrels:2, rate:2.00, dmg:[100,120,100,198,400,2000,100,100], range:30.0, xen:150},
+      {hp:4000, reload:20, barrels:2, rate:2.00, dmg:[100,120,100,198,400,2000,100,100], range:33.8, xen:150},
+      {hp:4500, reload:20, barrels:2, rate:2.00, dmg:[150,180,150,297,600,3000,150,150], range:33.8, xen:150}]},
+    {id:221, name:"Lasergeschütz", cat:"B", stages:[
+      {hp:2500, reload:56, barrels:1, rate:0.36, dmg:[800,840,468,1600,1200,1400,500,490], range:25.2, xen:150},
+      {hp:3200, reload:56, barrels:1, rate:0.36, dmg:[800,840,468,1600,1200,1400,500,490], range:27.6, xen:150},
+      {hp:4000, reload:56, barrels:1, rate:0.36, dmg:[1200,1260,702,2400,1800,2100,750,735], range:27.6, xen:150}]},
+    {id:230, name:"Ionenwerfer", cat:"B", stages:[
+      {hp:2500, reload:40, barrels:1, rate:0.50, dmg:[1000,858,714,500,480,850,714,792], range:30.0, xen:200},
+      {hp:3000, reload:40, barrels:1, rate:0.50, dmg:[1000,858,714,500,480,850,714,792], range:37.6, xen:200},
+      {hp:3600, reload:40, barrels:1, rate:0.50, dmg:[1500,1287,1071,750,720,1275,1071,1188], range:37.6, xen:200}]},
+    {id:212, name:"Raketenbatterie", cat:"B", stages:[
+      {hp:2400, reload:333, barrels:6, rate:0.36, dmg:[900,1032,1234,900,666,650,650,648], range:28.5, xen:200},
+      {hp:3000, reload:333, barrels:6, rate:0.36, dmg:[900,1032,1234,900,666,650,650,648], range:30.8, xen:200},
+      {hp:3600, reload:333, barrels:6, rate:0.36, dmg:[1350,1548,1851,1350,999,975,975,972], range:30.8, xen:200}]},
+    {id:231, name:"ThermoRaketen", cat:"B", stages:[
+      {hp:2400, reload:166, barrels:3, rate:0.36, dmg:[700,832,500,900,1100,1400,556,300], range:31.5, xen:200},
+      {hp:3000, reload:166, barrels:3, rate:0.36, dmg:[700,832,500,900,1100,1400,556,300], range:35.2, xen:200},
+      {hp:3600, reload:166, barrels:3, rate:0.36, dmg:[1050,1248,750,1350,1650,2100,834,450], range:35.2, xen:200}]},
+    {id:228, name:"Flammenwerfer", cat:"B", stages:[
+      {hp:1200, reload:133, barrels:6, rate:0.90, dmg:[800,458,276,436,660,600,276,500], range:15.8, xen:100},
+      {hp:1400, reload:133, barrels:6, rate:0.90, dmg:[800,458,276,436,660,600,276,500], range:22.8, xen:100},
+      {hp:1600, reload:133, barrels:6, rate:0.90, dmg:[1200,687,414,654,990,900,414,750], range:22.8, xen:100}]},
+    {id:233, name:"Reparaturmodul", cat:"B", stages:[
+      {hp:1000, reload:10, barrels:1, rate:2.00, dmg:[-100,-100,-150,-100,-100,-100,-150,-150], range:11.2, xen:200},
+      {hp:1000, reload:10, barrels:1, rate:2.00, dmg:[-150,-150,-225,-150,-150,-150,-225,-225], range:11.2, xen:200},
+      {hp:1000, reload:10, barrels:1, rate:2.00, dmg:[-200,-200,-300,-200,-200,-200,-300,-300], range:11.2, xen:200}]},
+    // Kategorie C (4 Originalwaffen)
+    {id:225, name:"Laserturm", cat:"C", stages:[
+      {hp:8000, reload:66, barrels:2, rate:0.61, dmg:[850,826,412,1450,942,1000,450,440], range:36.0, xen:400},
+      {hp:10000, reload:66, barrels:2, rate:0.61, dmg:[850,826,412,1450,942,1000,450,440], range:38.4, xen:400},
+      {hp:12000, reload:66, barrels:2, rate:0.61, dmg:[1275,1239,618,2175,1413,1500,675,660], range:38.4, xen:400}]},
+    {id:220, name:"Ionenkanone", cat:"C", stages:[
+      {hp:8500, reload:66, barrels:1, rate:0.30, dmg:[2000,2358,1768,1206,1056,1750,1768,1992], range:38.2, xen:400},
+      {hp:11000, reload:66, barrels:1, rate:0.30, dmg:[2000,2358,1768,1206,1056,1750,1768,1992], range:43.5, xen:400},
+      {hp:13000, reload:66, barrels:1, rate:0.30, dmg:[3000,3537,2652,1809,1584,2625,2652,2988], range:43.5, xen:400}]},
+    {id:213, name:"Raketenrampe", cat:"C", stages:[
+      {hp:8000, reload:400, barrels:3, rate:0.15, dmg:[3000,4156,4434,3126,2128,3500,3500,2364], range:33.0, xen:400},
+      {hp:10000, reload:400, barrels:3, rate:0.15, dmg:[3000,4156,4434,3126,2128,3500,3500,2364], range:38.2, xen:400},
+      {hp:12000, reload:400, barrels:3, rate:0.15, dmg:[4500,6234,6651,4689,3192,5250,5250,3546], range:38.2, xen:400}]},
+    {id:215, name:"Artillerie", cat:"C", stages:[
+      {hp:9000, reload:100, barrels:2, rate:0.40, dmg:[1300,1250,938,1078,800,1000,1250,1510], range:49.2, xen:400},
+      {hp:12000, reload:100, barrels:2, rate:0.40, dmg:[1300,1250,938,1078,800,1000,1250,1510], range:49.2, xen:400},
+      {hp:14000, reload:100, barrels:2, rate:0.40, dmg:[1950,1875,1407,1617,1200,1500,1875,2265], range:49.2, xen:400}]},
+    // Nur Gebäude
+    {id:227, name:"Laserspule", cat:"Gebäude", stages:[
+      {hp:6000, reload:233, barrels:1, rate:0.09, dmg:[12000,12000,12000,12000,12000,12000,12000,6000], range:40.0, xen:400},
+      {hp:7000, reload:233, barrels:1, rate:0.09, dmg:[12000,12000,12000,12000,12000,12000,12000,6000], range:45.0, xen:400},
+      {hp:8000, reload:233, barrels:1, rate:0.09, dmg:[18000,18000,18000,18000,18000,18000,18000,9000], range:45.0, xen:400}]}
+  ],
+  presets: [
+    {name:"– Freie Waffenwahl –", w1:null, w2:null},
+    {name:"WLK-3 Gorilla: 2× Lasergeschütz (Doppel)", w1:221, w2:221},
+    {name:"WLK-3 Gorilla: 2× Ionenwerfer (Doppel)", w1:230, w2:230},
+    {name:"WLK-3 Gorilla: 2× Zwillingskanone (Doppel)", w1:201, w2:201},
+    {name:"WLK-3 Gorilla: 2× Raketenbatterie (Doppel)", w1:212, w2:212},
+    {name:"WLK-3 Gorilla: 2× Maschinenkanone (Doppel)", w1:200, w2:200},
+    {name:"WLK-3 Gorilla: 2× ThermoRaketen (Doppel)", w1:231, w2:231},
+    {name:"WLK-3 Gorilla: 2× Flakgeschütz (Doppel)", w1:202, w2:202},
+    {name:"WLK-2 Orang: Lasergeschütz + Laser (Doppel)", w1:221, w2:224},
+    {name:"WLK-2 Orang: Ionenwerfer + Ionenstrahler (Doppel)", w1:230, w2:211},
+    {name:"WLK-2 Orang: Zwillingskanone + Kanone (Doppel)", w1:201, w2:219},
+    {name:"WLK-2 Orang: Raketenbatterie + Raketenwerfer (Doppel)", w1:212, w2:214},
+    {name:"WLK-2 Orang: MK + Doppel-MG (Doppel)", w1:200, w2:216},
+    {name:"WLK-2 Orang: ThermoRaketen + Lenk-Raketen (Doppel)", w1:231, w2:232},
+    {name:"WLK-2 Orang: Flakgeschütz + Flak (Doppel)", w1:202, w2:222},
+    {name:"WLK-1 Emu: 2× Dual-Laser (Doppel)", w1:210, w2:210},
+    {name:"WLK-1 Emu: 2× Kanone (Doppel)", w1:219, w2:219},
+    {name:"WLK-1 Emu: 2× Raketenwerfer (Doppel)", w1:214, w2:214},
+    {name:"GLT-3 Hornisse: 2× Lasergeschütz (Doppel)", w1:221, w2:221},
+    {name:"GLT-3 Hornisse: 2× Ionenwerfer (Doppel)", w1:230, w2:230},
+    {name:"GLT-3 Hornisse: 2× Maschinenkanone (Doppel)", w1:200, w2:200},
+    {name:"GLT-3 Hornisse: Zwillingskanone + Kanone (Doppel)", w1:201, w2:219},
+    {name:"GLT-3 Hornisse: Raketenbatterie + Raketenwerfer (Doppel)", w1:212, w2:214},
+    {name:"GLT-3 Hornisse: 2× ThermoRaketen (Doppel)", w1:231, w2:231},
+    {name:"GLT-2 Libelle: 2× Dual-Laser (Doppel)", w1:210, w2:210},
+    {name:"GLT-2 Libelle: 2× Ionenstrahler (Doppel)", w1:211, w2:211},
+    {name:"GLT-2 Libelle: 2× Kanone (Doppel)", w1:219, w2:219},
+    {name:"PNZ-9 Goliath / Hummel / Taifun: Ionenkanone", w1:220, w2:0},
+    {name:"PNZ-9 Goliath / Hummel / Taifun: Laserturm", w1:225, w2:0},
+    {name:"PNZ-9 Goliath / Hummel / Taifun: Raketenrampe", w1:213, w2:0},
+    {name:"PNZ-9 Goliath / Hummel / Taifun: Artillerie", w1:215, w2:0},
+    {name:"Laserspule (Gebäude)", w1:227, w2:0}
+  ],
+  aiArmor: {
+    0:  {unit:1.0, building:1.0, turret:1.0},
+    6:  {unit:1.3, building:1.3, turret:1.3},
+    7:  {unit:1.0, building:2.0, turret:2.0},
+    8:  {unit:1.5, building:2.5, turret:3.0},
+    9:  {unit:2.5, building:3.5, turret:4.0},
+    10: {unit:5.0, building:7.0, turret:8.0}
+  }
+};
+
+const CLS = ["Aufbauten","Radfahrz.","Panzer","Walker","Gleiter","Flugzeuge","Schiffe","Gebäude"];
+const CLSL = ["Waffen/Aufbauten","Radfahrzeuge","Panzer","Walker","Gleiter","Flugzeuge","Schiffe","Gebäude"];
+const fmt = n => n == null ? "–" : Number(n).toLocaleString("de-DE");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+const W = D.weapons;
+const U = D.units;
+const cpreset = document.getElementById("cpreset");
+const cw1 = document.getElementById("cw1"), cws1 = document.getElementById("cws1");
+const cw2 = document.getElementById("cw2"), cws2 = document.getElementById("cws2");
+const cu = document.getElementById("cu"), cus = document.getElementById("cus");
+const cai = document.getElementById("cai"), ctw = document.getElementById("ctw");
+
+D.presets.forEach((p, i) => cpreset.add(new Option(p.name, i)));
+W.forEach((w, i) => cw1.add(new Option(`${w.name} (${w.cat})`, i)));
+cw2.add(new Option("Keine (Einzelwaffe)", "-1"));
+cw2.add(new Option("2× identisch zu Waffe 1", "-2"));
+W.forEach((w, i) => cw2.add(new Option(`${w.name} (${w.cat})`, i)));
+U.forEach((u, i) => cu.add(new Option(`${u.name} · ${u.group}`, i)));
+ctw.add(new Option("Ohne Waffenpanzerung (nur Fahrgestell/Sockel)", "-1"));
+W.forEach((w, i) => ctw.add(new Option(`+ ${w.name} (${fmt(w.stages[0].hp)}–${fmt(w.stages[2].hp)} HP)`, i)));
+
+cw1.value = W.findIndex(w => w.id === 221); // Lasergeschütz
+cw2.value = "-2"; // 2× identisch (Gorilla / Hornisse)
+cu.value = U.findIndex(u => u.id === 112); // PNZ-5 Panther
+
+cpreset.addEventListener("change", () => {
+  const p = D.presets[+cpreset.value];
+  if (!p || p.w1 == null) return;
+  const i1 = W.findIndex(w => w.id === p.w1);
+  if (i1 >= 0) cw1.value = String(i1);
+  if (p.w2 === 0 || p.w2 == null) cw2.value = "-1";
+  else if (p.w2 === p.w1) cw2.value = "-2";
+  else {
+    const i2 = W.findIndex(w => w.id === p.w2);
+    cw2.value = i2 >= 0 ? String(i2) : "-1";
+  }
+  calc();
+});
+
+function calc() {
+  const w1 = W[+cw1.value], s1 = w1.stages[+cws1.value] || w1.stages[0];
+  let w2 = null, s2 = null;
+  if (cw2.value === "-2") { w2 = w1; s2 = w1.stages[+cws2.value] || s1; }
+  else if (+cw2.value >= 0) { w2 = W[+cw2.value]; s2 = w2.stages[+cws2.value] || w2.stages[0]; }
+  cws2.disabled = (cw2.value === "-1");
+  document.getElementById("dualBadge").style.display = w2 ? "inline-block" : "none";
+
+  const u = U[+cu.value], us = u.stages[+cus.value] || u.stages[0];
+  let targetWeaponHp = 0;
+  if (+ctw.value >= 0) {
+    const tw = W[+ctw.value];
+    targetWeaponHp = (tw.stages[+cus.value] || tw.stages[0]).hp;
+  }
+  const arm = D.aiArmor[+cai.value] || D.aiArmor[0];
+  const armMult = u.kind === "turret" ? arm.turret : (u.kind === "building" ? arm.building : arm.unit);
+  const rawHp = us.hp + targetWeaponHp;
+  const effHp = Math.round(rawHp * armMult);
+
+  const dmg1 = s1.dmg[u.cls];
+  const effDmg1 = dmg1 > 0 ? Math.max(1, Math.round(dmg1 / armMult)) : dmg1;
+  const dps1 = effDmg1 * s1.rate;
+  let dmg2 = 0, effDmg2 = 0, dps2 = 0;
+  if (w2 && s2) {
+    dmg2 = s2.dmg[u.cls];
+    effDmg2 = dmg2 > 0 ? Math.max(1, Math.round(dmg2 / armMult)) : dmg2;
+    dps2 = effDmg2 * s2.rate;
+  }
+  const totalDps = dps1 + dps2;
+  const ctEl = document.getElementById("ct");
+  const subEl = document.getElementById("csub");
+
+  if (totalDps < 0) {
+    const healSec = rawHp / (-totalDps);
+    ctEl.textContent = healSec.toLocaleString("de-DE", {maximumFractionDigits:1}) + " s (Heilung)";
+    subEl.textContent = `Vollreparatur von 0 auf 100 % (${w2 ? "Doppel-Reparatur" : "ein Modul"})`;
+  } else if (totalDps > 0) {
+    const sec = rawHp / totalDps;
+    ctEl.textContent = sec.toLocaleString("de-DE", {maximumFractionDigits:1}) + " s";
+    subEl.textContent = w2
+      ? `bis zur Zerstörung (${w1.name} + ${w2.name} parallel, Dauerfeuer)`
+      : `bis zur Zerstörung (${w1.name}, Einzelwaffe, Dauerfeuer)`;
+  } else {
+    ctEl.textContent = "kein Schaden";
+    subEl.textContent = "Diese Waffe beschädigt das Ziel nicht";
+  }
+
+  const facts = [];
+  facts.push(`<span>Ziel <b>${fmt(rawHp)}</b> HP${armMult > 1 ? ` (×${armMult.toLocaleString("de-DE")} = <b>${fmt(effHp)}</b> eff.)` : ""}</span>`);
+  facts.push(`<span>Waffe 1: <b>${fmt(effDmg1)}</b>/Treffer · <b>${s1.rate.toLocaleString("de-DE")}</b>/s · Rw <b>${s1.range.toLocaleString("de-DE")}</b></span>`);
+  if (w2 && s2) {
+    facts.push(`<span>Waffe 2: <b>${fmt(effDmg2)}</b>/Treffer · <b>${s2.rate.toLocaleString("de-DE")}</b>/s · Rw <b>${s2.range.toLocaleString("de-DE")}</b></span>`);
+  }
+  facts.push(`<span>Gesamt <b>${fmt(Math.round(Math.abs(totalDps)))}</b> ${totalDps < 0 ? "Heil." : "Schaden"}/s</span>`);
+  if (totalDps > 0 && !w2) {
+    facts.push(`<span>Treffer nötig <b>${fmt(Math.ceil(rawHp / effDmg1))}</b></span>`);
+  }
+  document.getElementById("cf").innerHTML = facts.join("");
+}
+
+[cw1, cws1, cw2, cws2, cu, cus, cai, ctw].forEach(el => el.addEventListener("change", () => {
+  if (el === cw1 || el === cw2) cpreset.value = "0";
+  calc();
+}));
+calc();
+
+function renderUnits() {
+  const maxSp = Math.max(...U.map(u => u.speed || 0));
+  let h = `<thead><tr><th>Objekt</th><th>Bewaffnung</th><th>Grund</th><th>Stufe A</th><th>Stufe B</th><th>Tempo</th><th>Sicht</th><th>Bauzeit</th><th>Grundkosten</th></tr></thead><tbody>`;
+  let g = "";
+  for (const u of U) {
+    if (u.group !== g) { g = u.group; h += `<tr class="grp"><td colspan="9">${esc(g)}</td></tr>`; }
+    const st = u.stages.map(s => fmt(s.hp));
+    const sp = u.speed == null ? "–" : `<span class="barc">${u.speed}<span class="bar" style="width:${Math.round(u.speed / maxSp * 60)}px"></span></span>`;
+    h += `<tr><td>${esc(u.name)}</td><td style="text-align:left;color:var(--muted)">${esc(u.slots)}</td><td class="hi">${st[0]}</td><td>${st[1]}</td><td>${st[2]}</td><td>${sp}</td><td>${u.vis == null ? "–" : u.vis.toLocaleString("de-DE")}</td><td>${u.build == null ? "–" : u.build + " s"}</td><td>${u.xen == null ? "–" : fmt(u.xen) + " t"}</td></tr>`;
+  }
+  document.getElementById("tu").innerHTML = h + "</tbody>";
+}
+
+let wst = 0, wmode = "hit";
+function renderWeapons() {
+  let h = `<thead><tr><th>Waffe</th><th>Kat.</th><th>Läufe</th><th>Schuss/s</th><th>Reichweite</th><th>Panzerung</th><th>Kosten</th>${CLS.map((c, i) => `<th title="${CLSL[i]}">${c}</th>`).join("")}</tr></thead><tbody>`;
+  const order = {A:0, B:1, C:2, "Gebäude":3};
+  const rows = [...W].sort((a, b) => (order[a.cat] ?? 4) - (order[b.cat] ?? 4) || a.name.localeCompare(b.name, "de"));
+  let g = "";
+  for (const w of rows) {
+    const s = w.stages[wst] || w.stages[0];
+    const grp = w.cat === "Gebäude" ? "Nur Gebäude" : "Kategorie " + w.cat;
+    if (grp !== g) { g = grp; h += `<tr class="grp"><td colspan="${7 + CLS.length}">${esc(grp)}</td></tr>`; }
+    const vals = s.dmg.map(x => wmode === "dps" ? Math.round(x * s.rate) : x);
+    const mx = Math.max(...vals.map(Math.abs));
+    h += `<tr><td>${esc(w.name)}</td><td>${["A","B","C"].includes(w.cat) ? `<span class="cat ${w.cat}">${w.cat}</span>` : "–"}</td><td>${s.barrels}</td><td>${s.rate.toLocaleString("de-DE")}</td><td>${s.range.toLocaleString("de-DE")}</td><td>${fmt(s.hp)}</td><td>${fmt(s.xen)} t</td>${vals.map(v => `<td${Math.abs(v) === mx && mx > 0 ? ' class="hi"' : ""}>${fmt(v)}</td>`).join("")}</tr>`;
+  }
+  document.getElementById("tw").innerHTML = h + "</tbody>";
+}
+
+function seg(id, cb) {
+  const el = document.getElementById(id);
+  el.addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    [...el.children].forEach(x => x.setAttribute("aria-pressed", x === b));
+    cb(b.dataset.v);
+  });
+}
+seg("ws", v => { wst = +v; renderWeapons(); });
+seg("wm", v => { wmode = v; renderWeapons(); });
+renderUnits();
+renderWeapons();
+</script>
+</body>
+</html>

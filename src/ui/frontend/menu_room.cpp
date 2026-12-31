@@ -7,13 +7,120 @@
 
 #include <thandor/ui/frontend/menu_room.h>
 #include <thandor/thandor.h>
+#include <thandor/core/settings/original_mode.h>
 #include <thandor/platform/bootstrap/image.h>
 #include <thandor/ui/core/key_bindings_panel.h>
+#include <thandor/ui/frontend/ai_compendium_panel.h>
 
 #include <cstring>
 #include <vector>
 
 namespace {
+bool s_menuRoomCompendiumDoorHovered = false;
+
+bool MenuRoom_CanInteractCompendiumDoor(const FrontendModelPointerHitContext *context)
+{
+  if (OriginalMode_IsOn() || FrontendCompendiumOverlay_IsOpen()) {
+    return false;
+  }
+  if (g_FrontendRootNode == nullptr || g_FrontendActiveRomRecord == nullptr) {
+    return false;
+  }
+  if (context != nullptr &&
+      context != reinterpret_cast<const FrontendModelPointerHitContext *>(&g_FrontendRootNode->menuRoomModelView)) {
+    return false;
+  }
+  if (g_FrontendActiveRomRecord->recordId != FRONTEND_ROM_RECORD_MAIN_MENU) {
+    return false;
+  }
+  if ((g_SessionNetworkRoleFlags & SESSION_NETWORK_ROLE_NETWORKED_MASK) != SESSION_NETWORK_ROLE_LOCAL) {
+    return false;
+  }
+  if (UiPageStack_ActivePageIndex(UiLayoutContainerControl_AsPageStack(&g_FrontendRootNode->frontendViewModeStack)) != 0 ||
+      UiPageStack_ActivePageIndex(UiLayoutContainerControl_AsPageStack(&g_FrontendRootNode->frontendPageStack)) !=
+          FRONTEND_PAGE_MAIN) {
+    return false;
+  }
+  if (Any(g_FrontendRootNode->menuRoomModelView.contextFlags & FRONTEND_MENU_ROOM_RENDER_SUPPRESSED)) {
+    return false;
+  }
+  return true;
+}
+
+ModelRuntimeNode *MenuRoom_FindMainRoomNode()
+{
+  if (g_RomRegistrySlots == nullptr) {
+    return nullptr;
+  }
+  for (int i = 0; i < ROM_REGISTRY_SLOT_COUNT; i++) {
+    if (g_RomRegistrySlots[i].record != nullptr &&
+        g_RomRegistrySlots[i].record->recordId == FRONTEND_ROM_RECORD_MAIN_MENU) {
+      return reinterpret_cast<ModelRuntimeNode *>(g_RomRegistrySlots[i].runtimeRootNode.get());
+    }
+  }
+  return nullptr;
+}
+
+/* Exact 3D bounding box of the previously unused middle laser-barrier door in raum11.spr
+   (mesh[7] + mesh[8], directly right of the glass booth raum12, no yellow lightning bolt). */
+bool MenuRoom_HitTestCompendiumDoor(int pointerY, int pointerX)
+{
+  static constexpr GraphicsWorldCoordinateQ12 kX0 = -34 * Q12_ONE;
+  static constexpr GraphicsWorldCoordinateQ12 kX1 = -15 * Q12_ONE;
+  static constexpr GraphicsWorldCoordinateQ12 kY0 = -52 * Q12_ONE;
+  static constexpr GraphicsWorldCoordinateQ12 kY1 = -48 * Q12_ONE;
+  static constexpr GraphicsWorldCoordinateQ12 kZ0 = -78 * Q12_ONE;
+  static constexpr GraphicsWorldCoordinateQ12 kZ1 = -58 * Q12_ONE;
+  static constexpr uint8_t kTris[12][3] = {
+      {2, 1, 0}, {2, 1, 3}, {6, 5, 4}, {6, 5, 7}, {2, 4, 0}, {2, 6, 4},
+      {3, 5, 1}, {3, 7, 5}, {4, 1, 0}, {1, 5, 4}, {3, 6, 2}, {3, 6, 7}};
+
+  GraphicsFixedMatrix3x4 doorToView = g_ViewProjectionMatrixFixed;
+  if (ModelRuntimeNode *roomNode = MenuRoom_FindMainRoomNode()) {
+    FixedTransform_Compose(&doorToView, &roomNode->worldTransform, &g_ViewProjectionMatrixFixed);
+  }
+
+  GraphicsProjectedPoint2i pts[8];
+  uint8_t clippedMask = 0;
+  for (int i = 0; i < 8; i++) {
+    GraphicsFixedVec3 wp = {
+        (i & 1) ? kX1 : kX0,
+        (i & 2) ? kY1 : kY0,
+        (i & 4) ? kZ1 : kZ0};
+    GraphicsFixedVec3 vp;
+    FixedTransform_ApplyPoint(&vp, &wp, &doorToView);
+    if (vp.z < static_cast<int>(g_ProjectionScaleFixed)) {
+      clippedMask |= static_cast<uint8_t>(1u << i);
+      pts[i] = {0, 0};
+    }
+    else {
+      GraphicsProjectedPointPair pp = Graphics_ProjectViewPoint(&vp);
+      pts[i].x = pp.projectedX >> Q12_SHIFT;
+      pts[i].y = pp.projectedY >> Q12_SHIFT;
+    }
+  }
+  if (clippedMask == 0) {
+    int minX = pts[0].x, maxX = pts[0].x, minY = pts[0].y, maxY = pts[0].y;
+    for (int i = 1; i < 8; i++) {
+      if (pts[i].x < minX) minX = pts[i].x;
+      if (pts[i].x > maxX) maxX = pts[i].x;
+      if (pts[i].y < minY) minY = pts[i].y;
+      if (pts[i].y > maxY) maxY = pts[i].y;
+    }
+    if (pointerX < minX || pointerX > maxX || pointerY < minY || pointerY > maxY) {
+      return false;
+    }
+  }
+  for (int t = 0; t < 12; t++) {
+    const uint8_t c0 = kTris[t][0], c1 = kTris[t][1], c2 = kTris[t][2];
+    if ((clippedMask & ((1u << c0) | (1u << c1) | (1u << c2))) == 0 &&
+        GraphicsProjectedPoint_IsInsideTriangle(pointerY, pointerX, &pts[c0], &pts[c1], &pts[c2])) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /* Frame-to-frame shadow pass cache: shadows depend only on simulationTick, camera matrix, and light angles.
    At 144 Hz display vs 20.8 Hz simulation, 6 of 7 static-camera frames reuse the exact rasterized shadow
    textures & packets in ~10 us instead of clearing 2 MiB, raycasting 1,500 terrain rays, rasterizing/blurring
@@ -467,10 +574,11 @@ void FrontendModelPointerContext_RenderWorldViewQueuesClipped
       const uint32_t simTick = g_GameFactionRuntimeImage.tail.simulationTick;
       const bool canCache = (simTick != 0u) && (g_GraphicsShadingTextureSet != nullptr) &&
                             !Any(g_UiCommandRuntimeFlags & UI_COMMAND_RUNTIME_FLAG_INTERACTION_SUBSYSTEM_ACTIVE);
+      const uint32_t maxShadowTickAge = (s_shadowCache.packets.size() > 192u) ? 2u : 1u;
       const bool cacheHit = canCache && s_shadowCache.valid && (s_shadowCache.control == control) &&
                             (s_shadowCache.listHead == modelNode) && (s_shadowCache.fieldGrid == control->fieldGrid) &&
                             (s_shadowCache.texSet == g_GraphicsShadingTextureSet) &&
-                            (s_shadowCache.simulationTick == simTick) &&
+                            ((uint32_t)(simTick - s_shadowCache.simulationTick) < maxShadowTickAge) &&
                             (s_shadowCache.lightElevation == (uint32_t)shadingView->lightElevationAngle) &&
                             (s_shadowCache.lightAzimuth == (uint32_t)shadingView->lightAzimuthAngle) &&
                             (s_shadowCache.clipL == clipLeft) && (s_shadowCache.clipR == clipRight) &&
@@ -981,17 +1089,25 @@ uint32_t FrontendRuntime_UpdatePointerContextAndSceneView
       resultCode = 7;
     }
   }
-  if (hintValue == 0) {
-    if (g_FrontendPendingPageActionDepth == 0) {
-      frontendRuntime->hintBox.hintActive = 0;
-      frontendRuntime->hintBox.commandStream = nullptr;
-      return resultCode;
-    }
-    hintValue = 1;
+  TextResourceId resolvedHintId = 0;
+  if (hintValue != 0) {
+    resolvedHintId = static_cast<TextResourceId>(hintValue + TEXT_ID_MENU_HINT_BASE);
+  }
+  else if (s_menuRoomCompendiumDoorHovered && MenuRoom_CanInteractCompendiumDoor(nullptr)) {
+    resolvedHintId = TEXT_ID_MENU_COMPENDIUM_HINT;
+    resultCode = 7;
+  }
+  else if (g_FrontendPendingPageActionDepth != 0) {
+    resolvedHintId = static_cast<TextResourceId>(1 + TEXT_ID_MENU_HINT_BASE);
+  }
+  else {
+    frontendRuntime->hintBox.hintActive = 0;
+    frontendRuntime->hintBox.commandStream = nullptr;
+    return resultCode;
   }
   /* only when the text changed: size the hint box around it plus the window frame (texture frame UI_TEXT_BOX_SUBRESOURCE_TOP_LEFT) */
   previousCommandStream = frontendRuntime->hintBox.commandStream;
-  commandStream = TextResource_Resolve(hintValue + TEXT_ID_MENU_HINT_BASE);
+  commandStream = TextResource_Resolve(resolvedHintId);
   if (commandStream != previousCommandStream) {
     frontendRuntime->hintBox.commandStream = commandStream;
     textExtent = RichTextCommandStream_MeasureLine(g_UiTextStyleNormal,commandStream);
@@ -1054,7 +1170,14 @@ void FrontendMenuRoom_ExecuteClickedRomAction
       recordIndex = RomRecordTable_FindIndexById(slotRecord->recordId,g_FrontendActiveRomRecord);
       if (-1 < (int)recordIndex) {
         FrontendCommand_Issue<FrontendRomActionTable_ExecuteRecord>(0,0,recordIndex);
+        return;
       }
+    }
+    if (s_menuRoomCompendiumDoorHovered && MenuRoom_CanInteractCompendiumDoor(nullptr)) {
+      if (g_FrontendMenuSoundVoiceSets[2] != nullptr) {
+        g_SoundPlayOneShot(g_UiSoundGainQ15,g_UiSoundGainQ15,g_FrontendMenuSoundVoiceSets[2],nullptr);
+      }
+      FrontendCompendiumOverlay_Open(&g_FrontendRootNode->frontendRoot.root.base);
     }
   }
 }
@@ -1131,6 +1254,11 @@ uint64_t FrontendModelPointerContext_FindBestEligibleModelHitTarget
       bestHitMetric = hitDistanceQ12;
       bestModelNode = modelNode;
     }
+  }
+  if (g_FrontendRootNode != nullptr &&
+      context == reinterpret_cast<FrontendModelPointerHitContext *>(&g_FrontendRootNode->menuRoomModelView)) {
+    s_menuRoomCompendiumDoorHovered =
+        MenuRoom_CanInteractCompendiumDoor(context) && MenuRoom_HitTestCompendiumDoor(pointerY, pointerX);
   }
   return (static_cast<uint64_t>(reinterpret_cast<uintptr_t>(bestModelNode)) << 32) | (uint64_t)bestHitMetric;
 }

@@ -12,6 +12,7 @@
 #include <thandor/gameplay/ai/map_sites.h>
 #include <thandor/gameplay/ai/improved.h>
 
+#include <algorithm>
 #include <vector>
 
 /* Module data. */
@@ -620,9 +621,46 @@ ArmyRuntimeSlot *AiCombatTarget_SelectBestCandidate
       const Q12 sx = (sourceModelNode->worldTransform).translation.x;
       const Q12 sy = (sourceModelNode->worldTransform).translation.y;
       const Q12 reach = searchRadiusQ12 + thandor::SpatialGrid_MaxFootprintRadiusQ12();
-      thandor::SpatialGrid_QueryBox(sx - reach, sx + reach, sy - reach, sy + reach, s_combatCandidates, true);
-      for (const thandor::SpatialModelCandidate &cand : s_combatCandidates) {
-        evalOwnerNode(cand.node);
+      /* Query unsorted first and filter out friendlies/destroyed/unseen BEFORE sorting:
+         for 300+ idle units & towers with 0 visible hostiles in range this avoids 100% of sorts! */
+      thandor::SpatialGrid_QueryBox(sx - reach, sx + reach, sy - reach, sy + reach, s_combatCandidates, false);
+      const uint32_t visBit = 2u << ((char)sourceFactionIndex * 2 & 31U);
+      size_t kept = 0;
+      for (size_t i = 0; i < s_combatCandidates.size(); i++) {
+        WorldOwnerListNode *node = s_combatCandidates[i].node;
+        if (node->ownerClassId != WORLD_OWNER_RUNTIME_MODEL) {
+          continue;
+        }
+        GameEntityRuntime *ent = WorldOwnerNode_EntityRuntime(node);
+        if (Any((ent->common).runtimeFlags & ARMY_RUNTIME_FLAG_DESTROYED)) {
+          continue;
+        }
+        ArmyRuntimeSlot *army = ent->common.ownership.linkedArmyRuntime();
+        const FactionRuntimeIndex cf = army->factionIndex;
+        if (cf == 0) {
+          continue;
+        }
+        if (sourceClassCount < 1) {
+          if (cf != sourceFactionIndex || army == sourceArmyRuntime) {
+            continue;
+          }
+        }
+        else if (cf == sourceFactionIndex) {
+          continue;
+        }
+        if ((army->terrainOccupancyMask0 & visBit) == 0) {
+          continue;
+        }
+        s_combatCandidates[kept++] = s_combatCandidates[i];
+      }
+      if (kept > 1u) {
+        std::sort(s_combatCandidates.begin(), s_combatCandidates.begin() + kept,
+                  [](const thandor::SpatialModelCandidate &a, const thandor::SpatialModelCandidate &b) {
+                    return a.orderIndex < b.orderIndex;
+                  });
+      }
+      for (size_t i = 0; i < kept; i++) {
+        evalOwnerNode(s_combatCandidates[i].node);
       }
     }
     else {

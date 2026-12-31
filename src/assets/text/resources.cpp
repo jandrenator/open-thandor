@@ -168,6 +168,43 @@ static uint16_t g_ProjectTextMods[] = {'J','d','n','r',0};
 static uint16_t g_ProjectTextGrafik[] = {'G','r','a','f','i','k',0};
 static uint16_t g_ProjectTextGraphics[] = {'G','r','a','p','h','i','c','s',0};
 static uint16_t g_ProjectTextCheats[] = {'C','h','e','a','t','s',0};
+static uint16_t g_ProjectTextKampfrechnerDe[] = {'K','a','m','p','f','r','e','c','h','n','e','r',0};
+static uint16_t g_ProjectTextDamageCalcEn[] = {'D','a','m','a','g','e',' ','C','a','l','c',0};
+static uint16_t g_ProjectTextCompendiumDe[] = {0x8001,'K','I','-','N','a','c','h','s','c','h','l','a','g','e','w','e','r','k',0x8000,0};
+static uint16_t g_ProjectTextCompendiumEn[] = {0x8001,'A','I',' ','C','o','m','p','e','n','d','i','u','m',0x8000,0};
+/* Jdnr: AI behaviour column header and 11 doctrine button labels on "Partei auswaehlen". */
+static uint16_t g_ProjectTextVerhaltenHeader[] = {'V','e','r','h','a','l','t','e','n',0};
+static uint16_t g_ProjectTextBehaviourHeaderEn[] = {'B','e','h','a','v','i','o','u','r',0};
+static uint16_t g_ProjectTextBehav0De[] = {'A','u','s','g','e','w','o','g','e','n',0};
+static uint16_t g_ProjectTextBehav1De[] = {'V','e','r','s','o','r','g','u','n','g','s','j',0x00E4,'g','e','r',0};
+static uint16_t g_ProjectTextBehav2De[] = {'F','e','s','t','u','n','g','s','b','a','u','e','r',0};
+static uint16_t g_ProjectTextBehav3De[] = {'B','l','i','t','z','k','r','i','e','g',0};
+static uint16_t g_ProjectTextBehav4De[] = {'W','i','r','t','s','c','h','a','f','t','/','T','e','c','h',0};
+static uint16_t g_ProjectTextBehav5De[] = {'H','i','m','m','e','l','s','h','e','r','r',0};
+static uint16_t g_ProjectTextBehav6De[] = {'B','e','l','a','g','e','r','e','r',0};
+static uint16_t g_ProjectTextBehav7De[] = {'P','a','n','z','e','r','-','S','p','e','z','.',0};
+static uint16_t g_ProjectTextBehav8De[] = {'W','a','l','k','e','r','-','S','p','e','z','.',0};
+static uint16_t g_ProjectTextBehav9De[] = {'G','l','e','i','t','e','r','-','S','p','e','z','.',0};
+static uint16_t g_ProjectTextBehav10De[] = {'Z','u','f','a','l','l',0};
+static uint16_t *const g_ProjectTextBehavioursDe[TEXT_ID_KI_BEHAVIOUR_COUNT] = {
+    g_ProjectTextBehav0De, g_ProjectTextBehav1De, g_ProjectTextBehav2De, g_ProjectTextBehav3De,
+    g_ProjectTextBehav4De, g_ProjectTextBehav5De, g_ProjectTextBehav6De, g_ProjectTextBehav7De,
+    g_ProjectTextBehav8De, g_ProjectTextBehav9De, g_ProjectTextBehav10De};
+static uint16_t g_ProjectTextBehav0En[] = {'B','a','l','a','n','c','e','d',0};
+static uint16_t g_ProjectTextBehav1En[] = {'S','u','p','p','l','y',' ','R','a','i','d','e','r',0};
+static uint16_t g_ProjectTextBehav2En[] = {'F','o','r','t','r','e','s','s',0};
+static uint16_t g_ProjectTextBehav3En[] = {'B','l','i','t','z','k','r','i','e','g',0};
+static uint16_t g_ProjectTextBehav4En[] = {'E','c','o','n','o','m','y','/','T','e','c','h',0};
+static uint16_t g_ProjectTextBehav5En[] = {'A','i','r',' ','L','o','r','d',0};
+static uint16_t g_ProjectTextBehav6En[] = {'S','i','e','g','e',' ','A','r','t','y',0};
+static uint16_t g_ProjectTextBehav7En[] = {'T','a','n','k',' ','S','p','e','c','.',0};
+static uint16_t g_ProjectTextBehav8En[] = {'W','a','l','k','e','r',' ','S','p','e','c','.',0};
+static uint16_t g_ProjectTextBehav9En[] = {'G','l','i','d','e','r',' ','S','p','e','c','.',0};
+static uint16_t g_ProjectTextBehav10En[] = {'R','a','n','d','o','m',0};
+static uint16_t *const g_ProjectTextBehavioursEn[TEXT_ID_KI_BEHAVIOUR_COUNT] = {
+    g_ProjectTextBehav0En, g_ProjectTextBehav1En, g_ProjectTextBehav2En, g_ProjectTextBehav3En,
+    g_ProjectTextBehav4En, g_ProjectTextBehav5En, g_ProjectTextBehav6En, g_ProjectTextBehav7En,
+    g_ProjectTextBehav8En, g_ProjectTextBehav9En, g_ProjectTextBehav10En};
 /* Not in the original: the "Original Thandor" checkbox of the advanced settings page (TEXT_ID_ADVANCED_ORIGINAL_THANDOR,
    bright like the VSync checkbox, the same in every language: it names the game), its note
    (TEXT_ID_ADVANCED_ORIGINAL_THANDOR_NOTE, plain like the page's other note) and the key binding panel's line while
@@ -997,6 +1034,23 @@ bool TextResource_TryResolve(TextResourceId resourceId,uint16_t **outText)
   }
   if (resourceId == TEXT_ID_INGAME_CHEATS_BUTTON) {
     *outText = g_ProjectTextCheats;
+    return true;
+  }
+  if (resourceId == TEXT_ID_INGAME_DAMAGE_CALC_BUTTON) {
+    *outText = TextResource_ProjectTextsAreGerman() ? g_ProjectTextKampfrechnerDe : g_ProjectTextDamageCalcEn;
+    return true;
+  }
+  if (resourceId == TEXT_ID_MENU_COMPENDIUM_HINT) {
+    *outText = TextResource_ProjectTextsAreGerman() ? g_ProjectTextCompendiumDe : g_ProjectTextCompendiumEn;
+    return true;
+  }
+  if (resourceId == TEXT_ID_KI_BEHAVIOUR_HEADER) {
+    *outText = TextResource_ProjectTextsAreGerman() ? g_ProjectTextVerhaltenHeader : g_ProjectTextBehaviourHeaderEn;
+    return true;
+  }
+  if ((resourceId >= TEXT_ID_KI_BEHAVIOUR_BASE) && (resourceId < TEXT_ID_KI_BEHAVIOUR_BASE + TEXT_ID_KI_BEHAVIOUR_COUNT)) {
+    const uint32_t idx = resourceId - TEXT_ID_KI_BEHAVIOUR_BASE;
+    *outText = (TextResource_ProjectTextsAreGerman() ? g_ProjectTextBehavioursDe : g_ProjectTextBehavioursEn)[idx];
     return true;
   }
   if (resourceId == TEXT_ID_AI_SETTINGS_TITLE) {

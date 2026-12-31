@@ -20,7 +20,7 @@ Jdnr-Erklaerungen.txt  was jeder Schalter tut
 SPRACHE-Diplomatie.txt  Saetze und Dateinamen fuer eigene Tondateien
 
 Eine Mod-Datei weglassen = Mod aus. Die Schalter stellst du im Spiel unter Optionen > Jdnr ein, die Stufe der
-Computergegner mit dem Regler "Computergegner" in der Missionsbeschreibung (Stufe 0 = Original-KI).
+Computergegner unter Optionen > Jdnr > Computergegner (Stufe 0 = Original-KI).
 
 Der Patch (ThJaNDoR-Patch-*.exe) legt das alles selbst an; diese Dateien brauchst du nur, wenn du die Mods von
 Hand einspielen oder auf die Werte des Pakets zuruecksetzen willst.

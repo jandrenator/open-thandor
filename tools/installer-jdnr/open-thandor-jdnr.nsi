@@ -686,6 +686,7 @@ Section "Spiel ${LANGNAME}" SEC_PROGRAMM
   File "/oname=${SYM}" "${STAGE}\thandor.sym"
   File "${STAGE}\Jdnr-Erklaerungen.txt"
   File "${STAGE}\SPRACHE-Diplomatie.txt"
+  File "${STAGE}\Thandor-Kampfrechner.html"
   File "${STAGE}\LIESMICH-Jdnr.txt"
   SetOutPath "$INSTDIR\${SETUPORDNER}"
   File "/oname=ThJaNDoR.ico" "${STAGE}\setup\thjandor.ico"
@@ -821,6 +822,7 @@ Section "Uninstall"
   Delete "$INSTDIR\${SYM}"
   Delete "$INSTDIR\Jdnr-Erklaerungen.txt"
   Delete "$INSTDIR\SPRACHE-Diplomatie.txt"
+  Delete "$INSTDIR\Thandor-Kampfrechner.html"
   Delete "$INSTDIR\LIESMICH-Jdnr.txt"
 
   ; Spieldaten nur, wenn das Setup sie in einen leeren Ordner gelegt hat und keine thandor.exe daneben liegt
